@@ -49,17 +49,85 @@ function isSharedStorageUri(uri: string | null | undefined): boolean {
   );
 }
 
+function normalizeAbsolutePath(path: string): string | null {
+  if (!path.startsWith("/") || path.includes("\\") || path.includes("\0")) return null;
+  const segments: string[] = [];
+  for (const segment of path.split("/")) {
+    if (!segment || segment === ".") continue;
+    if (segment === "..") {
+      if (segments.length === 0) return null;
+      segments.pop();
+    } else {
+      segments.push(segment);
+    }
+  }
+  return "/" + segments.join("/");
+}
+
+function isInsidePath(path: string, parent: string): boolean {
+  return path === parent || path.startsWith(parent.endsWith("/") ? parent : parent + "/");
+}
+
+/**
+ * TermuxDocumentsProvider uses the absolute filesystem path as its document ID.
+ * Acode's SAF URI shape observed on-device is:
+ * content://com.termux.documents/tree/<encoded-root>::<absolute-document-path>
+ * Root URIs omit the "::document-path" suffix.
+ */
+function termuxSafUriToPath(uri: string | null | undefined): string | null {
+  if (!uri) return null;
+  try {
+    const parsed = new URL(uri);
+    if (parsed.protocol !== "content:" || parsed.host !== "com.termux.documents") return null;
+    const treePrefix = "/tree/";
+    if (!parsed.pathname.startsWith(treePrefix)) return null;
+
+    const treeAndDocument = parsed.pathname.slice(treePrefix.length);
+    const separator = treeAndDocument.indexOf("::");
+    const encodedRootPath = separator >= 0
+      ? treeAndDocument.slice(0, separator)
+      : treeAndDocument;
+    const encodedDocumentPath = separator >= 0
+      ? treeAndDocument.slice(separator + 2)
+      : encodedRootPath;
+
+    const rootPath = normalizeAbsolutePath(decodeURIComponent(encodedRootPath));
+    const documentPath = normalizeAbsolutePath(decodeURIComponent(encodedDocumentPath));
+    const termuxHome = "/data/data/com.termux/files/home";
+
+    if (!rootPath || !documentPath ||
+        !isInsidePath(rootPath, termuxHome) ||
+        !isInsidePath(documentPath, rootPath)) {
+      return null;
+    }
+    return documentPath;
+  } catch {
+    return null;
+  }
+}
+
+function pathToFileUri(path: string): string {
+  return "file://" + path.split("/").map((part, index) =>
+    index === 0 ? "" : encodeURIComponent(part)
+  ).join("/");
+}
+
 function toTermuxUri(uri: string | null | undefined): string | null {
   if (!uri) return null;
-  if (uri.startsWith("file:///storage/emulated/0")) {
+  const safPath = termuxSafUriToPath(uri);
+  if (safPath) return pathToFileUri(safPath);
+
+  if (uri.startsWith("file:///storage/emulated/0/") ||
+      uri === "file:///storage/emulated/0") {
     return uri.replace("file:///storage/emulated/0",
       "file:///data/data/com.termux/files/home/storage/shared");
   }
-  if (uri.startsWith("file:///sdcard")) {
+  if (uri.startsWith("file:///sdcard/") || uri === "file:///sdcard") {
     return uri.replace("file:///sdcard",
       "file:///data/data/com.termux/files/home/storage/shared");
   }
-  if (uri.startsWith("file:///data/data/com.termux/files/home/")) {
+  if (uri.startsWith("file:///data/data/com.termux/files/home/") ||
+      uri === "file:///data/data/com.termux/files/home") {
     return uri;
   }
   return null;
@@ -147,12 +215,11 @@ export function createTermuxRuntime(): Acode.LspRuntimeProvider {
       const documentUri = toTermuxUri(originalDocument);
       const rootUri = toTermuxUri(originalRoot);
 
-      // SAF content URIs are opaque document identifiers, not filesystem paths.
-      // Never guess a Termux path from the URI or Acode's temporary cache.
+      // Resolve Termux SAF document IDs using TermuxDocumentsProvider's path-based IDs.
       if (!documentUri) {
         showDiagnostic("Termux Runtime：SAF 路径映射失败", {
           ...getContextDetails(context),
-          reason: "当前文档 URI 不是可直接映射的 file:// URI。请把此弹窗内容发回。",
+          reason: "无法安全解析此 URI。仅接受 com.termux.documents 下位于 Termux HOME 内、且文档属于所选 tree 的绝对路径。",
         });
         return null;
       }
