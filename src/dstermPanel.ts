@@ -70,7 +70,12 @@ export function createDstermPanel(logs: DstermPanelLogger): { element: HTMLDivEl
   output.style.cssText = "display:block;max-height:68px;min-height:0;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;font:10px/1.35 monospace;margin:0;padding:5px;border-radius:4px;";
 
   settingsBody.append(endpoint, token, tokenSafeLabel, warning, unsafeLabel);
-  settings.append(settingsSummary, settingsBody);\n  settings.addEventListener("toggle", () => {\n    // Acode WebView may override the native closed-details rule with inline display styles.\n    // Explicitly remove the overlay from hit-testing and layout while collapsed.\n    settingsBody.style.display = settings.open ? "flex" : "none";\n  });
+  settings.append(settingsSummary, settingsBody);
+  settings.addEventListener("toggle", () => {
+    // Acode WebView may override the native closed-details rule with inline display styles.
+    // Explicitly remove the overlay from hit-testing and layout while collapsed.
+    settingsBody.style.display = settings.open ? "flex" : "none";
+  });
 
   const actions = document.createElement("div");
   actions.style.cssText = "display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:5px;min-width:0;";
