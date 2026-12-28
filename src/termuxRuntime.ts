@@ -366,6 +366,30 @@ export function registerTermuxDartServer(lsp: LspApi): void {
     },
     startupTimeout: 30000,
   }));
+
+  // Snapshot the complete Dart server/runtime registry. This reveals whether
+  // another enabled Dart server (for example an existing wslsp-backed one)
+  // is winning before our runtime provider is ever consulted.
+  try {
+    const servers = (lsp as any).servers?.listForLanguage?.("dart", { includeDisabled: true }) ?? [];
+    const runtimes = (lsp as any).runtimes?.list?.() ?? [];
+    console.info("[Termux Runtime] Dart LSP registry snapshot", {
+      servers: servers.map((server: any) => ({
+        id: server.id,
+        label: server.label,
+        enabled: server.enabled,
+        runtimes: server.runtimes ?? null,
+        transport: server.transport?.kind ?? null,
+      })),
+      runtimes: runtimes.map((runtime: any) => ({
+        id: runtime.id,
+        label: runtime.label,
+        priority: runtime.priority ?? 0,
+      })),
+    });
+  } catch (error) {
+    console.error("[Termux Runtime] Could not inspect Dart LSP registry", error);
+  }
 }
 
 export function unregisterTermuxDartServer(lsp: LspApi): void {
