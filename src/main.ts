@@ -1,5 +1,6 @@
 import plugin from "../plugin.json";
 import { createDebugConsole } from "./debugConsole";
+import { migrateLegacyInlayHintsSetting } from "./lspSettingsMigration";
 import { startEditorDiagnostics } from "./editorDiagnostics";
 import { startInlayHintsDiagnostics } from "./inlayDiagnostics";
 import { startTransportDiagnostics } from "./transportDiagnostics";
@@ -40,6 +41,13 @@ class AcodePlugin {
     }
 
     setRuntimeUi({ toast, alert });
+    try {
+      const settings = acode.require("settings");
+      const migrationMessage = await migrateLegacyInlayHintsSetting(settings);
+      logs.info("settings", migrationMessage);
+    } catch (error) {
+      logs.error("settings", "could not migrate the saved Inlay Hints setting; manifest default remains enabled", error);
+    }
     registerTermuxDartServer(lsp);
     this.stopEditorDiagnostics = startEditorDiagnostics(logs);
     this.stopInlayDiagnostics = startInlayHintsDiagnostics(lsp, logs);
