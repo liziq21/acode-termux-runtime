@@ -16,11 +16,12 @@ function safeString(value: unknown): string {
 
 export class DebugConsole {
   private entries: DebugEntry[] = [];
-  private root: HTMLDivElement | null = null;
+  private container: HTMLElement | null = null;
   private panel: HTMLDivElement | null = null;
   private output: HTMLPreElement | null = null;
   private count: HTMLSpanElement | null = null;
   private originalConsole = new Map<DebugLevel, (...args: unknown[]) => void>();
+  private persistTimer: ReturnType<typeof setTimeout> | null = null;
 
   constructor(private version: string) {
     try {
@@ -32,40 +33,77 @@ export class DebugConsole {
   start(): void {
     this.captureConsole();
     this.log("info", "debug", `Debug console started; plugin v${this.version}`);
-    this.mountWhenReady();
   }
 
-  log(level: DebugLevel, scope: string, ...values: unknown[]): void {
-    const message = values.map(safeString).join(" ");
-    this.entries.push({ time: new Date().toISOString(), level, scope, message });
-    if (this.entries.length > MAX_ENTRIES) this.entries.splice(0, this.entries.length - MAX_ENTRIES);
-    this.persist();
+  attach(container: HTMLElement): void {
+    if (this.container === container && this.panel?.isConnected) return;
+    this.container = container;
+    container.replaceChildren();
+    container.classList.add("scroll");
+    container.style.maxHeight = "100%";
+    container.style.overflowY = "auto";
+
+    const panel = document.createElement("div");
+    panel.style.cssText = "display:flex;flex-direction:column;gap:8px;padding:10px;min-height:100%;box-sizing:border-box;";
+    const heading = document.createElement("div");
+    heading.style.cssText = "display:flex;flex-direction:column;gap:3px;";
+    const title = document.createElement("strong");
+    title.textContent = "Termux Runtime";
+    title.style.fontSize = "16px";
+    const subtitle = document.createElement("span");
+    subtitle.textContent = `Debug Console · v${this.version}`;
+    subtitle.style.cssText = "font-size:12px;opacity:.7;";
+    heading.append(title, subtitle);
+
+    const toolbar = document.createElement("div");
+    toolbar.style.cssText = "display:flex;gap:6px;align-items:center;flex-wrap:wrap;";
+    const makeButton = (label: string, action: () => void) => {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.textContent = label;
+      button.className = "btn";
+      button.addEventListener("click", action);
+      return button;
+    };
+    const count = document.createElement("span");
+    count.style.cssText = "font-size:12px;opacity:.7;margin-right:auto;";
+    const output = document.createElement("pre");
+    output.style.cssText = "margin:0;padding:9px;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;font:11px/1.45 monospace;border:1px solid var(--border-color, #8885);border-radius:6px;min-height:180px;flex:1;";
+    toolbar.append(count, makeButton("Copy", () => void this.copy()), makeButton("Clear", () => this.clear()));
+    panel.append(heading, toolbar, output);
+    container.append(panel);
+    this.panel = panel;
+    this.output = output;
+    this.count = count;
     this.render();
   }
-
-  info(scope: string, ...values: unknown[]): void { this.log("info", scope, ...values); }
-  warn(scope: string, ...values: unknown[]): void { this.log("warn", scope, ...values); }
-  error(scope: string, ...values: unknown[]): void { this.log("error", scope, ...values); }
 
   destroy(): void {
     for (const [level, original] of this.originalConsole) {
       try { console[level] = original as never; } catch { /* Ignore read-only console methods. */ }
     }
     this.originalConsole.clear();
-    this.root?.remove();
-    this.root = null;
+    if (this.persistTimer) clearTimeout(this.persistTimer);
+    this.persistTimer = null;
+    this.container = null;
     this.panel = null;
+    this.output = null;
+    this.count = null;
   }
 
   private persist(): void {
-    try {
-      let data = JSON.stringify(this.entries);
-      while (data.length > MAX_STORAGE_CHARS && this.entries.length > 20) {
-        this.entries.splice(0, Math.ceil(this.entries.length / 5));
-        data = JSON.stringify(this.entries);
-      }
-      localStorage.setItem(STORAGE_KEY, data);
-    } catch { /* Keep the in-memory ring buffer if storage is full/unavailable. */ }
+    if (this.persistTimer) clearTimeout(this.persistTimer);
+    this.persistTimer = setTimeout(() => {
+      this.persistTimer = null;
+      try {
+        let data = JSON.stringify(this.entries);
+        while (data.length > MAX_STORAGE_CHARS && this.entries.length > 20) {
+          this.entries.splice(0, Math.ceil(this.entries.length / 5));
+          data = JSON.stringify(this.entries);
+        }
+        localStorage.setItem(STORAGE_KEY, data);
+      } catch { /* Keep the in-memory ring buffer if storage is full/unavailable. */ }
+    }, 400);
   }
 
   private captureConsole(): void {
@@ -82,61 +120,9 @@ export class DebugConsole {
     });
   }
 
-  private mountWhenReady(): void {
-    if (typeof document === "undefined") return;
-    if (document.body) this.mount();
-    else document.addEventListener("DOMContentLoaded", () => this.mount(), { once: true });
-  }
-
-  private mount(): void {
-    if (this.root || !document.body) return;
-    const root = document.createElement("div");
-    root.id = "termux-runtime-debug";
-    root.style.cssText = "position:fixed;z-index:2147483000;right:12px;bottom:24px;font:13px sans-serif;color:#eee;";
-    const button = document.createElement("button");
-    button.textContent = "TR Logs";
-    button.title = "Open Termux Runtime debug console";
-    button.style.cssText = "border:0;border-radius:18px;padding:9px 13px;background:#263238;color:white;box-shadow:0 2px 8px #0008;";
-    button.addEventListener("click", () => this.toggle());
-    const panel = document.createElement("div");
-    panel.style.cssText = "display:none;position:fixed;left:8px;right:8px;bottom:68px;height:55vh;max-height:560px;background:#101820;color:#e8edf2;border:1px solid #607d8b;border-radius:8px;box-shadow:0 4px 18px #000a;overflow:hidden;display:none;flex-direction:column;";
-    const toolbar = document.createElement("div");
-    toolbar.style.cssText = "display:flex;gap:6px;align-items:center;padding:8px;background:#263238;flex-shrink:0;";
-    const title = document.createElement("strong");
-    title.textContent = "Termux Runtime · Debug Logs";
-    title.style.cssText = "flex:1;font-size:13px;";
-    const makeButton = (label: string, action: () => void) => {
-      const el = document.createElement("button");
-      el.textContent = label;
-      el.style.cssText = "border:0;border-radius:4px;padding:6px 9px;background:#455a64;color:white;";
-      el.addEventListener("click", action);
-      return el;
-    };
-    const count = document.createElement("span");
-    count.style.cssText = "font-size:11px;color:#b0bec5;";
-    const output = document.createElement("pre");
-    output.style.cssText = "margin:0;padding:9px;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;font:11px/1.45 monospace;flex:1;";
-    toolbar.append(title, count, makeButton("Copy", () => void this.copy()), makeButton("Clear", () => this.clear()), makeButton("Close", () => this.toggle(false)));
-    panel.append(toolbar, output);
-    root.append(button, panel);
-    document.body.append(root);
-    this.root = root;
-    this.panel = panel;
-    this.output = output;
-    this.count = count;
-    this.render();
-  }
-
-  private toggle(force?: boolean): void {
-    if (!this.panel) return;
-    const open = force ?? this.panel.style.display === "none";
-    this.panel.style.display = open ? "flex" : "none";
-    if (open) this.render();
-  }
-
   private render(): void {
     if (!this.output || !this.count) return;
-    this.count.textContent = String(this.entries.length);
+    this.count.textContent = `${this.entries.length} entries`;
     this.output.textContent = this.entries.map((entry) =>
       `[${entry.time}] [${entry.level.toUpperCase()}] [${entry.scope}] ${entry.message}`
     ).join("\n");
@@ -167,6 +153,18 @@ export class DebugConsole {
       this.log(copied ? "info" : "warn", "debug", copied ? "Logs copied using fallback" : "Clipboard copy failed");
     }
   }
+
+  log(level: DebugLevel, scope: string, ...values: unknown[]): void {
+    const message = values.map(safeString).join(" ");
+    this.entries.push({ time: new Date().toISOString(), level, scope, message });
+    if (this.entries.length > MAX_ENTRIES) this.entries.splice(0, this.entries.length - MAX_ENTRIES);
+    this.persist();
+    this.render();
+  }
+
+  info(scope: string, ...values: unknown[]): void { this.log("info", scope, ...values); }
+  warn(scope: string, ...values: unknown[]): void { this.log("warn", scope, ...values); }
+  error(scope: string, ...values: unknown[]): void { this.log("error", scope, ...values); }
 }
 
 export function createDebugConsole(version: string): DebugConsole {
