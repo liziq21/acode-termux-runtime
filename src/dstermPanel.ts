@@ -122,7 +122,20 @@ export function createDstermPanel(logs: DstermPanelLogger): { element: HTMLDivEl
     allowTokenLoggingRisk: tokenSafe.checked,
   });
   for (const input of [endpoint, token]) input.addEventListener("input", syncRuntimeOptions);
-  for (const input of [useDsterm, unsafe, tokenSafe]) input.addEventListener("change", syncRuntimeOptions);
+  for (const input of [unsafe, tokenSafe]) input.addEventListener("change", syncRuntimeOptions);
+  useDsterm.addEventListener("change", () => {
+    syncRuntimeOptions();
+    const enabled = useDsterm.checked;
+    const message = enabled
+      ? "已选择 DSTerm。此设置只影响下一次新建 LSP 连接；当前连接不会自动切换。请关闭并重新打开 Dart 文件，或重启 Acode 的 LSP。"
+      : "已选择 wslsp。此设置只影响下一次新建 LSP 连接；当前连接不会自动切换。";
+    status.textContent = message;
+    logs.info("lsp-migration", "DSTerm route preference changed", {
+      enabled,
+      appliesTo: "next LSP connection only",
+      restartRequired: true,
+    });
+  });
   syncRuntimeOptions();
 
   const getClient = () => {
