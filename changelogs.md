@@ -1,3 +1,7 @@
+## 0.1.45
+
+- Correct the diagnostics client registry type so removed-client cleanup can safely restore request wrappers and inspect connection state.
+
 ## 0.1.44
 
 - Fix TypeScript errors in removed-client tracking and reuse the active-client snapshot for editor diagnostics.
