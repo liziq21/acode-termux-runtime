@@ -1,5 +1,11 @@
 # Changelogs
 
+## 0.1.2
+
+- Show plugin initialization and runtime selection through visible Acode toast notifications.
+- Display SAF URI and workspace diagnostics in an Acode alert dialog instead of requiring access to the web console.
+- Keep the existing SAF-to-Termux path limitation explicit and avoid guessing filesystem paths.
+
 ## 0.1.1
 
 - Recognize Termux SAF workspaces using Acode's workspace kind and URI context.
