@@ -147,9 +147,9 @@ export function startProjectInspector(logs: DebugConsole): () => void {
       ...(workspaceRoot && workspaceRoot.path !== activeProject.path ? [`Pub Workspace 根目录：${workspaceRoot.path}`] : []),
       `工作区发现：${classified.length} 个项目（Flutter ${classified.filter(p=>p.kind==="flutter").length} / Dart ${classified.filter(p=>p.kind==="dart").length}）`,
       `工作区类型：${[...workspaceKinds.kinds.map(k=>k==="flutter"?"Flutter":k==="dart"?"Dart":k),...specialKinds].join("、") || "未知"}`,
-      ...(activeProject.isWorkspaceRoot ? [
-        `Pub Workspace 成员规则：${activeProject.workspaceMembers.length} 条`,
-        ...activeProject.workspaceMembers.map(member=>`  • ${member}`),
+      ...(workspaceRoot?.isWorkspaceRoot ? [
+        `Pub Workspace 成员规则：${workspaceRoot.workspaceMembers.length} 条`,
+        ...workspaceRoot.workspaceMembers.map(member=>`  • ${member}`),
       ] : []),
       `Dart SDK 约束：${activeProject.dartConstraint ?? "未声明"}`,
       ...(activeProject.kind==="flutter" ? [`Flutter SDK 约束：${activeProject.flutterConstraint ?? "未声明"}`] : []),
