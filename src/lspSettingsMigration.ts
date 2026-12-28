@@ -3,7 +3,7 @@ const MIGRATION_SETTINGS_KEY = "liziq.termux-runtime";
 
 type AcodeSettingsApi = {
   value: object;
-  get: (key: string) => unknown;
+  get: (...args: any[]) => unknown;
   update: (values: Record<string, unknown>, showToast?: boolean) => Promise<void>;
 };
 
@@ -26,7 +26,8 @@ type MigrationState = {
 export async function migrateLegacyInlayHintsSetting(
   settings: AcodeSettingsApi,
 ): Promise<string> {
-  const state = (settings.get(MIGRATION_SETTINGS_KEY) || {}) as MigrationState;
+  const values = settings.value as Record<string, unknown>;
+  const state = (values[MIGRATION_SETTINGS_KEY] || {}) as MigrationState;
   if (state.inlayHintsMigrationV1 === true) {
     return "Inlay Hints settings migration already completed; later user preference preserved.";
   }
