@@ -1,5 +1,6 @@
 import type { ClassifiedProject } from "./projectClassifier";
 import { getUriForPathFromRoot } from "./projectDiscovery";
+import { readWorkspacePackageConfig } from "./packageConfig";
 
 type FileSystem = (url: string) => Promise<{
   exists(): Promise<boolean>;
@@ -72,14 +73,11 @@ export async function discoverProjectSdks(
     project.path,
     workspaceRoot.path,
   ];
-  const packageConfigPath = join(workspaceRoot.path, ".dart_tool/package_config.json");
-  const packageConfigUri = getUriForPathFromRoot(workspaceRoot.uri, workspaceRoot.path, packageConfigPath);
-  try {
-    const configText = await (await fs(packageConfigUri)).readFile("utf-8");
-    const config = JSON.parse(typeof configText === "string" ? configText : new TextDecoder().decode(configText));
-    const fromPackages = packageConfigFlutterRoot(config, packageConfigUri);
+  const packageConfig = await readWorkspacePackageConfig(fs, workspaceRoot);
+  if (packageConfig) {
+    const fromPackages = packageConfigFlutterRoot(packageConfig.config, packageConfig.uri);
     if (fromPackages) flutterCandidates.push(fromPackages);
-  } catch { /* package config may not exist yet */ }
+  }
 
   const uniqueFlutterCandidates = [...new Set(flutterCandidates.map(normalizePath))];
   const validFlutter: string[] = [];
