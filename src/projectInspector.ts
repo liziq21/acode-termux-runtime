@@ -23,10 +23,12 @@ function folders(): Array<{url:string}> {
 function lspStatus(): string {
   try {
     const lsp = (globalThis as any).acode?.require?.("lsp");
-    const state = (lsp?.clientManager?.getActiveClients?.() ?? [])
-      .find((item: any) => item?.server?.id === "dart-termux");
-    if (!state) return "未连接";
-    return state.client?.connected ? "已连接" : "正在启动 / 未连接";
+    const states = (lsp?.clientManager?.getActiveClients?.() ?? [])
+      .filter((item: any) => item?.server?.languages?.includes("dart"));
+    if (!states.length) return "没有活动 Dart LSP Client";
+    return states.map((state: any) =>
+      `${state.server?.id ?? "unknown"}：${state.client?.connected ? "已连接" : "未连接"}`
+    ).join("；");
   } catch { return "状态不可用"; }
 }
 async function exists(fs: FileSystemApi, uri: string): Promise<boolean> {
