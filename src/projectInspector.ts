@@ -28,7 +28,7 @@ function parsePubspec(text: string) {
   const devDependencies = section(text, "dev_dependencies");
   const environment = section(text, "environment");
   const workspace = section(text, "workspace");
-  const workspaceMembers = [...workspace.matchAll(/^ {2}-\\s*(.+?)\\s*$/gm)].map(match => match[1]);
+  const workspaceMembers = [...workspace.matchAll(/^ {2}-\s*(.+?)\s*$/gm)].map(match => match[1]);
   const isFlutter = /^ {2}flutter:\s*\n(?:^ {4}[^\n]*\n)*?^ {4}sdk:\s*flutter\s*$/m.test(dependencies) ||
     /^ {2}flutter_test:\s*\n(?:^ {4}[^\n]*\n)*?^ {4}sdk:\s*flutter\s*$/m.test(devDependencies);
   return {
