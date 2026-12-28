@@ -1,3 +1,7 @@
+## 0.1.44
+
+- Fix TypeScript errors in removed-client tracking and reuse the active-client snapshot for editor diagnostics.
+
 ## 0.1.43
 
 - Restore the original LSP transport hooks and discard diagnostic pending-request state as soon as Acode removes/replaces a client, rather than retaining wrappers until plugin unload.
