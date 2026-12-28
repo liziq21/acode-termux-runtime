@@ -141,8 +141,8 @@ function isDirectory(entry:FsEntry):boolean {
 function shouldSkipDirectory(name:string):boolean {
   return name.startsWith(".")||SKIP_NAMES.has(name);
 }
-async function hasFile(fs:FileSystem,directoryUri:string,directoryPath:string,name:string):Promise<boolean>{
-  const target=getUriForPathFromRoot(directoryUri,directoryPath,normalizePath(directoryPath+"/"+name));
+async function hasFile(fs:FileSystem,accessRootUri:string,accessRootPath:string,targetPath:string):Promise<boolean>{
+  const target=getUriForPathFromRoot(accessRootUri,accessRootPath,normalizePath(targetPath));
   if(!target)return false;
   try{return await(await fs(target)).exists();}catch{return false;}
 }
@@ -155,10 +155,13 @@ export async function discoverProjects(
   log:(message:string,details?:Record<string,unknown>)=>void,
 ):Promise<ProjectFolder[]>{
   const roots=getRoots(activeUri,addedFolders);
-  const queue=roots.map(root=>({...root,depth:1}));
+  // Keep the original granted tree URI for metadata probes. Acode child entry URLs
+  // are used for lsDir(), but may not be valid tree URIs for constructing sibling files.
+  const queue=roots.map(root=>({...root,accessUri:root.uri,accessPath:root.path,depth:1}));
   const visited=new Set<string>();
   const projects:ProjectFolder[]=[];
   let scanned=0,listed=0,listedEntries=0,emptyListings=0,listFailures=0,pubspecReadFailures=0,entriesWithoutNames=0;
+  let pubspecProbeUriUnavailable=0,pubspecFilesFound=0,pubspecFilesEmpty=0;
   const failureSamples:string[]=[];
 
   while(queue.length&&scanned<MAX_DIRECTORIES&&projects.length<MAX_PROJECTS){
@@ -168,22 +171,26 @@ export async function discoverProjects(
       if(visited.has(path))return null;
       visited.add(path);scanned++;
       let pubspec:string|null=null;
-      const pubspecUri=getUriForPathFromRoot(item.uri,path,path+"/pubspec.yaml");
-      if(pubspecUri){
+      const pubspecUri=getUriForPathFromRoot(item.accessUri,item.accessPath,path+"/pubspec.yaml");
+      if(!pubspecUri){
+        pubspecProbeUriUnavailable++;
+      }else{
         try{
           const file=await fs(pubspecUri);
           if(await file.exists()){
+            pubspecFilesFound++;
             const value=await file.readFile("utf-8");
             pubspec=typeof value==="string"?value:new TextDecoder().decode(value);
+            if(!pubspec.trim())pubspecFilesEmpty++;
           }
         }catch(error){
           pubspecReadFailures++;
           if(failureSamples.length<8)failureSamples.push(`pubspec ${path}: ${error instanceof Error?error.message:String(error)}`);
         }
       }
-      const hasFlutterCreate=await hasFile(fs,item.uri,path,"flutter.create");
-      const hasFlutterSdkMarkers=await hasFile(fs,item.uri,path,"bin/flutter")&&
-        await hasFile(fs,item.uri,path,"bin/cache/dart-sdk");
+      const hasFlutterCreate=await hasFile(fs,item.accessUri,item.accessPath,path+"/flutter.create");
+      const hasFlutterSdkMarkers=await hasFile(fs,item.accessUri,item.accessPath,path+"/bin/flutter")&&
+        await hasFile(fs,item.accessUri,item.accessPath,path+"/bin/cache/dart-sdk");
       let entries:FsEntry[]=[];
       try{
         const directory=await fs(item.uri);
@@ -207,10 +214,12 @@ export async function discoverProjects(
         const name=entryName(entry);
         if(!name){entriesWithoutNames++;continue;}
         if(!isDirectory(entry)||shouldSkipDirectory(name))continue;
-        if(name==="build"&&!(await hasFile(fs,result.uri,result.path,"build/pubspec.yaml")))continue;
+        if(name==="build"&&!(await hasFile(fs,result.accessUri,result.accessPath,result.path+"/build/pubspec.yaml")))continue;
         const childPath=getTermuxPathForUri(entry.url??"")??normalizePath(result.path+"/"+name);
-        const childUri=entry.url??getUriForPathFromRoot(result.uri,result.path,childPath);
-        if(childUri&&!visited.has(childPath))queue.push({path:childPath,uri:childUri,depth:result.depth+1});
+        const childUri=entry.url??getUriForPathFromRoot(result.accessUri,result.accessPath,childPath);
+        if(childUri&&!visited.has(childPath))queue.push({
+          path:childPath,uri:childUri,accessUri:result.accessUri,accessPath:result.accessPath,depth:result.depth+1
+        });
       }
     }
   }
@@ -218,6 +227,7 @@ export async function discoverProjects(
   log("Workspace project scan completed",{
     roots:roots.map(root=>({path:root.path,uriScheme:(()=>{try{return new URL(root.uri).protocol;}catch{return "invalid";}})()})),
     scannedDirectories:scanned,listedDirectories:listed,listedEntries,emptyDirectoryListings:emptyListings,listFailures,pubspecReadFailures,entriesWithoutNames,
+    pubspecProbeUriUnavailable,pubspecFilesFound,pubspecFilesEmpty,
     discoveredProjects:projects.length,
     projects:projects.map(project=>({path:project.path,depth:project.depth,hasPubspec:project.pubspec!==null,
       flutterCreate:project.hasFlutterCreate,flutterSdkMarkers:project.hasFlutterSdkMarkers})),
