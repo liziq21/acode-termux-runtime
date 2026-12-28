@@ -1,3 +1,11 @@
+## 0.1.38
+
+- Persist only the non-secret DSTerm route preference so enabling DSTerm survives plugin/app restarts; authentication credentials remain memory-only and must be re-entered after restart.
+- Never silently fall back to wslsp when DSTerm is enabled but its credentials or connection settings are missing; surface a clear configuration error instead.
+- Record Runtime Provider registration and Dart server `canHandle` decisions in the plugin log, and retain those diagnostics instead of filtering them out.
+- Use wslsp only when the DSTerm route is explicitly disabled.
+- Bump plugin, package, and lockfile versions together.
+
 ## 0.1.37
 
 - Explain that changing the experimental DSTerm route does not replace an already-running LSP connection and requires a new LSP start.
