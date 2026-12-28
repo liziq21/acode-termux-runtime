@@ -67,7 +67,8 @@ export function startProjectInspector(logs: DebugConsole): () => void {
 
   let stopped = false;
   let generation = 0;
-  let debounce: ReturnType<typeof setTimeout> | null = null;\n  let lastClassificationKey = "";
+  let debounce: ReturnType<typeof setTimeout> | null = null;
+  let lastClassificationKey = "";
   const listeners: Array<{event:string;listener:Listener}> = [];
 
   const inspect = async (reason: string) => {
