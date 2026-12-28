@@ -10,12 +10,20 @@ type TransportRecord = {
   wrappedReceive: (...args: any[]) => any;
 };
 
-function messageSummary(value: unknown): Record<string, unknown> {
+type PendingRequest = { method: string; startedAt: number };
+
+function messageSummary(
+  value: unknown,
+  direction: "outgoing" | "incoming",
+  pending: Map<string, PendingRequest>,
+): Record<string, unknown> {
   if (typeof value !== "string") return { type: typeof value };
   try {
     const message = JSON.parse(value);
     if (message && typeof message === "object") {
-      return {
+      const hasId = message.id !== undefined && message.id !== null;
+      const hasMethod = typeof message.method === "string";
+      const summary: Record<string, unknown> = {
         jsonrpc: message.jsonrpc ?? null,
         id: message.id ?? null,
         method: message.method ?? null,
@@ -23,6 +31,31 @@ function messageSummary(value: unknown): Record<string, unknown> {
         hasError: Object.prototype.hasOwnProperty.call(message, "error"),
         chars: value.length,
       };
+
+      if (direction === "outgoing" && hasId && hasMethod) {
+        pending.set(String(message.id), { method: message.method, startedAt: Date.now() });
+        summary.pendingRequests = pending.size;
+      } else if (direction === "incoming" && hasId && !hasMethod) {
+        const request = pending.get(String(message.id));
+        if (request) {
+          summary.responseToMethod = request.method;
+          summary.requestElapsedMs = Date.now() - request.startedAt;
+          pending.delete(String(message.id));
+        }
+        summary.pendingRequests = pending.size;
+      }
+
+      if (message.error && typeof message.error === "object") {
+        const error = message.error as { code?: unknown; message?: unknown };
+        const rawMessage = typeof error.message === "string" ? error.message : "";
+        summary.error = {
+          code: typeof error.code === "number" || typeof error.code === "string"
+            ? error.code : null,
+          message: rawMessage.replace(/[\\r\\n\\t]+/g, " ").slice(0, 200),
+          messageTruncated: rawMessage.length > 200,
+        };
+      }
+      return summary;
     }
   } catch { /* Never log raw protocol payloads. */ }
   return { type: "non-json-string", chars: value.length };
@@ -51,17 +84,18 @@ export function startTransportDiagnostics(lspApi: unknown, logs: DebugConsole): 
 
     const originalSend = transport.send;
     const originalReceive = client.receiveMessage;
+    const pendingRequests = new Map<string, PendingRequest>();
     const wrappedSend = function(this: any, message: unknown, ...args: any[]) {
       logs.info("lsp-transport", "outgoing LSP message", {
         clientId: record.id, serverId: record.serverId,
-        connected: !!client.connected, message: messageSummary(message),
+        connected: !!client.connected, message: messageSummary(message, "incoming", pendingRequests),
       });
       return originalSend.call(this, message, ...args);
     };
     const wrappedReceive = function(this: any, message: unknown, ...args: any[]) {
       logs.info("lsp-transport", "incoming LSP message", {
         clientId: record.id, serverId: record.serverId,
-        connected: !!client.connected, message: messageSummary(message),
+        connected: !!client.connected, message: messageSummary(message, "incoming", pendingRequests),
       });
       return originalReceive.apply(this, [message, ...args]);
     };
