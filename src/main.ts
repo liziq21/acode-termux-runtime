@@ -3,10 +3,18 @@ import { createDebugConsole } from "./debugConsole";
 import { startInlayHintsDiagnostics } from "./inlayDiagnostics";
 import { registerTermuxDartServer, setRuntimeUi, unregisterTermuxDartServer } from "./termuxRuntime";
 
+type SidebarAppsApi = {
+  add(icon: string, id: string, title: string, initFunction: (container: HTMLElement) => void, prepend: boolean, onSelected: (container: HTMLElement) => void): void;
+  remove(id: string): void;
+};
+
+const SIDEBAR_APP_ID = "termux-runtime";
+
 class AcodePlugin {
   baseUrl = "";
   stopInlayDiagnostics: (() => void) | null = null;
   debugConsole: ReturnType<typeof createDebugConsole> | null = null;
+  sidebarApps: SidebarAppsApi | null = null;
 
   async init(_page: Acode.WCPage, _cacheFile: Acode.FileSystem, _cacheFileUrl: string): Promise<void> {
     const lsp = acode.require("lsp");
@@ -16,10 +24,21 @@ class AcodePlugin {
     this.debugConsole = logs;
     logs.start();
     logs.info("plugin", "initializing", { version: plugin.version });
+
+    try {
+      this.sidebarApps = acode.require("sidebarApps") as SidebarAppsApi;
+      this.sidebarApps.add("icon terminal", SIDEBAR_APP_ID, "Termux",
+        (container) => logs.attach(container), false,
+        (container) => logs.attach(container));
+      logs.info("ui", "registered Termux sidebar app");
+    } catch (error) {
+      logs.error("ui", "could not register Termux sidebar app", error);
+    }
+
     setRuntimeUi({ toast, alert });
     registerTermuxDartServer(lsp);
     this.stopInlayDiagnostics = startInlayHintsDiagnostics(lsp, logs);
-    toast(`Termux Runtime v${plugin.version} 已加载。点击右下角 TR Logs 查看调试日志。`, 5000);
+    toast(`Termux Runtime v${plugin.version} 已加载。请从侧边栏打开 Termux 面板。`, 5000);
     logs.info("plugin", "Dart / Flutter LSP server registered");
   }
 
@@ -28,6 +47,9 @@ class AcodePlugin {
     this.stopInlayDiagnostics = null;
     const lsp = acode.require("lsp");
     unregisterTermuxDartServer(lsp);
+    try { this.sidebarApps?.remove(SIDEBAR_APP_ID); }
+    catch (error) { this.debugConsole?.warn("ui", "could not remove Termux sidebar app", error); }
+    this.sidebarApps = null;
     this.debugConsole?.info("plugin", "plugin unmounted");
     this.debugConsole?.destroy();
     this.debugConsole = null;
