@@ -1,3 +1,8 @@
+## 0.1.22
+
+- Make the project information card text selectable and add a dedicated **复制项目信息** action with clipboard fallback for Android WebViews.
+- Tag project scan summaries with the scanner version and include bounded root-directory entry names plus pubspec-like filename counts. Match `pubspec.yaml` case-insensitively to distinguish an absent file from an entry-name/URI parsing mismatch.
+
 ## 0.1.21
 
 - Read `pubspec.yaml` directly from the exact file URL returned by Acode's `lsDir()` entry instead of synthesizing a sibling SAF document URI. The scan now distinguishes listed pubspec entries, missing entry URLs, successful reads, empty files, and read failures.
