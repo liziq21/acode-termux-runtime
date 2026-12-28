@@ -1,5 +1,9 @@
 import plugin from "../plugin.json";
-import { registerTermuxDartServer, unregisterTermuxDartServer } from "./termuxRuntime";
+import {
+  registerTermuxDartServer,
+  setRuntimeUi,
+  unregisterTermuxDartServer,
+} from "./termuxRuntime";
 
 class AcodePlugin {
   baseUrl = "";
@@ -10,7 +14,16 @@ class AcodePlugin {
     _cacheFileUrl: string,
   ): Promise<void> {
     const lsp = acode.require("lsp");
+    const toast = acode.require("toast") as (message: string, duration?: number) => void;
+    const alert = acode.require("alert") as (
+      title: string,
+      message: string,
+      onhide?: () => void,
+    ) => void;
+
+    setRuntimeUi({ toast, alert });
     registerTermuxDartServer(lsp);
+    toast(`Termux Runtime v${plugin.version} 已加载。打开 Dart 文件后重启 LSP，即可查看运行诊断。`, 5000);
     console.info("[Termux Runtime] Dart / Flutter LSP registered.");
   }
 
