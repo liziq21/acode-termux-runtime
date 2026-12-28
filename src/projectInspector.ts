@@ -3,6 +3,7 @@ import { getTermuxPathForUri } from "./termuxRuntime";
 import { discoverProjects, getCachedProjects, cacheProjects, clearProjectDiscoveryCache, getUriForPathFromRoot, type ProjectFolder } from "./projectDiscovery";
 import { classifyProject, classifyWorkspace, parseAnalysisExclusions, resolvePubWorkspaceRoot, type ClassifiedProject } from "./projectClassifier";
 import { discoverProjectSdks } from "./sdkDiscovery";
+import { readWorkspacePackageConfig } from "./packageConfig";
 
 type FileSystemApi = (url: string) => Promise<{
   exists(): Promise<boolean>;
@@ -154,19 +155,13 @@ export function startProjectInspector(logs: DebugConsole): () => void {
       return;
     }
 
-    const sdkInfo = await discoverProjectSdks(fs, activeProject, workspaceRoot ?? activeProject);
+    const resolvedWorkspaceRoot = workspaceRoot ?? activeProject;
+    const packageConfig = await readWorkspacePackageConfig(fs, resolvedWorkspaceRoot);
+    const packageConfigExists = packageConfig !== null;
+    const packageCount = packageConfig && Array.isArray(packageConfig.config.packages)
+      ? packageConfig.config.packages.length : null;
+    const sdkInfo = await discoverProjectSdks(fs, activeProject, resolvedWorkspaceRoot);
     if (stopped || run!==generation) return;
-    const packageConfigUri = getUriForPathFromRoot((workspaceRoot ?? activeProject).uri, (workspaceRoot ?? activeProject).path, (workspaceRoot ?? activeProject).path + "/.dart_tool/package_config.json");
-    let packageConfigExists = false;
-    let packageCount: number|null = null;
-    try {
-      const config = await fs(packageConfigUri);
-      packageConfigExists = await config.exists();
-      if (packageConfigExists) {
-        const parsed = JSON.parse(getText(await config.readFile("utf-8")));
-        packageCount = Array.isArray(parsed.packages) ? parsed.packages.length : null;
-      }
-    } catch { /* pub get may not have run or config may be in flux */ }
 
     const classificationKey = `found:${activeProject.path}:${activeProject.kind}:${classified.length}`;
     if (lastClassificationKey !== classificationKey) {
