@@ -1,3 +1,8 @@
+## 0.1.39
+- 启用 DSTerm 时强制由 DSTerm Runtime 接管插件自有 Dart LSP；不再因 workspace 识别失败而让 Acode 静默选择其他 Runtime。
+- DSTerm/Termux URI 映射失败时直接报错，阻止静默回退到 wslsp。
+- 使用 Acode PluginContext 原生加密 Secret Storage 保存 DSTerm Token，跨插件/应用重启保留；不写入 localStorage。
+
 ## 0.1.38
 
 - Persist only the non-secret DSTerm route preference so enabling DSTerm survives plugin/app restarts; authentication credentials remain memory-only and must be re-entered after restart.
