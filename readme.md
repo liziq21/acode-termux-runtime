@@ -8,11 +8,13 @@ The plugin registers the Dart Analysis Server from Termux for Dart and Flutter p
 
 The plugin includes its own persistent debug console inside an Acode sidebar app named **Termux**. It observes Acode's existing LSP client without opening a second connection, stores bounded logs locally, and provides live viewing, copying, and clearing without a floating overlay.
 
-## Project status (0.1.17)
+## Project status (0.1.18)
 
-Open the **Termux** sidebar app to see the active project status above the debug log. The plugin searches upward from the active file for `pubspec.yaml` (up to 12 directory levels). For Pub Workspace members declaring `resolution: workspace`, it continues upward to the nearest workspace root rather than mistaking a member package for the root. It reports the workspace/project type, package name, workspace member patterns, SDK constraints, dependency counts, and whether the root `.dart_tool/package_config.json` exists. When the package configuration is readable, its package count is shown too. The LSP line reports the active `dart-termux` client state.
+Open the **Termux** sidebar app to see the active project and workspace summary. Project discovery now performs a bounded breadth-first scan from Acode's added folders (depth 5, at most 500 directories and 100 project folders), rather than inspecting only ancestors of the active file. It skips hidden folders, dependency trees, and generated output folders; discovers multiple Dart/Flutter projects; recognizes Flutter SDK checkout markers and the `flutter.create` trigger; and applies supported whole-folder exclusions from `analysis_options.yaml`.
 
-Project metadata is read through Acode's documented filesystem API. The plugin does not execute shell commands or read Dart source files for project detection. SDK constraints are read from `pubspec.yaml`; actual installed SDK versions will be reported after the dedicated Termux command channel is implemented.
+The inspector keeps the active package separate from its Pub Workspace root, so a Flutter member package remains classified as Flutter while shared workspace metadata is read from the workspace root. It also detects Bazel, Fuchsia, and Dart SDK repository markers at accessible workspace roots.
+
+The SDK discovery stage validates project/workspace-local Flutter and Dart SDK candidates from FVM, `.flutter`, `vendor/flutter`, and Flutter paths referenced by `.dart_tool/package_config.json`. It does not yet inspect Termux's `PATH` or run configured SDK commands: that requires a dedicated, safe Termux command channel. A candidate is not reported as the selected SDK unless its marker files are validated. Project metadata is read through Acode's documented filesystem API while preserving the granted SAF URI tree; no Dart source files or extra LSP connections are used.
 
 ## Requirements
 
