@@ -1,3 +1,9 @@
+## 0.1.30
+
+- Compact the DSTerm sidebar panel by collapsing connection credentials and safety acknowledgements into a disclosure while keeping SDK discovery visible.
+- Rebalance the sidebar flex layout so project details can shrink and the log viewer receives the remaining height instead of being pushed below the viewport.
+- Reduce mobile control widths and spacing while preserving independent touch scrolling.
+
 ## 0.1.29
 
 - Fix SDK discovery marker casing: the shell probe now emits the uppercase Dart / Flutter marker names expected by the parser, so PATH-resolved executables are no longer incorrectly reported as missing.
