@@ -1,5 +1,14 @@
 # Changelogs
 
+## 0.1.15
+
+- Trace active CodeMirror view identity and observe `EditorView.setState()` calls to identify EditorState restore/reset boundaries during tab switches.
+- Observe existing `EditorView.dispatch()` calls with transaction metadata only (effect/change/selection presence and counts); never record transaction payloads or document text.
+- Record editor DOM scroll events and viewport bounds to correlate user scrolling with subsequent Inlay Hints requests.
+- Include stable per-runtime client instance IDs and the server's native Inlay Hints extension setting in LSP state diagnostics, so replacement clients are distinguishable even when server IDs and capabilities are unchanged.
+- Keep all observations on the existing editor and LSP client; do not create another LSP connection or alter native Inlay Hints behavior.
+
+
 ## 0.1.14
 
 - Correlate outgoing JSON-RPC requests with incoming responses using request IDs and record the original LSP method and elapsed time.
