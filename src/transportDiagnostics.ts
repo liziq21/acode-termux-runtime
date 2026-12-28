@@ -57,7 +57,8 @@ function messageSummary(
         summary.error = {
           code: typeof error.code === "number" || typeof error.code === "string"
             ? error.code : null,
-          message: rawMessage.replace(/[\r\n\t]+/g, " ").slice(0, 200),
+          message: rawMessage.replace(/[\r
+\t]+/g, " ").slice(0, 200),
           messageTruncated: rawMessage.length > 200,
         };
       }
@@ -99,11 +100,13 @@ export function startTransportDiagnostics(lspApi: unknown, logs: DebugConsole): 
       return originalSend.call(this, message, ...args);
     };
     const wrappedReceive = function(this: any, message: unknown, ...args: any[]) {
-      const summary = messageSummary(message, "incoming", pendingRequests);\n      if (logs.isVerboseLspEnabled()) logs.debug("lsp-transport", "incoming LSP message", {
+      const summary = messageSummary(message, "incoming", pendingRequests);
+      if (logs.isVerboseLspEnabled()) logs.debug("lsp-transport", "incoming LSP message", {
         clientId: record.id, serverId: record.serverId,
         connected: !!client.connected, message: summary,
       });
-      if ((summary.error as any)?.message) logs.warn("lsp-transport", "LSP response error", {clientId:record.id,serverId:record.serverId,message:summary});\n      return originalReceive.apply(this, [message, ...args]);
+      if ((summary.error as any)?.message) logs.warn("lsp-transport", "LSP response error", {clientId:record.id,serverId:record.serverId,message:summary});
+      return originalReceive.apply(this, [message, ...args]);
     };
 
     try {
