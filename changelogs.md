@@ -1,3 +1,9 @@
+## 0.1.27
+
+- Fix the DSTerm sidebar panel DOM element type reported by TypeScript CI.
+- Require explicit confirmation that the DSTerm server redacts `X-Dsterm-Loopback` before sending a token; the reviewed DSTerm source currently traces request headers.
+- Keep the token in transient UI memory only and display the server-side header-logging risk prominently.
+
 ## 0.1.26
 
 - Add a loopback-only DSTerm HTTP client with bounded `/status` and `/silent-exec` requests, response-shape validation, timeout handling, and explicit authentication.
