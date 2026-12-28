@@ -21,4 +21,4 @@
     "typecheck": "tsc --noEmit"
   },
   "browserslist": "cover 100%,not android < 5"
-}\n
+}
