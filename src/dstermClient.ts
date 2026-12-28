@@ -14,6 +14,7 @@ export type DstermClientOptions = {
   baseUrl: string;
   token?: string;
   allowUnauthenticated?: boolean;
+  allowTokenLoggingRisk?: boolean;
 };
 
 export function normalizeDstermBaseUrl(value: string): string {
@@ -41,6 +42,9 @@ export class DstermClient {
   constructor(options: DstermClientOptions) {
     this.baseUrl = normalizeDstermBaseUrl(options.baseUrl);
     const token = options.token?.trim() ?? "";
+    if (token && !options.allowTokenLoggingRisk) {
+      throw new Error("请先确认 DSTerm 服务端已对 X-Dsterm-Loopback Header 做日志脱敏；当前上游源码会记录请求 Header。未确认前不要发送长期 Token。");
+    }
     if (!token && !options.allowUnauthenticated) {
       throw new Error("请填写 DSTerm Token；若服务未启用 Token，必须显式勾选不安全模式。");
     }
