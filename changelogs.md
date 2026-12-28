@@ -1,3 +1,8 @@
+## 0.1.40
+- 增加 Dart LSP Server / Runtime 注册表快照，识别是否存在其他 Dart Server 抢先承载编辑器。
+- 将活动 Dart LSP Client 发现信息提升为可见 INFO 日志。
+- 项目状态卡显示所有活动 Dart LSP Server ID，避免只显示插件自有 Server 状态造成误判。
+
 ## 0.1.39
 - 启用 DSTerm 时强制由 DSTerm Runtime 接管插件自有 Dart LSP；不再因 workspace 识别失败而让 Acode 静默选择其他 Runtime。
 - DSTerm/Termux URI 映射失败时直接报错，阻止静默回退到 wslsp。
