@@ -102,7 +102,9 @@ export class DebugConsole {
       select.style.cssText = "max-width:calc(50% - 3px);min-width:0;flex:1 1 0%;font-size:11px;background:var(--popup-background, var(--background-color, #252525)) !important;color:var(--text-color, inherit) !important;border:1px solid var(--border-color, #8888);color-scheme:dark light;";
       for (const [value,label] of options) {
         const option = document.createElement("option");
-        option.value=value; option.textContent=label;\n        option.style.cssText = "background:var(--popup-background, var(--background-color, #252525));color:var(--text-color, inherit);";\n        select.append(option);
+        option.value=value; option.textContent=label;
+        option.style.cssText = "background:var(--popup-background, var(--background-color, #252525));color:var(--text-color, inherit);";
+        select.append(option);
       }
       return select;
     };
@@ -120,7 +122,8 @@ export class DebugConsole {
     const makeButton = (label: string, action: () => void) => {
       const button = document.createElement("button");
       button.type = "button"; button.textContent = label; button.className = "btn";
-      button.style.cssText = "background:var(--popup-background, var(--background-color, #252525)) !important;color:var(--text-color, inherit) !important;border:1px solid var(--border-color, #8888);box-shadow:none;";\n      button.addEventListener("click", action);
+      button.style.cssText = "background:var(--popup-background, var(--background-color, #252525)) !important;color:var(--text-color, inherit) !important;border:1px solid var(--border-color, #8888);box-shadow:none;";
+      button.addEventListener("click", action);
       return button;
     };
     const count = document.createElement("span");
@@ -128,7 +131,8 @@ export class DebugConsole {
     const verboseLabel = document.createElement("label");
     verboseLabel.style.cssText = "display:flex;align-items:center;gap:4px;font-size:12px;";
     const verbose = document.createElement("input");
-    verbose.type = "checkbox";\n    verbose.style.cssText = "width:14px;height:14px;min-width:14px;min-height:14px;flex:none;margin:0;accent-color:var(--primary-color, currentColor);";
+    verbose.type = "checkbox";
+    verbose.style.cssText = "width:14px;height:14px;min-width:14px;min-height:14px;flex:none;margin:0;accent-color:var(--primary-color, currentColor);";
     const verboseText = document.createElement("span");
     verboseText.textContent = "LSP 详细日志";
     verboseLabel.append(verbose,verboseText);
