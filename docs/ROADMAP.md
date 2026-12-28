@@ -139,3 +139,10 @@ The package-config lookup follows Dart-Code's `PackageMap.findPackagesFile()` mo
 ### 0.1.29 follow-up
 
 Fixed the SDK probe/parser marker casing mismatch discovered during on-device testing. The device report confirmed that both executables were present in Termux PATH; the plugin had emitted lowercase marker labels while the parser expected uppercase labels. Re-test both discovered paths and parsed versions with the 0.1.29 artifact.
+
+
+## Four-phase DSTerm migration track
+
+This track is separate from the six-stage Flutter capability roadmap above. Its phases are: (1) DSTerm service connection — Acode detects service state and executes a simple command; (2) Termux SDK auto-discovery — read the real Termux PATH and validate Flutter/Dart versions; (3) LSP migration — DSTerm starts Dart LSP and Acode native completion, diagnostics, and Inlay Hints work; (4) process-session management — multiple independent sessions support output, input, and termination.
+
+**Phase 3 progress (0.1.35):** authenticated HTTP LSP start/kill operations and a temporary-session control-plane smoke test are implemented. The Acode Runtime Provider has not yet migrated from wslsp. The phase remains blocked by authenticated WebSocket handoff: the plugin must not place a long-lived DSTerm token in the WebSocket URL or disable server authentication. Completion, diagnostics, and Inlay Hints over DSTerm have not been device-verified.
