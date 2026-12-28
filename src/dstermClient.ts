@@ -26,7 +26,53 @@ export type DstermClientOptions = {
 export type DstermRuntimeOptions = DstermClientOptions & { enabled: boolean };
 
 const DSTERM_PREFERENCE_KEY = "liziq.termux-runtime.dsterm-enabled.v1";
+const DSTERM_TOKEN_SECRET_KEY = "dsterm_loopback_token";
+type DstermSecretStore = {
+  getSecret(key: string, defaultValue?: string): Promise<string>;
+  setSecret(key: string, value: string): Promise<void>;
+  deleteSecret(key: string): Promise<void>;
+};
+let secretStore: DstermSecretStore | null = null;
+let persistedToken = "";
+let secretWriteTimer: ReturnType<typeof setTimeout> | null = null;
 let runtimeOptions: DstermRuntimeOptions | null = null;
+
+/** Load the token from Acode's native encrypted, plugin-scoped secret storage. */
+export async function initializeDstermSecretStorage(context: unknown): Promise<void> {
+  const candidate = context as Partial<DstermSecretStore> | null;
+  if (!candidate ||
+      typeof candidate.getSecret !== "function" ||
+      typeof candidate.setSecret !== "function" ||
+      typeof candidate.deleteSecret !== "function") {
+    secretStore = null;
+    persistedToken = "";
+    return;
+  }
+  secretStore = candidate as DstermSecretStore;
+  try {
+    persistedToken = await secretStore.getSecret(DSTERM_TOKEN_SECRET_KEY, "");
+    if (runtimeOptions) runtimeOptions.token = persistedToken;
+  } catch (error) {
+    persistedToken = "";
+    console.error("[Termux Runtime] Could not load encrypted DSTerm token", error);
+  }
+}
+
+function persistDstermToken(token: string): void {
+  if (!secretStore) return;
+  if (secretWriteTimer) clearTimeout(secretWriteTimer);
+  secretWriteTimer = setTimeout(() => {
+    secretWriteTimer = null;
+    const store = secretStore;
+    if (!store) return;
+    const operation = token
+      ? store.setSecret(DSTERM_TOKEN_SECRET_KEY, token)
+      : store.deleteSecret(DSTERM_TOKEN_SECRET_KEY);
+    void operation.catch(error => {
+      console.error("[Termux Runtime] Could not persist encrypted DSTerm token", error);
+    });
+  }, 350);
+}
 
 function readDstermEnabledPreference(): boolean {
   try { return localStorage.getItem(DSTERM_PREFERENCE_KEY) === "true"; }
@@ -35,8 +81,13 @@ function readDstermEnabledPreference(): boolean {
 
 /** Credentials remain memory-only; persist only the user's non-secret route preference. */
 export function setDstermRuntimeOptions(options: DstermRuntimeOptions | null): void {
-  runtimeOptions = options ? { ...options } : null;
+  runtimeOptions = options ? { ...options, token: options.token ?? persistedToken } : null;
   if (options) {
+    const token = options.token?.trim() ?? "";
+    if (token !== persistedToken) {
+      persistedToken = token;
+      persistDstermToken(token);
+    }
     try { localStorage.setItem(DSTERM_PREFERENCE_KEY, String(options.enabled)); }
     catch { /* Acode may disable WebView storage; the in-memory choice still works. */ }
   }
@@ -50,7 +101,7 @@ export function getDstermRuntimeOptions(): DstermRuntimeOptions | null {
   return {
     enabled: true,
     baseUrl: "http://127.0.0.1:8767",
-    token: "",
+    token: persistedToken,
     allowUnauthenticated: false,
     allowTokenLoggingRisk: false,
   };
