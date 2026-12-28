@@ -1,3 +1,9 @@
+## 0.1.25
+
+- Record the conditional decision to use DSTerm as the unified Termux-side command, LSP-session, and future PTY backend.
+- Add a source/API compatibility spike documenting the DSTerm HTTP/LSP contracts, process lifecycle, authentication behavior, and a manual Termux HTTP smoke test.
+- Keep the production LSP migration blocked until Acode can authenticate the DSTerm WebSocket upgrade safely; retain wslsp as the fallback.
+
 ## 0.1.24
 
 - Match Dart-Code's shared Pub Workspace package-config lookup: read `.dart_tool/package_config.json` from the resolved workspace root, not the active member package.
