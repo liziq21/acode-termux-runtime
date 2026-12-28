@@ -1,5 +1,12 @@
 # Changelogs
 
+## 0.1.7
+
+- Move the independent debug console into an Acode sidebar app; remove the floating button that overlapped the mobile QuickTools bar.
+- Debounce local log persistence to reduce synchronous storage writes during frequent LSP activity.
+- Add a staged roadmap for evolving the runtime toward Dart-Code / Flutter extension capabilities.
+
+
 ## 0.1.6
 
 - Add an independent in-plugin debug console with bounded local storage, live viewing, copy, and clear actions.
