@@ -4,15 +4,25 @@ An Acode plugin that registers a Termux runtime provider for Acode's built-in Co
 
 ## Current scope
 
-The plugin registers the Dart Analysis Server from Termux for Dart and Flutter projects. It uses the existing Jobians WebSocket LSP Bridge (wslsp), not Acode's built-in Alpine runtime.
+The plugin registers the Dart Analysis Server from Termux for Dart and Flutter projects. It keeps Acode's native LSP client and supports both the existing Jobians WebSocket LSP Bridge (wslsp) and an experimental, opt-in DSTerm LSP transport. wslsp remains the default until DSTerm is validated on the physical device.
+
+The experimental DSTerm route authenticates its HTTP control request with the long-lived token and uses a short-lived, single-use, session-bound ticket for the native WebSocket upgrade. The token is never placed in the WebSocket URL or plugin logs.
 
 The plugin includes its own persistent debug console inside an Acode sidebar app named **Termux**. It observes Acode's existing LSP client without opening a second connection, stores bounded logs locally, and provides live viewing, copying, and clearing without a floating overlay.
 
-## Project status (0.1.35)
+## Project status (0.1.36)
 
 Project discovery scans down from Acode workspace folders and also walks upward from the active file (up to 12 ancestors). The second path is important when Acode opens an individual Dart file or does not expose a usable added-folder root. Directory entries are handled whether Acode supplies a `name` field or only a URL/stat object. The scan is bounded (depth 5, 500 directories, 100 project folders) and emits one summary containing the roots used, directories visited/listed, listing and metadata read failures, discovered project paths, and a small number of failure samples.
 
 Project metadata is read using the exact file URLs returned by Acode's directory listing; the scanner does not synthesize sibling SAF document URIs. Diagnostics are tagged with the scanner version and distinguish listed pubspec entries, missing entry URLs, successful reads, empty files, and read failures; bounded root-entry name samples and pubspec-like filename counts help identify Acode SAF entry-name mismatches. The active package remains distinct from its Pub Workspace root. Dart/Flutter classification, supported folder exclusions, special workspace markers, and project-local SDK marker checks remain as described below. Termux `PATH` and configured SDK-command discovery still require a dedicated safe command channel.
+
+## Experimental DSTerm LSP route (0.1.36)
+
+Open **Termux → 连接与安全设置**, enter the loopback DSTerm endpoint and its token, acknowledge the server-side header-redaction requirement, then enable **使用 DSTerm 承载 Dart LSP**. Credentials remain in plugin memory only and are cleared when the plugin unloads. If the option is disabled, Acode continues using wslsp.
+
+When enabled, the native Acode Runtime Provider requests `POST /lsp/start` through the authenticated HTTP client, passes the Termux project root as the process working directory, and connects to the returned `/lsp/{id}` WebSocket using the short-lived, single-use `ticket` query parameter. The long-lived token is never placed in the WebSocket URL or logged. DSTerm must be running with `--token`; do not enable the unauthenticated local-access option except when you explicitly accept its cross-app risk.
+
+Closing the Acode LSP WebSocket lets DSTerm clean up the owned Dart process. The 30-second ticket is scoped to its session and cannot be reused. This is an opt-in integration slice; completion, diagnostics, and Inlay Hints still require physical-device acceptance before wslsp can be retired.
 
 ## Logs and diagnostics (0.1.23)
 
@@ -25,7 +35,7 @@ High-volume LSP packet traces are disabled by default. Enable **LSP 详细日志
 - Acode with the plugin LSP Runtime Provider API.
 - Termux installed separately.
 - Dart SDK available in Termux (dart on PATH).
-- Jobians WebSocket LSP Bridge installed and running in Termux by running: `wslsp`.
+- Either Jobians WebSocket LSP Bridge (`wslsp`) for the default fallback, or DSTerm running on loopback for the experimental route.
 - Open the project in Acode from Android shared storage or a supported Termux SAF location.
 
 ## Build and install
