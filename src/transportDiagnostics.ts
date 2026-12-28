@@ -152,7 +152,7 @@ export function startTransportDiagnostics(lspApi: unknown, logs: DebugConsole): 
         if (!record) {
           record = { id: nextClientId++, serverId: String(state?.server?.id ?? "unknown"), client };
           clients.set(client, record);
-          logs.debug("lsp-transport", "client discovered", {
+          logs.info("lsp-transport", "active LSP client discovered", {
             clientId: record.id, serverId: record.serverId,
             constructor: client.constructor?.name ?? null,
             connected: !!client.connected,
