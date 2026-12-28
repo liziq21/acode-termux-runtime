@@ -8,9 +8,9 @@ The plugin registers the Dart Analysis Server from Termux for Dart and Flutter p
 
 The plugin includes its own persistent debug console inside an Acode sidebar app named **Termux**. It observes Acode's existing LSP client without opening a second connection, stores bounded logs locally, and provides live viewing, copying, and clearing without a floating overlay.
 
-## Project status (0.1.16)
+## Project status (0.1.17)
 
-Open the **Termux** sidebar app to see the active project status above the debug log. The plugin searches upward from the active file for `pubspec.yaml` (up to 12 directory levels), then reports the project type, package name, SDK constraints, dependency counts, and whether `.dart_tool/package_config.json` exists. When the package configuration is readable, its package count is shown too. The LSP line reports the active `dart-termux` client state.
+Open the **Termux** sidebar app to see the active project status above the debug log. The plugin searches upward from the active file for `pubspec.yaml` (up to 12 directory levels). For Pub Workspace members declaring `resolution: workspace`, it continues upward to the nearest workspace root rather than mistaking a member package for the root. It reports the workspace/project type, package name, workspace member patterns, SDK constraints, dependency counts, and whether the root `.dart_tool/package_config.json` exists. When the package configuration is readable, its package count is shown too. The LSP line reports the active `dart-termux` client state.
 
 Project metadata is read through Acode's documented filesystem API. The plugin does not execute shell commands or read Dart source files for project detection. SDK constraints are read from `pubspec.yaml`; actual installed SDK versions will be reported after the dedicated Termux command channel is implemented.
 
