@@ -142,10 +142,14 @@ export function startEditorDiagnostics(logs: DebugConsole): () => void {
           hasSelection: !!spec?.selection,
         }));
         const result = originalDispatch.apply(this, args);
-        logs.info("editor-view", "EditorView.dispatch observed", {
-          viewId, file: describeFile(manager.activeFile), before, after: describeView(this),
-          transactionCount: specs.length, transactions: summary,
-        });
+        // Focus on effect-bearing transactions (including compartment reconfiguration)
+        // rather than logging every keystroke/document transaction.
+        if (summary.some((item: any) => item.effectCount > 0)) {
+          logs.info("editor-view", "EditorView.dispatch with effects observed", {
+            viewId, file: describeFile(manager.activeFile), before, after: describeView(this),
+            transactionCount: specs.length, transactions: summary,
+          });
+        }
         return result;
       };
       try { view.dispatch = wrappedDispatch; } catch { wrappedDispatch = null; }
