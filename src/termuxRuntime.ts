@@ -1,6 +1,17 @@
+import { DstermClient, getDstermRuntimeOptions } from "./dstermClient";
+
 const TERMUX_RUNTIME_ID = "termux";
 const DART_SERVER_ID = "dart-termux";
 const DEFAULT_BRIDGE_URL = "ws://127.0.0.1:3030";
+
+function createDstermSessionId(): string {
+  const bytes = new Uint8Array(16);
+  if (!globalThis.crypto?.getRandomValues) {
+    throw new Error("当前 WebView 不支持安全随机数，无法创建 DSTerm LSP 会话。");
+  }
+  globalThis.crypto.getRandomValues(bytes);
+  return "acode-" + Array.from(bytes, value => value.toString(16).padStart(2, "0")).join("");
+}
 
 type LspApi = Acode.LspApi;
 
@@ -257,16 +268,33 @@ export function createTermuxRuntime(): Acode.LspRuntimeProvider {
         throw new Error("Termux Runtime cannot determine the Termux workspace path.");
       }
 
+      const runtimeOptions = getDstermRuntimeOptions();
+      if (runtimeOptions?.enabled) {
+        const { enabled: _enabled, ...clientOptions } = runtimeOptions;
+        const client = new DstermClient(clientOptions);
+        const sessionId = createDstermSessionId();
+        const session = await client.startLspSession(sessionId, rootPath, command, args);
+        const endpoint = new URL(session.ws_path, client.baseUrl);
+        endpoint.protocol = "ws:";
+        if (session.ws_ticket) endpoint.searchParams.set("ticket", session.ws_ticket);
+        console.info("[Termux Runtime] Connecting to DSTerm LSP", {
+          sessionId: session.id,
+          wsPath: endpoint.pathname,
+          authenticated: client.authenticated,
+          hasOneTimeTicket: !!session.ws_ticket,
+          rootPath,
+        });
+        notify(`正在连接 DSTerm Dart LSP：${rootPath}`, 5000);
+        return { kind: "websocket", providerId: TERMUX_RUNTIME_ID, url: endpoint.toString() };
+      }
+
+      // Keep the existing wslsp transport as the safe, explicit default until
+      // the user enables the experimental DSTerm route in the sidebar.
       const endpoint = new URL("/dart", DEFAULT_BRIDGE_URL);
       endpoint.searchParams.set("args", [command, ...args].join(","));
       endpoint.searchParams.set("type", "stdio");
       endpoint.searchParams.set("root", rootPath);
-      console.info("[Termux Runtime] Connecting to bridge", {
-        endpoint: endpoint.toString(),
-        command,
-        args,
-        rootPath,
-      });
+      console.info("[Termux Runtime] Connecting to wslsp fallback", { command, args, rootPath });
       notify(`正在连接 Termux wslsp：${rootPath}`, 5000);
       return { kind: "websocket", providerId: TERMUX_RUNTIME_ID, url: endpoint.toString() };
     },
