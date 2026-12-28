@@ -1,4 +1,5 @@
 import type { DebugConsole } from "./debugConsole";
+import { isActiveEditorDocumentUri } from "./termuxRuntime";
 
 type WrappedClient = { client: any; original: (...args: any[]) => any; wrapped: (...args: any[]) => any };
 type EditorSnapshot = {
@@ -82,13 +83,36 @@ export function startInlayHintsDiagnostics(lspApi: unknown, logs: DebugConsole):
       try {
         const result = await original.apply(this, args);
         const after = snapshot();
+        const documentUri = typeof params?.textDocument?.uri === "string"
+          ? params.textDocument.uri
+          : null;
+        const editorChanged = before.editorId !== after.editorId || before.fileUri !== after.fileUri;
+        const activeDocumentMatches = documentUri
+          ? isActiveEditorDocumentUri(documentUri)
+          : null;
+
+        // Acode's native Inlay Hints extension may still be awaiting a request
+        // after the user has switched documents. Do not let that old response
+        // enter the native decoration pipeline for the newly active editor.
+        // If Acode does not expose a comparable active URI, fail open.
+        if (editorChanged || activeDocumentMatches === false) {
+          logs.warn("inlay", "discarded stale response", {
+            requestId, serverId, documentUri,
+            elapsedMs: Date.now() - started,
+            editorChanged, activeDocumentMatches,
+            before, after,
+          });
+          return null;
+        }
+
         const hints = Array.isArray(result) ? result : [];
         logs.info("inlay", "response", {
           requestId, serverId,
           count: Array.isArray(result) ? result.length : result == null ? 0 : "non-array",
           elapsedMs: Date.now() - started,
-          documentUri: params?.textDocument?.uri ?? null,
-          editorChanged: before.editorId !== after.editorId || before.fileUri !== after.fileUri,
+          documentUri,
+          editorChanged,
+          activeDocumentMatches,
           editor: after,
           sample: hints.slice(0, 12).map((hint: any) => ({
             line: hint?.position?.line,
