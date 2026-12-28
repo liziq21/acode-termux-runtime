@@ -93,9 +93,10 @@ export function startTransportDiagnostics(lspApi: unknown, logs: DebugConsole): 
     const originalReceive = client.receiveMessage;
     const pendingRequests = new Map<string, PendingRequest>();
     const wrappedSend = function(this: any, message: unknown, ...args: any[]) {
+      const summary = messageSummary(message, "outgoing", pendingRequests);
       if (logs.isVerboseLspEnabled()) logs.debug("lsp-transport", "outgoing LSP message", {
         clientId: record.id, serverId: record.serverId,
-        connected: !!client.connected, message: messageSummary(message, "outgoing", pendingRequests),
+        connected: !!client.connected, message: summary,
       });
       return originalSend.call(this, message, ...args);
     };
