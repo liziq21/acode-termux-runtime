@@ -23,10 +23,10 @@ This roadmap uses the official Dart-Code / Flutter VS Code extensions as a capab
 
 ### Stage 1 — Runtime and project foundation
 
-**0.1.16 implementation:** the Termux sidebar now identifies the active Dart package / Flutter application by locating `pubspec.yaml`, displays project name and SDK constraints, dependency counts, package-config presence/count, and the active Dart LSP connection state. Detection reacts to file and workspace-folder changes. Actual installed SDK version probing remains deferred until a safe Termux command channel exists.
+**0.1.17 implementation:** project detection resolves Dart Pub Workspace roots. When an active file belongs to a package declaring `resolution: workspace`, detection continues upward to the nearest ancestor `pubspec.yaml` that declares workspace members. This handles the repository root workspace and nested workspaces such as `packages/bilibili` containing `bpi`. The sidebar displays workspace member patterns and reads `.dart_tool/package_config.json` from the resolved workspace root. Actual installed SDK version probing remains deferred until a safe Termux command channel exists.
 
 - Stabilize workspace detection and SAF URI mapping, including clear handling of unsupported locations.
-- Detect `pubspec.yaml`, Dart packages, and Flutter applications (initial implementation searches up to 12 parent levels; Pub workspace root resolution remains future work).
+- Detect `pubspec.yaml`, Dart packages, Flutter applications, and Pub Workspace roots (searches up to 12 parent levels and follows `resolution: workspace` members to their nearest declared workspace root).
 - Display SDK constraints from `pubspec.yaml`. Report installed Dart/Flutter SDK versions and validate CLI resolution after a dedicated Termux command channel is implemented.
 - Add settings for bridge endpoint, diagnostics verbosity, and safe startup behavior.
 - Keep LSP lifecycle, reconnect, and diagnostics observable through the sidebar log console.
