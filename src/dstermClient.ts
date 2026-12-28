@@ -141,7 +141,7 @@ export class DstermClient {
       "    printf '__TR_%s_VERSION_BEGIN__\\n%s\\n__TR_%s_VERSION_END__\\n' \"$tool\" \"$tool_output\" \"$tool\"",
       "  fi",
       "done",
-    ].join("; ");
+    ].join("\n");
     const response = await this.request("/silent-exec", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
