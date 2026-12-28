@@ -1,5 +1,10 @@
 # Changelogs
 
+## 0.1.3
+
+- Translate Termux SAF tree/document URIs into validated Termux HOME file URIs using the document paths exposed by TermuxDocumentsProvider.
+- Reject malformed, out-of-home, and out-of-tree paths instead of relying on Acode cache files.
+
 ## 0.1.2
 
 - Show plugin initialization and runtime selection through visible Acode toast notifications.
