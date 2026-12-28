@@ -1,5 +1,6 @@
 import plugin from "../plugin.json";
 import { createDebugConsole } from "./debugConsole";
+import { startEditorDiagnostics } from "./editorDiagnostics";
 import { startInlayHintsDiagnostics } from "./inlayDiagnostics";
 import { registerTermuxDartServer, setRuntimeUi, unregisterTermuxDartServer } from "./termuxRuntime";
 
@@ -12,6 +13,7 @@ const SIDEBAR_APP_ID = "termux-runtime";
 
 class AcodePlugin {
   baseUrl = "";
+  stopEditorDiagnostics: (() => void) | null = null;
   stopInlayDiagnostics: (() => void) | null = null;
   debugConsole: ReturnType<typeof createDebugConsole> | null = null;
   sidebarApps: SidebarAppsApi | null = null;
@@ -37,12 +39,15 @@ class AcodePlugin {
 
     setRuntimeUi({ toast, alert });
     registerTermuxDartServer(lsp);
+    this.stopEditorDiagnostics = startEditorDiagnostics(logs);
     this.stopInlayDiagnostics = startInlayHintsDiagnostics(lsp, logs);
     toast(`Termux Runtime v${plugin.version} 已加载。请从侧边栏打开 Termux 面板。`, 5000);
     logs.info("plugin", "Dart / Flutter LSP server registered");
   }
 
   async destroy(): Promise<void> {
+    this.stopEditorDiagnostics?.();
+    this.stopEditorDiagnostics = null;
     this.stopInlayDiagnostics?.();
     this.stopInlayDiagnostics = null;
     const lsp = acode.require("lsp");
