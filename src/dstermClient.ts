@@ -126,4 +126,41 @@ export class DstermClient {
     }
     return value as SilentExecResult;
   }
+  async executeSdkDiscoveryProbe(): Promise<SilentExecResult> {
+    const id = `acode-sdk-discovery-${Date.now().toString(36)}`;
+    // Fixed script: inspect the real Termux PATH and execute version checks.
+    const command = [
+      "printf '__TR_PATH__%s\\n' \"$PATH\"",
+      "for tool in dart flutter; do",
+      "  tool_path=$(command -v \"$tool\" 2>/dev/null || true)",
+      "  printf '__TR_%s_PATH__%s\\n' \"$tool\" \"$tool_path\"",
+      "  if [ -n \"$tool_path\" ] && [ -x \"$tool_path\" ]; then",
+      "    if [ \"$tool\" = dart ]; then tool_output=$(\"$tool_path\" --version 2>&1); tool_exit=$?;",
+      "    else tool_output=$(\"$tool_path\" --version --machine 2>&1); tool_exit=$?; fi",
+      "    printf '__TR_%s_EXIT__%s\\n' \"$tool\" \"$tool_exit\"",
+      "    printf '__TR_%s_VERSION_BEGIN__\\n%s\\n__TR_%s_VERSION_END__\\n' \"$tool\" \"$tool_output\" \"$tool\"",
+      "  fi",
+      "done",
+    ].join("; ");
+    const response = await this.request("/silent-exec", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ type: "silent_exec", id, command, timeout_ms: 60000 }),
+    }, 65000);
+    const body = await response.text();
+    if (!response.ok) throw new Error(`DSTerm /silent-exec 返回 HTTP ${response.status}: ${body.slice(0, 400)}`);
+    let result: unknown;
+    try { result = JSON.parse(body); }
+    catch { throw new Error("DSTerm SDK 探测返回了非 JSON 响应。"); }
+    if (!result || typeof result !== "object") throw new Error("DSTerm SDK 探测响应格式无效。");
+    const value = result as Record<string, unknown>;
+    if (value.type !== "silent_exec_result" || value.id !== id ||
+        typeof value.success !== "boolean" || typeof value.exit_code !== "number" ||
+        typeof value.stdout !== "string" || typeof value.stderr !== "string" ||
+        typeof value.timed_out !== "boolean") {
+      throw new Error("DSTerm SDK 探测响应缺少必要字段或 request ID 不匹配。");
+    }
+    return value as SilentExecResult;
+  }
+
 }
