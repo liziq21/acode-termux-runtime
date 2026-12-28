@@ -294,7 +294,15 @@ export function createTermuxRuntime(): Acode.LspRuntimeProvider {
         const { enabled: _enabled, ...clientOptions } = runtimeOptions;
         const client = new DstermClient(clientOptions);
         const sessionId = createDstermSessionId();
+        const sessionStartRequestedAt = performance.now();
         const session = await client.startLspSession(sessionId, rootPath, command, args);
+        const processStartElapsedMs = Math.round(performance.now() - sessionStartRequestedAt);
+        console.info("[Termux Runtime] DSTerm LSP process started", {
+          sessionId: session.id,
+          processStartElapsedMs,
+          rootPath,
+          command,
+        });
         try {
           const endpoint = new URL(session.ws_path, client.baseUrl);
           endpoint.protocol = "ws:";
@@ -311,18 +319,34 @@ export function createTermuxRuntime(): Acode.LspRuntimeProvider {
           // Acode owns the LSP client lifecycle. Its runtime connection dispose
           // hook must terminate the matching DSTerm process when the client is
           // replaced, the document/workspace closes, or the plugin is unloaded.
-          let disposed = false;
-          const dispose = async () => {
-            if (disposed) return;
-            disposed = true;
+          // Acode may invoke dispose while replacing clients and during
+          // plugin teardown. Share an in-flight cleanup, but allow a later
+          // retry when the HTTP kill request fails.
+          let disposePromise: Promise<void> | null = null;
+          const dispose = async (): Promise<void> => {
+            if (disposePromise) return disposePromise;
+            const disposeStartedAt = performance.now();
+            const operation = (async () => {
+              try {
+                await client.killLspSession(session.id);
+                console.info("[Termux Runtime] DSTerm LSP session stopped", {
+                  sessionId: session.id,
+                  disposeElapsedMs: Math.round(performance.now() - disposeStartedAt),
+                });
+              } catch (error) {
+                console.error("[Termux Runtime] Could not stop DSTerm LSP session", {
+                  sessionId: session.id,
+                  disposeElapsedMs: Math.round(performance.now() - disposeStartedAt),
+                  error,
+                });
+                throw error;
+              }
+            })();
+            disposePromise = operation;
             try {
-              await client.killLspSession(session.id);
-              console.info("[Termux Runtime] DSTerm LSP session stopped", { sessionId: session.id });
+              await operation;
             } catch (error) {
-              console.error("[Termux Runtime] Could not stop DSTerm LSP session", {
-                sessionId: session.id,
-                error,
-              });
+              if (disposePromise === operation) disposePromise = null;
               throw error;
             }
           };
