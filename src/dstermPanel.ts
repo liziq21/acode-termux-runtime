@@ -9,7 +9,7 @@ export type DstermPanelLogger = {
 
 export function createDstermPanel(logs: DstermPanelLogger): { element: HTMLDivElement; destroy(): void } {
   const section = document.createElement("div");
-  section.style.cssText = "position:relative;display:flex;flex:none;flex-direction:column;gap:5px;padding:7px;border:1px solid var(--border-color, #8885);border-radius:6px;min-width:0;box-sizing:border-box;";
+  section.style.cssText = "display:flex;flex:none;flex-direction:column;gap:5px;padding:7px;border:1px solid var(--border-color, #8885);border-radius:6px;min-width:0;box-sizing:border-box;";
 
   const heading = document.createElement("strong");
   heading.textContent = "DSTerm Runtime";
@@ -21,7 +21,7 @@ export function createDstermPanel(logs: DstermPanelLogger): { element: HTMLDivEl
   settingsSummary.textContent = "连接与安全设置";
   settingsSummary.style.cssText = "cursor:pointer;opacity:.8;padding:3px 0;";
   const settingsBody = document.createElement("div");
-  settingsBody.style.cssText = "display:none;position:absolute;top:26px;left:0;right:0;z-index:30;display:flex;flex-direction:column;gap:6px;padding:8px;min-width:0;max-height:min(55vh,320px);overflow-y:auto;overscroll-behavior:contain;background:var(--popup-background, var(--background-color, inherit));color:var(--text-color, inherit);border:1px solid var(--border-color, #8888);border-radius:6px;box-shadow:0 4px 14px #0005;box-sizing:border-box;";
+  settingsBody.style.cssText = "display:none;position:static;flex-direction:column;gap:6px;padding:8px;min-width:0;max-height:min(45vh,280px);overflow-y:auto;overscroll-behavior:contain;background:var(--popup-background, var(--background-color, inherit));color:var(--text-color, inherit);border:1px solid var(--border-color, #8888);border-radius:6px;box-sizing:border-box;";
 
   const endpoint = document.createElement("input");
   endpoint.type = "url";
@@ -72,8 +72,7 @@ export function createDstermPanel(logs: DstermPanelLogger): { element: HTMLDivEl
   settingsBody.append(endpoint, token, tokenSafeLabel, warning, unsafeLabel);
   settings.append(settingsSummary, settingsBody);
   settings.addEventListener("toggle", () => {
-    // Acode WebView may override the native closed-details rule with inline display styles.
-    // Explicitly remove the overlay from hit-testing and layout while collapsed.
+    // Keep settings in normal document flow; never cover project or log panels.
     settingsBody.style.display = settings.open ? "flex" : "none";
   });
 
@@ -151,6 +150,36 @@ export function createDstermPanel(logs: DstermPanelLogger): { element: HTMLDivEl
   }));
 
 
+  makeButton("验证 DSTerm LSP 会话", () => void run("LSP 会话控制接口验证", async client => {
+    const id = `acode-lsp-check-${Date.now().toString(36)}`;
+    const session = await client.startLspSession(id);
+    let cleanupError: string | null = null;
+    try {
+      logs.info("lsp-migration", "DSTerm LSP process started", { sessionId: session.id, wsPath: session.ws_path });
+    } finally {
+      try {
+        await client.killLspSession(session.id);
+        logs.info("lsp-migration", "DSTerm LSP process stopped", { sessionId: session.id });
+      } catch (error) {
+        cleanupError = error instanceof Error ? error.message : String(error);
+        logs.error("lsp-migration", "DSTerm LSP process cleanup failed", { sessionId: session.id, error: cleanupError });
+      }
+    }
+    if (cleanupError) {
+      status.textContent = `LSP 已启动，但清理失败。Session ID：${session.id}`;
+      output.textContent = cleanupError;
+      throw new Error(`Session ${session.id} 可能仍在运行，请检查 DSTerm：${cleanupError}`);
+    }
+    status.textContent = "DSTerm LSP 启动与终止接口验证成功；尚未建立 WebSocket 连接。";
+    output.textContent = [
+      `Session ID：${session.id}`,
+      `WebSocket 路径：${session.ws_path}`,
+      "启动接口：成功",
+      "终止接口：成功",
+      "",
+      "说明：此测试只验证已认证的 HTTP 控制接口，不会切换 Acode 当前 LSP，也不会绕过 WebSocket 认证门槛。",
+    ].join("\n");
+  }));
   makeButton("发现 Termux SDK", () => void run("SDK 自动发现", async client => {
     const result = await client.executeSdkDiscoveryProbe();
     const discovery = parseTermuxSdkProbe(result);
