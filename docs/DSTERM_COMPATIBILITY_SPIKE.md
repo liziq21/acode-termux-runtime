@@ -1,6 +1,6 @@
 # DSTerm Compatibility Spike
 
-**Status:** Source/API contract review completed; device runtime test pending.  
+**Status:** HTTP client and sidebar smoke-test UI implemented; device runtime test pending. Token use is gated on server-side header redaction.  
 **Reviewed:** 2026-12-29  
 **DSTerm source reviewed:** `darkian-studio/dsterm`, Cargo version `1.13.1` at review time.
 
@@ -94,3 +94,8 @@ The first implementation slice adds `src/dstermClient.ts` and an experimental si
 - Existing wslsp LSP startup remains unchanged. No LSP process is started by this spike.
 
 This code is ready for a physical-device check, but has not been run on the user's Termux/Acode installation. In particular, WebView CORS, Android loopback access, and the actual DSTerm build's route behavior must still be confirmed on-device.
+
+
+## Additional credential logging finding
+
+The reviewed DSTerm `src/terminal/mod.rs` configures `TraceLayer::new_for_http().make_span_with(DefaultMakeSpan::default().include_headers(true))`. This includes request headers in tracing spans. Because `X-Dsterm-Loopback` is the bearer credential, the current upstream configuration may expose it in server logs. Until this is verified/fixed, do not send a long-lived token. The plugin now requires a separate explicit checkbox confirming that the running server build redacts this header before it will attach the token. A preferred server-side mitigation is to disable request-header capture for this TraceLayer (or use a custom make-span implementation that omits/redacts `X-Dsterm-Loopback`). This is a precautionary gate; it does not claim that a patched server is already installed.
