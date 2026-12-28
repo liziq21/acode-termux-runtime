@@ -1,0 +1,125 @@
+export type DstermStatus = Record<string, unknown>;
+
+export type SilentExecResult = {
+  type: "silent_exec_result";
+  id: string;
+  success: boolean;
+  exit_code: number;
+  stdout: string;
+  stderr: string;
+  timed_out: boolean;
+};
+
+export type DstermClientOptions = {
+  baseUrl: string;
+  token?: string;
+  allowUnauthenticated?: boolean;
+};
+
+export function normalizeDstermBaseUrl(value: string): string {
+  let url: URL;
+  try { url = new URL(value.trim()); }
+  catch { throw new Error("DSTerm 地址无效。示例：http://127.0.0.1:8767"); }
+
+  if (url.protocol !== "http:") {
+    throw new Error("当前仅允许 HTTP loopback 地址；不要配置 HTTPS 代理或远程主机。");
+  }
+  if (!["127.0.0.1", "localhost", "[::1]"].includes(url.hostname)) {
+    throw new Error("出于安全考虑，DSTerm 目前只允许连接本机 loopback 地址。");
+  }
+  if (url.username || url.password || url.search || url.hash ||
+      (url.pathname !== "/" && url.pathname !== "")) {
+    throw new Error("DSTerm 地址只能包含协议、loopback 主机和端口，不能包含路径、凭据或查询参数。");
+  }
+  return url.origin;
+}
+
+export class DstermClient {
+  readonly baseUrl: string;
+  private readonly headers: Record<string, string>;
+
+  constructor(options: DstermClientOptions) {
+    this.baseUrl = normalizeDstermBaseUrl(options.baseUrl);
+    const token = options.token?.trim() ?? "";
+    if (!token && !options.allowUnauthenticated) {
+      throw new Error("请填写 DSTerm Token；若服务未启用 Token，必须显式勾选不安全模式。");
+    }
+    this.headers = token ? { "X-Dsterm-Loopback": token } : {};
+  }
+
+  private async request(path: string, init: RequestInit, timeoutMs: number): Promise<Response> {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
+    try {
+      const response = await fetch(new URL(path, this.baseUrl).toString(), {
+        ...init,
+        headers: { ...this.headers, ...(init.headers as Record<string, string> | undefined) },
+        signal: controller.signal,
+        cache: "no-store",
+      });
+      return response;
+    } catch (error) {
+      if (controller.signal.aborted) throw new Error(`DSTerm 请求超时（${timeoutMs} ms）。`);
+      throw new Error(error instanceof Error ? error.message : String(error));
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  async getStatus(): Promise<DstermStatus> {
+    const response = await this.request("/status", { method: "GET" }, 5000);
+    const body = await response.text();
+    if (!response.ok) {
+      throw new Error(`DSTerm /status 返回 HTTP ${response.status}: ${body.slice(0, 240)}`);
+    }
+    try {
+      const parsed: unknown = JSON.parse(body);
+      if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+        throw new Error("响应不是 JSON 对象");
+      }
+      return parsed as DstermStatus;
+    } catch {
+      throw new Error("DSTerm /status 返回了非预期 JSON 响应。");
+    }
+  }
+
+  async executeReadOnlyProbe(): Promise<SilentExecResult> {
+    const id = `acode-probe-${Date.now().toString(36)}`;
+    // Fixed, read-only probe. Never interpolate user input into this shell command.
+    const command = [
+      "printf 'DSTERM_OK\\n'",
+      "printf 'PATH=%s\\n' \"$PATH\"",
+      "printf 'DART='; command -v dart || true",
+      "printf 'FLUTTER='; command -v flutter || true",
+    ].join("; ");
+    const response = await this.request("/silent-exec", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        type: "silent_exec",
+        id,
+        command,
+        timeout_ms: 15000,
+      }),
+    }, 18000);
+    const body = await response.text();
+    if (!response.ok) {
+      throw new Error(`DSTerm /silent-exec 返回 HTTP ${response.status}: ${body.slice(0, 400)}`);
+    }
+
+    let result: unknown;
+    try { result = JSON.parse(body); }
+    catch { throw new Error("DSTerm /silent-exec 返回了非 JSON 响应。"); }
+    if (!result || typeof result !== "object") {
+      throw new Error("DSTerm /silent-exec 响应格式无效。");
+    }
+    const value = result as Record<string, unknown>;
+    if (value.type !== "silent_exec_result" || value.id !== id ||
+        typeof value.success !== "boolean" || typeof value.exit_code !== "number" ||
+        typeof value.stdout !== "string" || typeof value.stderr !== "string" ||
+        typeof value.timed_out !== "boolean") {
+      throw new Error("DSTerm /silent-exec 响应缺少必要字段或 request ID 不匹配。");
+    }
+    return value as SilentExecResult;
+  }
+}
