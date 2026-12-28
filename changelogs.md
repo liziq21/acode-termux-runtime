@@ -1,3 +1,9 @@
+## 0.1.33
+
+- Hide the connection-settings overlay completely while its disclosure is collapsed, preventing an invisible layer from intercepting taps.
+- Apply compact sizing to the remaining LSP detailed-log checkbox.
+- Give log filters, dropdown options, and toolbar buttons explicit theme-aware foreground and background colors instead of relying on Acode's bright default control styles.
+
 ## 0.1.32
 
 - Keep the expanded connection settings overlay anchored inside the DSTerm panel so it remains visible within the sidebar's clipped layout.
