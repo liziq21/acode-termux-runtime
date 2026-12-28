@@ -1,6 +1,12 @@
 # Changelogs
 
-## 0.1.13
+## 0.1.14
+
+- Correlate outgoing JSON-RPC requests with incoming responses using request IDs and record the original LSP method and elapsed time.
+- Include JSON-RPC error codes and sanitized, 200-character error messages in transport diagnostics; never log error data, request parameters, or response payloads.
+- Keep diagnostics on Acode's existing LSP transport; no second LSP connection or protocol-message modification is introduced.
+
+ 0.1.13
 
 - Migrate the saved Acode per-server Inlay Hints override to `true` exactly once, because saved feature overrides take precedence over plugin manifest defaults.
 - Persist the migration through Acode's public Settings API while preserving unrelated LSP and server settings.
