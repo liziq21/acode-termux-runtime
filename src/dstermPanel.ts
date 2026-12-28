@@ -1,4 +1,5 @@
 import { DstermClient, type SilentExecResult } from "./dstermClient";
+import { parseTermuxSdkProbe, setTermuxSdkDiscovery } from "./sdkDiscovery";
 
 export type DstermPanelLogger = {
   info(scope: string, message: string, ...args: unknown[]): void;
@@ -125,6 +126,35 @@ export function createDstermPanel(logs: DstermPanelLogger): { element: HTMLDivEl
       exitCode: result.exit_code,
       timedOut: result.timed_out,
       success: result.success,
+    });
+  }));
+
+
+  makeButton("发现 Termux SDK", () => void run("SDK 自动发现", async client => {
+    const result = await client.executeSdkDiscoveryProbe();
+    const discovery = parseTermuxSdkProbe(result);
+    setTermuxSdkDiscovery(discovery);
+    const format = (name: string, tool: typeof discovery.dart) => [
+      `${name}：${tool.valid ? "验证成功" : tool.path ? "验证失败" : "未发现"}`,
+      `路径：${tool.path ?? "—"}`,
+      `版本：${tool.version ?? "—"}`,
+      ...(tool.error ? [`原因：${tool.error}`] : []),
+    ].join("\\n");
+    status.textContent = discovery.dart.valid || discovery.flutter.valid
+      ? "SDK 探测完成。已验证的 SDK 信息已同步到项目卡片。"
+      : "探测完成，但没有 SDK 通过版本验证。";
+    output.textContent = [
+      `检查时间：${discovery.checkedAt}`,
+      `Termux PATH：${discovery.path || "（空）"}`,
+      format("Dart", discovery.dart),
+      format("Flutter", discovery.flutter),
+      `命令退出码：${discovery.commandExitCode}`,
+      `超时：${discovery.timedOut}`,
+    ].join("\\n\\n");
+    logs.info("sdk", "Termux SDK discovery completed", {
+      dartValid: discovery.dart.valid, flutterValid: discovery.flutter.valid,
+      dartPath: discovery.dart.path, flutterPath: discovery.flutter.path,
+      timedOut: discovery.timedOut,
     });
   }));
 
