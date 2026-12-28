@@ -6,7 +6,7 @@ An Acode plugin that registers a Termux runtime provider for Acode's built-in Co
 
 The plugin registers the Dart Analysis Server from Termux for Dart and Flutter projects. It uses the existing Jobians WebSocket LSP Bridge (wslsp), not Acode's built-in Alpine runtime.
 
-This test build also includes temporary Inlay Hints diagnostics. It observes Acode's existing LSP client and reports whether the native editor sends `textDocument/inlayHint`, what Dart returns, and whether the request fails. It does not open a second LSP connection or modify Acode.
+The plugin includes its own persistent debug console. It observes Acode's existing LSP client without opening a second connection, stores bounded logs locally, and provides a floating **TR Logs** button for live viewing, copying, and clearing logs.
 
 ## Requirements
 
@@ -32,18 +32,9 @@ Acode's built-in Inlay Hints extension advertises `textDocument.inlayHint.dynami
 
 After installing 0.1.5, restart the `dart-termux` language server and check Language Servers → Dart / Flutter (Termux) → LSP Info. The Server Capabilities should contain `inlayHintProvider`. Keep the Acode Inlay Hints feature enabled, then reopen a Dart file and check whether hints appear. The temporary diagnostic report still records native `textDocument/inlayHint` requests and responses.
 
-## Inlay Hints diagnostic test (0.1.5)
+## Built-in debug console (0.1.6)
 
-1. Install this test build and enable the plugin.
-2. Ensure the Termux `wslsp` bridge is running.
-3. Open a Dart file in a Flutter project and ensure the Dart LSP server is connected.
-4. Enable Acode's Language Servers → Dart / Flutter (Termux) → Features → Inlay Hints.
-5. Wait up to 15 seconds. The plugin displays an Acode alert with the diagnostic report. If Acode sends a native Inlay Hints request, the report includes its parameters, response count, and a short response preview.
-6. Copy the alert contents and share them when reporting the test result.
-
-The diagnostic temporarily wraps the active LSP client's `request()` method, forwards all calls unchanged, and restores the original method when the plugin is unloaded. It only records `textDocument/inlayHint` calls. The report may contain local document URIs and source snippets; review it before sharing.
-
-This is a diagnostic experiment, not a permanent Inlay Hints implementation or a fix for Acode's rendering path.
+After enabling the plugin, tap **TR Logs** at the bottom-right to open the independent debug console. Logs continue accumulating while the plugin is active; they are retained in a bounded in-memory ring buffer and persisted in WebView local storage when available. Use **Copy** to copy all logs or **Clear** to reset them. The console captures `[Termux Runtime]` messages and records LSP client state changes, Inlay Hints request/response counts, elapsed time, and errors. It deliberately omits source snippets and full document URIs from request logs. No Acode APK/source modification or private Acode logging API is required.
 
 ## How it works
 
