@@ -39,7 +39,7 @@ The plugin should have one transport/client layer and one process/session manage
 
 - **DstermHttpClient:** base URL, request timeout, JSON validation, HTTP error normalization, auth handling, and health checks.
 - **TermuxProcessManager:** stable session IDs, start/stop/reconnect, ownership, cleanup, and process state.
-- **SDK discovery:** query the actual Termux shell environment; resolve `flutter` and `dart` using `command -v`; validate with real version commands and exit codes.
+- **SDK discovery:** query the actual Termux shell environment through the shared DSTerm client; resolve `flutter` and `dart` using `command -v`; validate with real version commands, parseable version output, and exit codes. Keep runtime SDK results separate from project-local SDK candidates and pubspec constraints.
 - **LSP Runtime Provider:** keep Acode's native LSP client. On provider start, request an LSP session from DSTerm and return the corresponding WebSocket endpoint; do not spawn a second LSP client.
 - **Project inspector:** display discovered SDK information separately from project-declared SDK constraints and project-local SDK candidates.
 - **Terminal UI:** defer until command execution and LSP session lifecycle are stable.
@@ -88,3 +88,10 @@ Loopback binding is necessary but not sufficient: other local Android apps may b
 - Multiple session IDs remain isolated; closing/restarting a client cleans up only its own process.
 - SDK discovery reports the real Termux PATH and validates both executables using exit status and output.
 - No LAN listener, unauthenticated fallback, or silent Alpine fallback is introduced.
+
+
+## SDK discovery implementation — 0.1.28
+
+The first SDK discovery slice is implemented through the existing DSTerm HTTP client. It reads the real Termux command environment's PATH, resolves Dart and Flutter, and runs their version commands. A located executable is not considered valid unless its version command exits successfully and returns a recognizable version. Results are held in memory and reflected in the active project status card. The operation is user-triggered because the plugin does not persist the DSTerm credential; it uses a fixed read-only command and does not accept arbitrary shell input.
+
+The implementation does not change the LSP transport, install SDKs, or mutate Termux configuration. The 60-second server command timeout and 65-second client timeout require confirmation against the installed DSTerm build on the user's device.
