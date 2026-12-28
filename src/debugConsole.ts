@@ -58,13 +58,17 @@ export class DebugConsole {
     if (this.container === container && this.panel?.isConnected) return;
     this.container = container;
     container.replaceChildren();
+    container.style.display = "flex";
+    container.style.flexDirection = "column";
+    container.style.flex = "1 1 0%";
     container.style.maxHeight = "100%";
     container.style.height = "100%";
     container.style.minHeight = "0";
     container.style.overflow = "hidden";
+    container.style.boxSizing = "border-box";
 
     const panel = document.createElement("div");
-    panel.style.cssText = "display:flex;flex-direction:column;gap:8px;padding:10px;height:100%;min-height:0;box-sizing:border-box;";
+    panel.style.cssText = "display:flex;flex:1 1 0%;flex-direction:column;gap:8px;padding:10px;width:100%;height:100%;min-height:0;overflow:hidden;box-sizing:border-box;";
     const heading = document.createElement("div");
     heading.style.cssText = "display:flex;flex-direction:column;gap:3px;flex:none;";
     const title = document.createElement("strong");
@@ -76,7 +80,7 @@ export class DebugConsole {
     heading.append(title, subtitle);
 
     const projectStatus = document.createElement("div");
-    projectStatus.style.cssText = "display:flex;flex-direction:column;gap:5px;padding:9px;flex:none;border:1px solid var(--border-color, #8885);border-radius:6px;max-height:28%;overflow:auto;";
+    projectStatus.style.cssText = "display:flex;flex:0 1 28%;flex-direction:column;gap:5px;padding:9px;min-height:64px;max-height:28%;overflow-x:hidden;overflow-y:auto;-webkit-overflow-scrolling:touch;overscroll-behavior:contain;touch-action:pan-y;border:1px solid var(--border-color, #8885);border-radius:6px;box-sizing:border-box;";
     const projectTitle = document.createElement("strong");
     projectTitle.style.cssText = "font-size:14px;overflow-wrap:anywhere;";
     const projectSubtitle = document.createElement("div");
@@ -130,7 +134,7 @@ export class DebugConsole {
     const output = document.createElement("pre");
     output.tabIndex = 0;
     output.setAttribute("aria-label","可选择和滚动的日志内容");
-    output.style.cssText = "margin:0;padding:9px;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;word-break:break-word;font:11px/1.45 monospace;border:1px solid var(--border-color, #8885);border-radius:6px;min-height:120px;flex:1;min-height:0;user-select:text;-webkit-user-select:text;touch-action:pan-y;";
+    output.style.cssText = "display:block;flex:1 1 0%;width:100%;height:0;min-height:0;max-height:none;margin:0;padding:9px;overflow-x:hidden;overflow-y:auto;-webkit-overflow-scrolling:touch;overscroll-behavior:contain;white-space:pre-wrap;overflow-wrap:anywhere;word-break:break-word;font:11px/1.45 monospace;border:1px solid var(--border-color, #8885);border-radius:6px;user-select:text;-webkit-user-select:text;touch-action:pan-y;box-sizing:border-box;";
 
     level.addEventListener("change",()=>this.render());
     scope.addEventListener("change",()=>this.render());
