@@ -290,6 +290,9 @@ export function registerTermuxDartServer(lsp: LspApi): void {
     // LSP client. Override that one capability so Dart advertises the static
     // inlayHintProvider in its initialize response instead.
     clientConfig: {
+      builtinExtensions: {
+        inlayHints: true,
+      },
       extensions: [{
         clientCapabilities: {
           textDocument: {
