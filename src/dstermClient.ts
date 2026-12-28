@@ -10,6 +10,11 @@ export type SilentExecResult = {
   timed_out: boolean;
 };
 
+export type DstermLspSession = {
+  id: string;
+  ws_path: string;
+};
+
 export type DstermClientOptions = {
   baseUrl: string;
   token?: string;
@@ -87,6 +92,42 @@ export class DstermClient {
     }
   }
 
+  async startLspSession(id: string): Promise<DstermLspSession> {
+    if (!/^[a-zA-Z0-9._-]{1,80}$/.test(id)) throw new Error("DSTerm LSP Session ID 格式无效。");
+    const response = await this.request("/lsp/start", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ id, command: "dart", args: ["language-server", "--protocol=lsp"] }),
+    }, 10000);
+    const body = await response.text();
+    if (!response.ok) throw new Error(`DSTerm /lsp/start 返回 HTTP ${response.status}: ${body.slice(0, 400)}`);
+    let parsed: unknown;
+    try { parsed = JSON.parse(body); } catch { throw new Error("DSTerm /lsp/start 返回了非 JSON 响应。"); }
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) throw new Error("DSTerm /lsp/start 响应格式无效。");
+    const value = parsed as Record<string, unknown>;
+    const expectedPath = `/lsp/${encodeURIComponent(id)}`;
+    if (value.id !== id || typeof value.ws_path !== "string") throw new Error("DSTerm /lsp/start 响应缺少匹配的 Session ID 或 ws_path。");
+    let endpoint: URL;
+    try { endpoint = new URL(value.ws_path, this.baseUrl); } catch { throw new Error("DSTerm 返回了无效的 LSP WebSocket 路径。"); }
+    if (endpoint.origin !== this.baseUrl || endpoint.pathname !== expectedPath || endpoint.search || endpoint.hash) throw new Error("DSTerm 返回的 LSP WebSocket 路径超出预期 Session 范围。");
+    return { id, ws_path: value.ws_path };
+  }
+
+  async killLspSession(id: string): Promise<void> {
+    if (!/^[a-zA-Z0-9._-]{1,80}$/.test(id)) throw new Error("DSTerm LSP Session ID 格式无效。");
+    const response = await this.request("/lsp/kill", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ id }),
+    }, 10000);
+    const body = await response.text();
+    if (!response.ok) throw new Error(`DSTerm /lsp/kill 返回 HTTP ${response.status}: ${body.slice(0, 400)}`);
+    let parsed: unknown;
+    try { parsed = JSON.parse(body); } catch { throw new Error("DSTerm /lsp/kill 返回了非 JSON 响应。"); }
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) throw new Error("DSTerm /lsp/kill 响应格式无效。");
+    const killed = (parsed as Record<string, unknown>).killed;
+    if (!Array.isArray(killed) || !killed.includes(id)) throw new Error("DSTerm 未确认终止指定的 LSP Session。");
+  }
   async executeReadOnlyProbe(): Promise<SilentExecResult> {
     const id = `acode-probe-${Date.now().toString(36)}`;
     // Fixed, read-only probe. Never interpolate user input into this shell command.
