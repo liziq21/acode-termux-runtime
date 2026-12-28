@@ -44,7 +44,6 @@ export class DebugConsole {
         .filter(entry => {
           if (entry.scope === "lsp-transport" && entry.level !== "warn" && entry.level !== "error") return false;
           if (entry.scope === "project" && /Workspace classified|Workspace discovery (started|stopped)/.test(entry.message)) return false;
-          if (entry.scope === "runtime-console" && /canHandle|resolveUris result/.test(entry.message)) return false;
           return true;
         })
         .slice(-MAX_ENTRIES);
