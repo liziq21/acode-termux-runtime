@@ -41,7 +41,7 @@ export function createDstermPanel(logs: DstermPanelLogger): { element: HTMLDivEl
   token.type = "password";
   token.autocomplete = "off";
   token.value = savedOptions?.token ?? "";
-  token.placeholder = "DSTerm Token（仅保存在当前内存）";
+  token.placeholder = "DSTerm Token（由 Acode 加密保存）";
   token.className = "input";
   token.setAttribute("aria-label", "DSTerm Token");
   token.style.width = "100%";
@@ -127,7 +127,7 @@ export function createDstermPanel(logs: DstermPanelLogger): { element: HTMLDivEl
     syncRuntimeOptions();
     const enabled = useDsterm.checked;
     const message = enabled
-      ? "已选择 DSTerm。此设置只影响下一次新建 LSP 连接；当前连接不会自动切换。请关闭并重新打开 Dart 文件，或重启 Acode 的 LSP。"
+      ? "已强制选择 DSTerm。下一次启动 Dart LSP 时只会连接 DSTerm；任何配置或连接错误都会直接显示，不会回退到 wslsp。当前已运行的 LSP 连接不会自动切换。"
       : "已选择 wslsp。此设置只影响下一次新建 LSP 连接；当前连接不会自动切换。";
     status.textContent = message;
     logs.info("lsp-migration", "DSTerm route preference changed", {
