@@ -1,7 +1,7 @@
 import type { DebugConsole } from "./debugConsole";
 import { getTermuxPathForUri } from "./termuxRuntime";
 import { discoverProjects, getCachedProjects, cacheProjects, clearProjectDiscoveryCache, type ProjectFolder } from "./projectDiscovery";
-import { classifyProject, classifyWorkspace, resolvePubWorkspaceRoot, type ClassifiedProject } from "./projectClassifier";
+import { classifyProject, classifyWorkspace, parseAnalysisExclusions, resolvePubWorkspaceRoot, type ClassifiedProject } from "./projectClassifier";
 import { discoverProjectSdks } from "./sdkDiscovery";
 
 type FileSystemApi = (url: string) => Promise<{
@@ -108,7 +108,19 @@ export function startProjectInspector(logs: DebugConsole): () => void {
       if (stopped || run!==generation) return;
       cacheProjects(cacheKey, discovered);
     }
-    const classified = discovered.map(classifyProject);
+    const classifiedAll = discovered.map(classifyProject);
+    const analysisExclusions: string[] = [];
+    for (const project of classifiedAll) {
+      try {
+        const optionsUri = fileUri(project.path) + "/analysis_options.yaml";
+        const optionsText = getText(await (await fs(optionsUri)).readFile("utf-8"));
+        for (const exclusion of parseAnalysisExclusions(optionsText)) {
+          analysisExclusions.push(project.path.replace(/\/$/,"") + "/" + exclusion.replace(/^\//,""));
+        }
+      } catch { /* analysis_options.yaml is optional */ }
+    }
+    const classified = classifiedAll.filter(project =>
+      !analysisExclusions.some(exclusion => isWithin(project.path, exclusion)));
     const activeProject = selectActiveProject(activePath, classified);
     const workspaceKinds = classifyWorkspace(classified);
     const specialKinds = await detectSpecialWorkspace(fs, roots);
