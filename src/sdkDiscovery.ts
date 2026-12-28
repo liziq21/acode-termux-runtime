@@ -1,4 +1,4 @@
-import type { ClassifiedProject } from "./projectClassifier";
+import type { ClassifiedProject } from "./projectClassifier";\nimport { getUriForPathFromRoot } from "./projectDiscovery";
 
 type FileSystem = (url: string) => Promise<{
   exists(): Promise<boolean>;
@@ -69,7 +69,7 @@ export async function discoverProjectSdks(
   ];
   const packageConfigPath = join(project.path, ".dart_tool/package_config.json");
   try {
-    const configText = await (await fs(fileUri(packageConfigPath))).readFile("utf-8");
+    const configText = await (await fs(getUriForPathFromRoot(project.uri, project.path, packageConfigPath))).readFile("utf-8");
     const config = JSON.parse(typeof configText === "string" ? configText : new TextDecoder().decode(configText));
     const fromPackages = packageConfigFlutterRoot(config, project.path);
     if (fromPackages) flutterCandidates.push(fromPackages);
@@ -78,8 +78,8 @@ export async function discoverProjectSdks(
   const uniqueFlutterCandidates = [...new Set(flutterCandidates.map(normalizePath))];
   const validFlutter: string[] = [];
   for (const candidate of uniqueFlutterCandidates) {
-    const hasFlutterExecutable = await exists(fs, join(candidate, "bin/flutter"));
-    const hasEmbeddedDart = await exists(fs, join(candidate, "bin/cache/dart-sdk/bin/dart"));
+    const hasFlutterExecutable = await exists(fs, project, join(candidate, "bin/flutter"));
+    const hasEmbeddedDart = await exists(fs, project, join(candidate, "bin/cache/dart-sdk/bin/dart"));
     if (hasFlutterExecutable && hasEmbeddedDart) validFlutter.push(candidate);
   }
 
@@ -90,7 +90,7 @@ export async function discoverProjectSdks(
   ];
   const validDart: string[] = [];
   for (const candidate of [...new Set(dartCandidates)]) {
-    if (await exists(fs, join(candidate, "bin/dart"))) validDart.push(candidate);
+    if (await exists(fs, project, join(candidate, "bin/dart"))) validDart.push(candidate);
   }
 
   const details: string[] = [];
