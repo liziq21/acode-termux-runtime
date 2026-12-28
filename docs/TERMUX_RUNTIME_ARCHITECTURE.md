@@ -95,3 +95,10 @@ Loopback binding is necessary but not sufficient: other local Android apps may b
 The first SDK discovery slice is implemented through the existing DSTerm HTTP client. It reads the real Termux command environment's PATH, resolves Dart and Flutter, and runs their version commands. A located executable is not considered valid unless its version command exits successfully and returns a recognizable version. Results are held in memory and reflected in the active project status card. The operation is user-triggered because the plugin does not persist the DSTerm credential; it uses a fixed read-only command and does not accept arbitrary shell input.
 
 The implementation does not change the LSP transport, install SDKs, or mutate Termux configuration. The 60-second server command timeout and 65-second client timeout require confirmation against the installed DSTerm build on the user's device.
+
+
+## Plugin progress — 0.1.35
+
+The plugin now implements authenticated HTTP control-plane calls for POST /lsp/start and POST /lsp/kill. The sidebar smoke test starts a temporary dart language-server --protocol=lsp process, validates the returned id and same-origin /lsp/{id} path, and attempts cleanup of that exact session. This is not an LSP migration: Acode is not connected to the returned WebSocket, and the existing wslsp route remains active.
+
+The WebSocket authentication gate is still open. Do not switch the Runtime Provider until a supported, short-lived credential handoff is available and physical-device protocol tests pass.
