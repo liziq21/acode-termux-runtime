@@ -1,0 +1,82 @@
+# DSTerm Compatibility Spike
+
+**Status:** Source/API contract review completed; device runtime test pending.  
+**Reviewed:** 2026-12-29  
+**DSTerm source reviewed:** `darkian-studio/dsterm`, Cargo version `1.13.1` at review time.
+
+This is a deliberately small compatibility check. It is not a claim that DSTerm has been installed or run on the user's phone.
+
+## Contract results
+
+| Capability | DSTerm contract | Acode integration assessment |
+|---|---|---|
+| Health | `GET /status` | HTTP `fetch()` compatible in principle |
+| One-shot command | `POST /silent-exec` | HTTP compatible; parse `stdout`, `stderr`, `exit_code`, `timed_out` |
+| Streaming command | `GET /silent-exec-stream` WebSocket | Browser WebSocket compatible in principle; auth header remains a blocker |
+| Start LSP | `POST /lsp/start` with `id`, `command`, `args`, optional `cwd`/`env` | HTTP compatible in principle |
+| LSP transport | `GET /lsp/{id}` WebSocket, Content-Length framed LSP | Wire protocol fits a WebSocket LSP transport; auth header remains a blocker |
+| Stop LSP | `POST /lsp/kill` with `id` | HTTP compatible in principle |
+| PTY | `POST /terminals`, WebSocket `/terminals/{pid}`, resize/terminate endpoints | Suitable for a later terminal feature |
+| Authentication | `X-Dsterm-Loopback` on all routes, including WebSocket upgrades | **Not compatible with the documented Acode Runtime Provider transport unless Acode supports custom WS headers or DSTerm adds a ticket/subprotocol mechanism** |
+
+### Important implementation details
+
+- The LSP bridge uses the shared process bridge. Start requests accept `id`, `command`, `args`, `cwd`, and `env`; the response returns `id` and `ws_path`.
+- A WebSocket disconnect kills the associated LSP child and removes its session. Reconnection therefore requires creating a new LSP session; it is not a transparent reconnect to a retained process.
+- `/lsp/kill` expects an ID or an explicit `all: true`; an empty body is not documented as “kill all”.
+- Silent execution runs a shell command and returns a structured result. The optional `exec.allowlist` config can reject commands, so SDK probes must account for a configured allowlist.
+- DSTerm's global authentication middleware protects the HTTP routes and WebSocket upgrades. Supplying `--token` means the request must include `X-Dsterm-Loopback`; the documented Acode WebSocket Runtime Provider contract currently provides a URL but no documented custom headers.
+- Unauthenticated loopback mode is not considered secure isolation. DSTerm itself warns that any local process able to reach the listener can execute commands and access exposed file/process surfaces.
+
+## Minimal manual HTTP smoke test (run in Termux)
+
+Only run this after the user has deliberately installed/started DSTerm and chosen the security configuration. Keep the listener loopback-only; do not pass `-i`.
+
+With a token-enabled daemon, set the same token in the shell:
+
+```sh
+export DSTERM_TOKEN='the-token-configured-for-this-daemon'
+BASE='http://127.0.0.1:8767'
+AUTH_HEADER="X-Dsterm-Loopback: $DSTERM_TOKEN"
+
+# 1. Health/status (authenticated)
+curl --fail-with-body -sS "$BASE/status" -H "$AUTH_HEADER"
+
+# 2. Command execution contract (authenticated)
+curl --fail-with-body -sS "$BASE/silent-exec" \
+  -H "$AUTH_HEADER" -H 'Content-Type: application/json' \
+  -d '{"id":"acode-smoke-1","command":"printf \"DSTERM_OK\\n\"; command -v dart; command -v flutter","cwd":"'"$HOME"'","timeout_ms":15000}'
+
+# 3. LSP session creation contract (authenticated)
+curl --fail-with-body -sS "$BASE/lsp/start" \
+  -H "$AUTH_HEADER" -H 'Content-Type: application/json' \
+  -d '{"id":"acode-smoke-lsp","command":"dart","args":["language-server","--protocol=lsp"],"cwd":"'"$HOME"'"}'
+
+# 4. Clean up the test process (authenticated)
+curl --fail-with-body -sS "$BASE/lsp/kill" \
+  -H "$AUTH_HEADER" -H 'Content-Type: application/json' \
+  -d '{"id":"acode-smoke-lsp"}'
+```
+
+Expected observations:
+- `/status` returns a successful JSON status response.
+- `/silent-exec` returns `type=silent_exec_result`, the same request ID, `DSTERM_OK` in stdout, command paths (if installed), an integer `exit_code`, and `timed_out=false`.
+- `/lsp/start` returns `id=acode-smoke-lsp` and `ws_path=/lsp/acode-smoke-lsp`.
+- `/lsp/kill` returns a `killed` array containing that ID.
+
+This checks the HTTP contract only. It does **not** prove Acode can authenticate a WebSocket upgrade or speak LSP over it.
+
+## WebSocket authentication gate
+
+Before production use, test the LSP WebSocket upgrade with authentication enabled. The expected server behavior is:
+- missing/wrong `X-Dsterm-Loopback`: HTTP 401 before upgrade;
+- valid credential: HTTP 101 upgrade, then bidirectional Content-Length framed LSP messages.
+
+The Acode Runtime Provider's documented WebSocket result does not expose a custom header field. Do not work around this by placing the long-lived token in a query parameter. Preferred upstream solution: an authenticated `POST /lsp/start` issues a short-lived, single-use, session-bound WebSocket ticket consumed at `/lsp/{id}`; redact tickets from logs and reject expired/replayed tickets.
+
+## Result
+
+**HTTP contract:** structurally compatible; requires the manual Termux smoke test for runtime confirmation.  
+**LSP WebSocket protocol:** structurally compatible.  
+**Authenticated Acode WebSocket:** unresolved blocker.  
+**Overall:** DSTerm remains the preferred backend candidate, but production migration is not approved until the WebSocket authentication gate and physical-device LSP tests pass.
