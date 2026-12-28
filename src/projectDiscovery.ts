@@ -59,139 +59,50 @@ function toFileUri(path: string): string {
   ).join("/");
 }
 
-function isDirectory(entry: FsEntry): boolean {
-  return entry.isDirectory === true || entry.stat?.isDirectory === true;
-}
-
-function isFile(entry: FsEntry): boolean {
-  return entry.isFile === true || entry.stat?.isFile === true;
-}
-
-function shouldSkipDirectory(name: string): boolean {
-  return name.startsWith(".") || SKIP_NAMES.has(name);
-}
-
-async function readText(fs: FileSystem, uri: string): Promise<string | null> {
-  try {
-    const handle = await fs(uri);
-    if (!(await handle.exists())) return null;
-    return decodeText(await handle.readFile("utf-8"));
-  } catch {
-    return null;
-  }
-}
-
-async function hasFile(fs: FileSystem, directoryUri: string, name: string): Promise<boolean> {
-  try {
-    return await (await fs(directoryUri.replace(/\/$/, "") + "/" + name)).exists();
-  } catch {
-    return false;
-  }
-}
-
-function getRoots(activeUri: string | null, addedFolders: Array<{url:string}>): string[] {
-  const roots = new Set<string>();
-  for (const folder of addedFolders) {
-    const path = getTermuxPathForUri(folder.url);
-    if (path) roots.add(normalizePath(path));
-  }
-  if (activeUri) {
-    const path = getTermuxPathForUri(activeUri);
-    if (path) roots.add(dirname(path));
-  }
-  return [...roots];
-}
-
-/**
- * Bounded breadth-first project discovery, modeled on Dart-Code's project-folder
- * scan. It uses Acode's filesystem provider, so it does not assume Node fs access
- * or traverse dependency/build output trees.
- */
-export async function discoverProjects(
-  fs: FileSystem,
-  activeUri: string | null,
-  addedFolders: Array<{url:string}>,
-  log: (message: string, details?: Record<string, unknown>) => void,
-): Promise<ProjectFolder[]> {
-  const roots = getRoots(activeUri, addedFolders);
-  const queue = roots.map(path => ({path, depth: 1}));
-  const visited = new Set<string>();
-  const projects: ProjectFolder[] = [];
-  let scanned = 0;
-
-  while (queue.length && scanned < MAX_DIRECTORIES && projects.length < MAX_PROJECTS) {
-    const batch = queue.splice(0, 8);
-    const results = await Promise.all(batch.map(async item => {
-      const path = normalizePath(item.path);
-      if (visited.has(path)) return null;
-      visited.add(path);
-      scanned++;
-      const uri = toFileUri(path);
-      const pubspec = await readText(fs, uri + "/pubspec.yaml");
-      const hasFlutterCreate = await hasFile(fs, uri, "flutter.create");
-      const hasFlutterSdkMarkers = await hasFile(fs, uri, "bin/flutter") && await hasFile(fs, uri, "bin/cache/dart-sdk");
-      let entries: FsEntry[] = [];
-      try {
-        entries = await (await fs(uri)).lsDir?.() ?? [];
-      } catch {
-        // A directory may be readable only as a file through Acode's provider.
-      }
-      return {path, uri, pubspec, hasFlutterCreate, hasFlutterSdkMarkers, depth:item.depth, entries};
-    }));
-
-    for (const result of results) {
-      if (!result) continue;
-      const hasPubspec = result.pubspec !== null;
-      if (hasPubspec || result.hasFlutterCreate || result.hasFlutterSdkMarkers) {
-        projects.push({
-          path: result.path,
-          uri: result.uri,
-          pubspec: result.pubspec,
-          hasFlutterCreate: result.hasFlutterCreate,
-          hasFlutterSdkMarkers: result.hasFlutterSdkMarkers,
-          depth: result.depth,
-        });
-      }
-
-      // Match Dart-Code: a build/ folder is ignored unless it is itself a project.
-      if (result.depth >= MAX_DEPTH) continue;
-      for (const entry of result.entries) {
-        if (!entry.name || !isDirectory(entry) || shouldSkipDirectory(entry.name)) continue;
-        if (entry.name === "build" && !(await hasFile(fs, result.uri, "build/pubspec.yaml"))) continue;
-        const child = entry.url ? getTermuxPathForUri(entry.url) : null;
-        const childPath = child ?? normalizePath(result.path + "/" + entry.name);
-        if (!visited.has(childPath)) queue.push({path:childPath, depth:result.depth + 1});
-      }
+export function getUriForPathFromRoot(rootUri: string, rootPath: string, targetPath: string): string {
+  const normalizedTarget = normalizePath(targetPath);
+  if (rootUri.startsWith("content://com.termux.documents/")) {
+    const parsed = new URL(rootUri);
+    const marker = "/tree/";
+    const treeIndex = parsed.pathname.indexOf(marker);
+    if (treeIndex >= 0) {
+      const treePart = parsed.pathname.slice(treeIndex + marker.length);
+      const separator = treePart.indexOf("::");
+      const encodedTreeRoot = separator >= 0 ? treePart.slice(0, separator) : treePart;
+      parsed.pathname = marker + encodedTreeRoot + "::" + encodeURIComponent(normalizedTarget);
+      parsed.search = "";
+      parsed.hash = "";
+      return parsed.toString();
     }
   }
 
-  log("Workspace project scan completed", {
-    roots,
-    scannedDirectories: scanned,
-    discoveredProjects: projects.length,
-    truncated: queue.length > 0,
-    maxDepth: MAX_DEPTH,
-  });
-  return projects;
+  const parsed = new URL(rootUri);
+  const relative = normalizedTarget === normalizePath(rootPath)
+    ? ""
+    : normalizedTarget.slice(normalizePath(rootPath).replace(/\/$/, "").length).replace(/^\//, "");
+  const baseSegments = parsed.pathname.split("/").filter(Boolean);
+  const relativeSegments = relative.split("/").filter(Boolean).map(encodeURIComponent);
+  parsed.pathname = "/" + [...baseSegments, ...relativeSegments].join("/");
+  parsed.search = "";
+  parsed.hash = "";
+  return parsed.toString();
 }
 
-let cachedAt = 0;
-let cachedKey = "";
-let cachedProjects: ProjectFolder[] = [];
-
-export function getCachedProjects(key: string): ProjectFolder[] | null {
-  if (key !== cachedKey || Date.now() - cachedAt > CACHE_TTL_MS) return null;
-  return cachedProjects;
+function parentAccessUri(uri: string, path: string): string {
+  const parent = dirname(path);
+  if (uri.startsWith("content://com.termux.documents/")) {
+    return getUriForPathFromRoot(uri, path, parent);
+  }
+  try {
+    const parsed = new URL(uri);
+    const uriPath = decodeURIComponent(parsed.pathname);
+    const parentUriPath = dirname(uriPath);
+    parsed.pathname = parentUriPath.split("/").map((part,index)=>index===0?"":encodeURIComponent(part)).join("/");
+    parsed.search = "";
+    parsed.hash = "";
+    return parsed.toString();
+  } catch {
+    return toFileUri(parent);
+  }
 }
 
-export function cacheProjects(key: string, projects: ProjectFolder[]): void {
-  cachedKey = key;
-  cachedAt = Date.now();
-  cachedProjects = projects;
-}
-
-export function clearProjectDiscoveryCache(): void {
-  cachedAt = 0;
-  cachedKey = "";
-  cachedProjects = [];
-}
