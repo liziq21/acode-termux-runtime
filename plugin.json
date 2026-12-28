@@ -3,7 +3,7 @@
   "id": "liziq.termux-runtime",
   "name": "Termux Runtime",
   "main": "main.js",
-  "version": "0.1.5",
+  "version": "0.1.6",
   "readme": "readme.md",
   "changelogs": "changelogs.md",
   "repository": "https://github.com/liziq21/acode-termux-runtime",
@@ -11,8 +11,18 @@
   "files": [],
   "minVersionCode": 290,
   "license": "MIT",
-  "keywords": ["termux", "runtime", "lsp", "dart", "flutter"],
+  "keywords": [
+    "termux",
+    "runtime",
+    "lsp",
+    "dart",
+    "flutter"
+  ],
   "price": 0,
   "permissions": [],
-  "author": { "name": "liziq21", "email": "", "github": "liziq21" }
+  "author": {
+    "name": "liziq21",
+    "email": "",
+    "github": "liziq21"
+  }
 }
