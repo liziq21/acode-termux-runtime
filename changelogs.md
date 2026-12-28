@@ -1,3 +1,7 @@
+## 0.1.41
+- Persist the explicit acknowledgement that the DSTerm server redacts the `X-Dsterm-Loopback` header, so users do not need to re-confirm it whenever the settings panel or editor is reopened. The acknowledgement remains a user-controlled local preference; credentials continue to use Acode encrypted secret storage.
+- Keep the acknowledgement unchecked unless the user explicitly confirms it.
+
 ## 0.1.40
 - 增加 Dart LSP Server / Runtime 注册表快照，识别是否存在其他 Dart Server 抢先承载编辑器。
 - 将活动 Dart LSP Client 发现信息提升为可见 INFO 日志。
