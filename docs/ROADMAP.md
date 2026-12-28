@@ -43,7 +43,15 @@ Implemented an experimental sidebar panel with a loopback-only DSTerm HTTP clien
 
 **Acceptance:** opening, switching, and reopening Dart/Flutter files reliably selects the right Termux workspace and server; project and SDK status is accurate.
 
-### Stage 2 — Flutter project commands
+### Stage 1B — Termux SDK discovery (0.1.28)
+
+Implemented a fixed, read-only DSTerm probe that reads the actual Termux shell `PATH`, resolves `dart` and `flutter` with `command -v`, and validates each resolved executable by running its version command. The sidebar displays the resolved paths, versions, and precise validation failures; the active project card shows these runtime SDKs separately from project-local SDK candidates and declared SDK constraints.
+
+The probe reuses the existing DSTerm HTTP client and its current authentication acknowledgement. It does not persist credentials, accept arbitrary shell commands, install or configure SDKs, or alter the existing wslsp LSP route. Discovery is explicitly user-triggered so the plugin does not store a long-lived token or silently execute privileged Termux commands.
+
+**Manual acceptance:** install the 0.1.28 artifact, open the Termux sidebar, retain the same DSTerm connection settings, and select **发现 Termux SDK**. Confirm the PATH matches a Termux shell, both executable paths are resolved correctly, and the reported versions match `dart --version` and `flutter --version --machine` in Termux. Also confirm the active project card updates without switching files.
+
+## Stage 2 — Flutter project commands
 
 - Provide Flutter actions such as Doctor, Pub Get, Analyze, Format, Test, and project creation.
 - Show command output, exit code, duration, cancellation, and progress in the sidebar.
