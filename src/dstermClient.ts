@@ -1,0 +1,208 @@
+export type DstermStatus = Record<string, unknown>;
+
+export type SilentExecResult = {
+  type: "silent_exec_result";
+  id: string;
+  success: boolean;
+  exit_code: number;
+  stdout: string;
+  stderr: string;
+  timed_out: boolean;
+};
+
+export type DstermLspSession = {
+  id: string;
+  ws_path: string;
+};
+
+export type DstermClientOptions = {
+  baseUrl: string;
+  token?: string;
+  allowUnauthenticated?: boolean;
+  allowTokenLoggingRisk?: boolean;
+};
+
+export function normalizeDstermBaseUrl(value: string): string {
+  let url: URL;
+  try { url = new URL(value.trim()); }
+  catch { throw new Error("DSTerm 地址无效。示例：http://127.0.0.1:8767"); }
+
+  if (url.protocol !== "http:") {
+    throw new Error("当前仅允许 HTTP loopback 地址；不要配置 HTTPS 代理或远程主机。");
+  }
+  if (!["127.0.0.1", "localhost", "[::1]"].includes(url.hostname)) {
+    throw new Error("出于安全考虑，DSTerm 目前只允许连接本机 loopback 地址。");
+  }
+  if (url.username || url.password || url.search || url.hash ||
+      (url.pathname !== "/" && url.pathname !== "")) {
+    throw new Error("DSTerm 地址只能包含协议、loopback 主机和端口，不能包含路径、凭据或查询参数。");
+  }
+  return url.origin;
+}
+
+export class DstermClient {
+  readonly baseUrl: string;
+  private readonly headers: Record<string, string>;
+
+  constructor(options: DstermClientOptions) {
+    this.baseUrl = normalizeDstermBaseUrl(options.baseUrl);
+    const token = options.token?.trim() ?? "";
+    if (token && !options.allowTokenLoggingRisk) {
+      throw new Error("请先确认 DSTerm 服务端已对 X-Dsterm-Loopback Header 做日志脱敏；当前上游源码会记录请求 Header。未确认前不要发送长期 Token。");
+    }
+    if (!token && !options.allowUnauthenticated) {
+      throw new Error("请填写 DSTerm Token；若服务未启用 Token，必须显式勾选不安全模式。");
+    }
+    this.headers = token ? { "X-Dsterm-Loopback": token } : {};
+  }
+
+  private async request(path: string, init: RequestInit, timeoutMs: number): Promise<Response> {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
+    try {
+      const response = await fetch(new URL(path, this.baseUrl).toString(), {
+        ...init,
+        headers: { ...this.headers, ...(init.headers as Record<string, string> | undefined) },
+        signal: controller.signal,
+        cache: "no-store",
+      });
+      return response;
+    } catch (error) {
+      if (controller.signal.aborted) throw new Error(`DSTerm 请求超时（${timeoutMs} ms）。`);
+      throw new Error(error instanceof Error ? error.message : String(error));
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  async getStatus(): Promise<DstermStatus> {
+    const response = await this.request("/status", { method: "GET" }, 5000);
+    const body = await response.text();
+    if (!response.ok) {
+      throw new Error(`DSTerm /status 返回 HTTP ${response.status}: ${body.slice(0, 240)}`);
+    }
+    try {
+      const parsed: unknown = JSON.parse(body);
+      if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+        throw new Error("响应不是 JSON 对象");
+      }
+      return parsed as DstermStatus;
+    } catch {
+      throw new Error("DSTerm /status 返回了非预期 JSON 响应。");
+    }
+  }
+
+  async startLspSession(id: string): Promise<DstermLspSession> {
+    if (!/^[a-zA-Z0-9._-]{1,80}$/.test(id)) throw new Error("DSTerm LSP Session ID 格式无效。");
+    const response = await this.request("/lsp/start", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ id, command: "dart", args: ["language-server", "--protocol=lsp"] }),
+    }, 10000);
+    const body = await response.text();
+    if (!response.ok) throw new Error(`DSTerm /lsp/start 返回 HTTP ${response.status}: ${body.slice(0, 400)}`);
+    let parsed: unknown;
+    try { parsed = JSON.parse(body); } catch { throw new Error("DSTerm /lsp/start 返回了非 JSON 响应。"); }
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) throw new Error("DSTerm /lsp/start 响应格式无效。");
+    const value = parsed as Record<string, unknown>;
+    const expectedPath = `/lsp/${encodeURIComponent(id)}`;
+    if (value.id !== id || typeof value.ws_path !== "string") throw new Error("DSTerm /lsp/start 响应缺少匹配的 Session ID 或 ws_path。");
+    let endpoint: URL;
+    try { endpoint = new URL(value.ws_path, this.baseUrl); } catch { throw new Error("DSTerm 返回了无效的 LSP WebSocket 路径。"); }
+    if (endpoint.origin !== this.baseUrl || endpoint.pathname !== expectedPath || endpoint.search || endpoint.hash) throw new Error("DSTerm 返回的 LSP WebSocket 路径超出预期 Session 范围。");
+    return { id, ws_path: value.ws_path };
+  }
+
+  async killLspSession(id: string): Promise<void> {
+    if (!/^[a-zA-Z0-9._-]{1,80}$/.test(id)) throw new Error("DSTerm LSP Session ID 格式无效。");
+    const response = await this.request("/lsp/kill", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ id }),
+    }, 10000);
+    const body = await response.text();
+    if (!response.ok) throw new Error(`DSTerm /lsp/kill 返回 HTTP ${response.status}: ${body.slice(0, 400)}`);
+    let parsed: unknown;
+    try { parsed = JSON.parse(body); } catch { throw new Error("DSTerm /lsp/kill 返回了非 JSON 响应。"); }
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) throw new Error("DSTerm /lsp/kill 响应格式无效。");
+    const killed = (parsed as Record<string, unknown>).killed;
+    if (!Array.isArray(killed) || !killed.includes(id)) throw new Error("DSTerm 未确认终止指定的 LSP Session。");
+  }
+  async executeReadOnlyProbe(): Promise<SilentExecResult> {
+    const id = `acode-probe-${Date.now().toString(36)}`;
+    // Fixed, read-only probe. Never interpolate user input into this shell command.
+    const command = [
+      "printf 'DSTERM_OK\\n'",
+      "printf 'PATH=%s\\n' \"$PATH\"",
+      "printf 'DART='; command -v dart || true",
+      "printf 'FLUTTER='; command -v flutter || true",
+    ].join("\n");
+    const response = await this.request("/silent-exec", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        type: "silent_exec",
+        id,
+        command,
+        timeout_ms: 15000,
+      }),
+    }, 18000);
+    const body = await response.text();
+    if (!response.ok) {
+      throw new Error(`DSTerm /silent-exec 返回 HTTP ${response.status}: ${body.slice(0, 400)}`);
+    }
+
+    let result: unknown;
+    try { result = JSON.parse(body); }
+    catch { throw new Error("DSTerm /silent-exec 返回了非 JSON 响应。"); }
+    if (!result || typeof result !== "object") {
+      throw new Error("DSTerm /silent-exec 响应格式无效。");
+    }
+    const value = result as Record<string, unknown>;
+    if (value.type !== "silent_exec_result" || value.id !== id ||
+        typeof value.success !== "boolean" || typeof value.exit_code !== "number" ||
+        typeof value.stdout !== "string" || typeof value.stderr !== "string" ||
+        typeof value.timed_out !== "boolean") {
+      throw new Error("DSTerm /silent-exec 响应缺少必要字段或 request ID 不匹配。");
+    }
+    return value as SilentExecResult;
+  }
+  async executeSdkDiscoveryProbe(): Promise<SilentExecResult> {
+    const id = `acode-sdk-discovery-${Date.now().toString(36)}`;
+    // Fixed script: inspect the real Termux PATH and execute version checks.
+    const command = [
+      "printf '__TR_PATH__%s\\n' \"$PATH\"",
+      "for tool in dart flutter; do",
+      "  case \"$tool\" in dart) label=DART ;; flutter) label=FLUTTER ;; esac",
+      "  tool_path=$(command -v \"$tool\" 2>/dev/null || true)",
+      "  printf '__TR_%s_PATH__%s\\n' \"$label\" \"$tool_path\"",
+      "  if [ -n \"$tool_path\" ] && [ -x \"$tool_path\" ]; then",
+      "    if [ \"$tool\" = dart ]; then tool_output=$(\"$tool_path\" --version 2>&1); tool_exit=$?;",
+      "    else tool_output=$(\"$tool_path\" --version --machine 2>&1); tool_exit=$?; fi",
+      "    printf '__TR_%s_EXIT__%s\\n' \"$label\" \"$tool_exit\"",
+      "    printf '__TR_%s_VERSION_BEGIN__\\n%s\\n__TR_%s_VERSION_END__\\n' \"$label\" \"$tool_output\" \"$label\"",
+      "  fi",
+      "done",
+    ].join("\n");
+    const response = await this.request("/silent-exec", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ type: "silent_exec", id, command, timeout_ms: 60000 }),
+    }, 65000);
+    const body = await response.text();
+    if (!response.ok) throw new Error(`DSTerm /silent-exec 返回 HTTP ${response.status}: ${body.slice(0, 400)}`);
+    let result: unknown;
+    try { result = JSON.parse(body); }
+    catch { throw new Error("DSTerm SDK 探测返回了非 JSON 响应。"); }
+    if (!result || typeof result !== "object") throw new Error("DSTerm SDK 探测响应格式无效。");
+    const value = result as Record<string, unknown>;
+    if (value.type !== "silent_exec_result" || value.id !== id ||
+        typeof value.success !== "boolean" || typeof value.exit_code !== "number" ||
+        typeof value.stdout !== "string" || typeof value.stderr !== "string" ||
+        typeof value.timed_out !== "boolean") {
+      throw new Error("DSTerm SDK 探测响应缺少必要字段或 request ID 不匹配。");
+    }
+    return value as SilentExecResult;
+  }
+
+}

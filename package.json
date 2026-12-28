@@ -1,10 +1,10 @@
 {
-  "name": "acode-plugin",
-  "version": "1.0.0",
-  "description": "TypeScript template for Acode plugins",
+  "name": "acode-termux-runtime",
+  "version": "0.1.35",
+  "description": "Acode integration with Termux runtime and Flutter/Dart tooling",
   "main": "dist/main.js",
-  "repository": "https://github.com/Acode-Foundation/AcodeTSTemplate.git",
-  "author": "Acode Foundation",
+  "repository": "https://github.com/liziq21/acode-termux-runtime.git",
+  "author": "liziq21",
   "license": "MIT",
   "dependencies": {
     "acode-plugin-types": "^1.12.9",

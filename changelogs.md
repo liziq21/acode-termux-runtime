@@ -1,1 +1,235 @@
+## 0.1.35
+
+- Add typed, authenticated DSTerm /lsp/start and /lsp/kill client operations with strict Session ID, response, and same-origin WebSocket path validation.
+- Add a sidebar control-plane smoke test that starts and always attempts to stop a temporary Dart LSP process, without changing Acode's active LSP route or claiming WebSocket compatibility.
+- Move connection and security settings into normal document flow; remove absolute positioning, overlay stacking, and overlay shadows so expanded settings cannot cover project details or logs.
+
+## 0.1.34
+
+- Correct malformed newline escapes introduced in the 0.1.33 UI-control styling changes; restore valid TypeScript syntax before running typecheck and build.
+
+## 0.1.33
+
+- Hide the connection-settings overlay completely while its disclosure is collapsed, preventing an invisible layer from intercepting taps.
+- Apply compact sizing to the remaining LSP detailed-log checkbox.
+- Give log filters, dropdown options, and toolbar buttons explicit theme-aware foreground and background colors instead of relying on Acode's bright default control styles.
+
+## 0.1.32
+
+- Keep the expanded connection settings overlay anchored inside the DSTerm panel so it remains visible within the sidebar's clipped layout.
+- Use an inherited theme background fallback for the overlay rather than a fixed dark color, preserving readability across light and dark themes.
+
+## 0.1.31
+
+- Reduce native checkbox dimensions and apply the current theme accent color.
+- Override the DSTerm action buttons' bright default fill with a transparent, theme-inheriting outlined treatment for dark and light themes.
+- Render expanded connection settings as a bounded overlay above the sidebar content, so opening the disclosure no longer steals height from project details or the log viewer; the settings overlay scrolls independently when needed.
+
+## 0.1.30
+
+- Compact the DSTerm sidebar panel by collapsing connection credentials and safety acknowledgements into a disclosure while keeping SDK discovery visible.
+- Rebalance the sidebar flex layout so project details can shrink and the log viewer receives the remaining height instead of being pushed below the viewport.
+- Reduce mobile control widths and spacing while preserving independent touch scrolling.
+
+## 0.1.29
+
+- Fix SDK discovery marker casing: the shell probe now emits the uppercase Dart / Flutter marker names expected by the parser, so PATH-resolved executables are no longer incorrectly reported as missing.
+
+## 0.1.28
+
+- Add a dedicated DSTerm SDK discovery action that reads the actual Termux shell PATH and resolves Dart / Flutter with `command -v`.
+- Validate discovered executables by running `dart --version` and `flutter --version --machine`; a path or executable bit alone is not treated as a valid SDK.
+- Display Termux PATH, resolved executable paths, verified versions, and failure reasons in the SDK panel and active project card.
+- Keep the command fixed and read-only, reuse the existing authenticated DSTerm HTTP client, and leave wslsp / Acode's LSP lifecycle unchanged.
+
+## 0.1.27
+
+- Fix the DSTerm sidebar panel DOM element type reported by TypeScript CI.
+- Require explicit confirmation that the DSTerm server redacts `X-Dsterm-Loopback` before sending a token; the reviewed DSTerm source currently traces request headers.
+- Keep the token in transient UI memory only and display the server-side header-logging risk prominently.
+
+## 0.1.26
+
+- Add a loopback-only DSTerm HTTP client with bounded `/status` and `/silent-exec` requests, response-shape validation, timeout handling, and explicit authentication.
+- Add an experimental DSTerm sidebar panel for health checks and a fixed read-only Termux PATH / Dart / Flutter command probe.
+- Keep the DSTerm token in transient UI memory only; require an explicit unsafe-mode acknowledgement before making unauthenticated requests.
+- Do not change the existing wslsp LSP route; authenticated WebSocket compatibility remains a separate gate.
+
+## 0.1.25
+
+- Record the conditional decision to use DSTerm as the unified Termux-side command, LSP-session, and future PTY backend.
+- Add a source/API compatibility spike documenting the DSTerm HTTP/LSP contracts, process lifecycle, authentication behavior, and a manual Termux HTTP smoke test.
+- Keep the production LSP migration blocked until Acode can authenticate the DSTerm WebSocket upgrade safely; retain wslsp as the fallback.
+
+## 0.1.24
+
+- Match Dart-Code's shared Pub Workspace package-config lookup: read `.dart_tool/package_config.json` from the resolved workspace root, not the active member package.
+- Resolve `.dart_tool` and `package_config.json` through Acode `lsDir()` entries and read the exact returned entry URL, avoiding unreliable synthesized SAF document URIs.
+- Reuse the same package-config lookup for the project status card and Flutter SDK metadata discovery.
+
+## 0.1.23
+
+- Preserve Android WebView text selection in the project information card by reconciling detail rows in place instead of replacing all children on every project status update.
+- Update only the LSP status row during polling, and skip the update entirely when the status has not changed. This prevents the 1.5-second LSP status timer from destroying active long-press selection handles.
+
+## 0.1.22
+
+- Make the project information card text selectable and add a dedicated **复制项目信息** action with clipboard fallback for Android WebViews.
+- Tag project scan summaries with the scanner version and include bounded root-directory entry names plus pubspec-like filename counts. Match `pubspec.yaml` case-insensitively to distinguish an absent file from an entry-name/URI parsing mismatch.
+
+## 0.1.21
+
+- Read `pubspec.yaml` directly from the exact file URL returned by Acode's `lsDir()` entry instead of synthesizing a sibling SAF document URI. The scan now distinguishes listed pubspec entries, missing entry URLs, successful reads, empty files, and read failures.
+- Detect `flutter.create` from the current directory listing and inspect Flutter SDK markers through the exact listed `bin` and `cache` directory URLs.
+- Add Acode's documented `scroll` class to both the project information card and log output, while retaining explicit overflow and max-height constraints required for sidebar scrolling.
+
+## 0.1.20
+
+- Fix project metadata probes for nested SAF directories: keep using the original granted tree URI to construct sibling `pubspec.yaml` and marker-file URIs, while using each child entry URI only for directory enumeration.
+- Extend the project scan summary with unavailable pubspec probe URI and discovered/empty pubspec counts, making silent URI-construction failures distinguishable from genuinely absent files.
+- Fix the Termux sidebar layout for mobile: constrain the sidebar app and panel as flex containers, give the project information card its own touch-scrollable region, and give the log output an independently scrollable region with Android WebView momentum scrolling.
+
+## 0.1.19
+
+- Rebuild the sidebar log viewer with severity filtering (DEBUG/INFO/WARN/ERROR), module filtering, text search, scrollable selectable output, and copy-selected-or-filtered behavior.
+- Make verbose LSP packet tracing opt-in; ordinary LSP traffic no longer floods INFO logs. Reduce client-manager polling from 250ms to 1500ms and demote routine transport snapshots to DEBUG.
+- Reduce repeated project status logs and invalidate discovery cache only for workspace changes or relevant project metadata files.
+- Fix project discovery when Acode directory entries omit `name`: derive the name from the entry URL/stat metadata.
+- Search upward from the active Dart file (up to 12 ancestors) as well as downward from Acode workspace folders, covering projects opened as individual files or with incomplete workspace-folder metadata.
+- Emit one bounded scan summary with roots, directory listing/read failures, entry-shape issues, discovered project paths, truncation state, and a small set of failure samples.
+- Show actionable active-file/project-path diagnostics when a Dart file is outside all discovered packages.
+
+## 0.1.18
+
+- Replace active-file-only upward lookup with bounded breadth-first discovery from Acode workspace folders (depth 5, bounded directory count, and dependency/build-output exclusions).
+- Split project discovery, Dart/Flutter classification, and project-local SDK validation into dedicated modules.
+- Classify Flutter projects using Flutter SDK checkout markers and the `flutter.create` trigger, plus `flutter`, `flutter_test`, `flutter_goldens`, and `sky_engine` dependencies.
+- Discover multiple Dart/Flutter projects, identify Pub Workspace roots for active members, and apply supported whole-folder `analysis_options.yaml` exclusions.
+- Detect Bazel, Fuchsia, and Dart SDK repository markers in ancestor folders.
+- Validate project-local Flutter/Dart SDK candidates, including FVM, `.flutter`, `vendor/flutter`, and Flutter paths referenced by `.dart_tool/package_config.json`.
+- Cache completed workspace scans briefly and invalidate the cache on workspace and project metadata changes.
+- Explicitly report that Termux PATH and configured SDK-command discovery remain pending a safe command channel; do not present unverified SDK paths as selected SDKs.
+
+## 0.1.17
+
+- Resolve Dart Pub Workspace roots instead of stopping at the first member package's `pubspec.yaml`.
+- Follow `resolution: workspace` members upward to the nearest ancestor workspace root, including nested workspaces such as `packages/bilibili` with its own `bpi` member.
+- Display workspace member patterns and inspect `.dart_tool/package_config.json` at the resolved workspace root.
+
+## 0.1.16
+
+- Add a Project Status section to the Termux sidebar, identifying the active Dart package or Flutter application from its `pubspec.yaml`.
+- Display project name, project root, Dart/Flutter SDK constraints, dependency counts, `.dart_tool/package_config.json` presence, parsed package count, and active Dart LSP connection state.
+- Detect project changes when the active file or Acode workspace folders change; refresh status after saving files.
+- Read only project metadata through Acode's documented `fs` and `Url` APIs. No Termux shell commands, extra WebSocket connections, or source-file contents are used.
+
+
 # Changelogs
+
+## 0.1.15
+
+- Trace active CodeMirror view identity and observe `EditorView.setState()` calls to identify EditorState restore/reset boundaries during tab switches.
+- Observe effect-bearing `EditorView.dispatch()` calls with transaction metadata only (effect/change/selection presence and counts), avoiding per-keystroke log noise; never record transaction payloads or document text.
+- Record editor DOM scroll events and viewport bounds to correlate user scrolling with subsequent Inlay Hints requests.
+- Include stable per-runtime client instance IDs and the server's native Inlay Hints extension setting in LSP state diagnostics, so replacement clients are distinguishable even when server IDs and capabilities are unchanged.
+- Keep all observations on the existing editor and LSP client; do not create another LSP connection or alter native Inlay Hints behavior.
+
+
+## 0.1.14
+
+- Correlate outgoing JSON-RPC requests with incoming responses using request IDs and record the original LSP method and elapsed time.
+- Include JSON-RPC error codes and sanitized, 200-character error messages in transport diagnostics; never log error data, request parameters, or response payloads.
+- Keep diagnostics on Acode's existing LSP transport; no second LSP connection or protocol-message modification is introduced.
+
+ 0.1.13
+
+- Migrate the saved Acode per-server Inlay Hints override to `true` exactly once, because saved feature overrides take precedence over plugin manifest defaults.
+- Persist the migration through Acode's public Settings API while preserving unrelated LSP and server settings.
+- Record a plugin-scoped migration marker so later startups do not overwrite a user's subsequent choice to disable Inlay Hints.
+- Report migration success or failure in the Termux debug console.
+
+
+## 0.1.12
+
+- Explicitly enable Acode's native Inlay Hints editor extension for the Termux Dart server; Acode defaults this extension to disabled unless `clientConfig.builtinExtensions.inlayHints` is true.
+- Instrument the existing Acode LSP transport's `send` and receive path to log JSON-RPC message IDs/methods and result/error presence without recording message payloads.
+- Poll the active client manager more frequently to catch short-lived client/transport replacements.
+- Restore original transport methods and receive subscriptions when the plugin unloads.
+
+
+## 0.1.11
+
+- Add bounded inspection of the active Acode LSP client object graph to discover its WebSocket transport where exposed.
+- Record WebSocket open/close/error events, outgoing/incoming frame metadata, ready state, buffered amount, and JSON-RPC method/ID metadata without logging document contents or full payloads.
+- Track Inlay Hint requests that remain pending at 5s, 15s, and 30s, including concurrent pending counts, and log settlement.
+- Restore wrapped WebSocket methods and remove diagnostic timers on plugin unload.
+
+
+## 0.1.10
+
+- Subscribe to Acode EditorManager file, tab, workspace, and update events rather than relying only on 500ms active-editor polling.
+- Attach lifecycle listeners to open EditorFile tabs to record load, focus, blur, close, rename, save, and mode changes.
+- Include active-tab and open-tab snapshots with file identity metadata; never capture document contents.
+- Remove all event listeners when the plugin is unloaded.
+
+
+## 0.1.9
+
+- Guard native Inlay Hints responses against document/editor switches by filtering stale responses at the existing LSP client request boundary.
+- Preserve Acode's native rendering and fail open when the active document URI cannot be verified.
+
+
+## 0.1.8
+
+- Add request/response snapshots with document URI, editor identity, document dimensions, and hint position summaries.
+- Observe CodeMirror Inlay Hint DOM insertions/removals and active-editor changes to distinguish LSP responses from rendered decorations.
+- Keep Inlay Hints request and rendering behavior unchanged; diagnostics only.
+
+
+## 0.1.7
+
+- Move the independent debug console into an Acode sidebar app; remove the floating button that overlapped the mobile QuickTools bar.
+- Debounce local log persistence to reduce synchronous storage writes during frequent LSP activity.
+- Add a staged roadmap for evolving the runtime toward Dart-Code / Flutter extension capabilities.
+
+
+## 0.1.6
+
+- Add an independent in-plugin debug console with bounded local storage, live viewing, copy, and clear actions.
+- Replace the 15-second Inlay Hints popup with continuous LSP client and request/response diagnostics.
+- Capture plugin-prefixed runtime console messages without relying on Acode private logging APIs.
+
+
+## 0.1.5
+
+- Work around Acode's unhandled dynamic Inlay Hints registration by advertising `textDocument.inlayHint.dynamicRegistration: false` for the Termux Dart client.
+- Make Dart Analysis Server return the static `inlayHintProvider` capability so Acode can discover and request Inlay Hints.
+
+
+## 0.1.4
+
+- Add temporary Inlay Hints diagnostics by observing Acode's existing LSP client requests and responses.
+- Report client capabilities, request parameters, response counts, and errors in an Acode alert.
+- Restore wrapped LSP request methods when the plugin is unloaded.
+
+## 0.1.3
+
+- Translate Termux SAF tree/document URIs into validated Termux HOME file URIs using the document paths exposed by TermuxDocumentsProvider.
+- Reject malformed, out-of-home, and out-of-tree paths instead of relying on Acode cache files.
+
+## 0.1.2
+
+- Show plugin initialization and runtime selection through visible Acode toast notifications.
+- Display SAF URI and workspace diagnostics in an Acode alert dialog instead of requiring access to the web console.
+- Keep the existing SAF-to-Termux path limitation explicit and avoid guessing filesystem paths.
+
+## 0.1.1
+
+- Recognize Termux SAF workspaces using Acode's workspace kind and URI context.
+- Add runtime selection, URI resolution, and startup diagnostics for SAF path investigation.
+- Report unsupported SAF-to-Termux path mapping explicitly instead of guessing from opaque content URIs.
+
+## 0.1.0
+
+- Add the initial Termux runtime provider.
+- Register Dart Analysis Server through the Termux WebSocket LSP bridge.
