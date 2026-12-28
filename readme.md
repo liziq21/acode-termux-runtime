@@ -32,7 +32,11 @@ Acode's built-in Inlay Hints extension advertises `textDocument.inlayHint.dynami
 
 The workaround has been validated on-device: the Dart server advertises `inlayHintProvider` and native Inlay Hints are displayed by Acode. Since 0.1.12, the plugin explicitly enables Acode's native Inlay Hints editor extension for this server (`clientConfig.builtinExtensions.inlayHints: true`); Acode otherwise defaults that extension to disabled.
 
-## Debug console and diagnostics (0.1.12)
+## Inlay Hints settings migration (0.1.13)
+
+Acode stores per-server feature switches separately from the plugin's server manifest. A previously saved `inlayHints: false` override therefore takes precedence over the manifest's `true` default. On the first startup after 0.1.13, the plugin uses Acode's public Settings API to enable Inlay Hints for `dart-termux` only, preserving every other LSP/server setting. A plugin-scoped migration marker prevents this migration from running again, so a later manual change in Acode is respected. The migration result is recorded in the Termux debug console.
+
+## Debug console and diagnostics (0.1.13)
 
 After enabling the plugin, open the Acode sidebar and select **Termux** to view the independent debug console. No floating button is added, so the mobile QuickTools bar remains unobstructed. Logs continue accumulating while the plugin is active; they are retained in a bounded in-memory ring buffer and persisted in WebView local storage when available. Use **Copy** to copy all logs or **Clear** to reset them. The console captures `[Termux Runtime]` messages and records LSP client state changes, Inlay Hints request/response counts, elapsed time, request document URIs, editor identity/state, and a small sample of hint positions and label lengths (not source text). It also observes `.cm-inlay-hint` DOM insertions/removals and active editor changes. Since 0.1.9, the existing LSP client's Inlay Hints responses are checked against the active document before being returned to Acode: responses belonging to a document that is no longer active are discarded, while normal responses continue through Acode's native rendering. If Acode does not expose a verifiable active document URI, the guard fails open. No Acode APK/source modification or private Acode logging API is required.
 
