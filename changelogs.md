@@ -1,5 +1,11 @@
 # Changelogs
 
+## 0.1.5
+
+- Work around Acode's unhandled dynamic Inlay Hints registration by advertising `textDocument.inlayHint.dynamicRegistration: false` for the Termux Dart client.
+- Make Dart Analysis Server return the static `inlayHintProvider` capability so Acode can discover and request Inlay Hints.
+
+
 ## 0.1.4
 
 - Add temporary Inlay Hints diagnostics by observing Acode's existing LSP client requests and responses.
