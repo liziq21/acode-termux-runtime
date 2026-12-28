@@ -1,3 +1,9 @@
+## 0.1.17
+
+- Resolve Dart Pub Workspace roots instead of stopping at the first member package's `pubspec.yaml`.
+- Follow `resolution: workspace` members upward to the nearest ancestor workspace root, including nested workspaces such as `packages/bilibili` with its own `bpi` member.
+- Display workspace member patterns and inspect `.dart_tool/package_config.json` at the resolved workspace root.
+
 ## 0.1.16
 
 - Add a Project Status section to the Termux sidebar, identifying the active Dart package or Flutter application from its `pubspec.yaml`.
