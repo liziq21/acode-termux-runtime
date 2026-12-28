@@ -9,11 +9,19 @@ export type DstermPanelLogger = {
 
 export function createDstermPanel(logs: DstermPanelLogger): { element: HTMLDivElement; destroy(): void } {
   const section = document.createElement("div");
-  section.style.cssText = "display:flex;flex:none;flex-direction:column;gap:6px;padding:9px;border:1px solid var(--border-color, #8885);border-radius:6px;";
+  section.style.cssText = "display:flex;flex:none;flex-direction:column;gap:5px;padding:7px;border:1px solid var(--border-color, #8885);border-radius:6px;min-width:0;box-sizing:border-box;";
 
   const heading = document.createElement("strong");
-  heading.textContent = "DSTerm Runtime · 实验性连接";
-  heading.style.fontSize = "13px";
+  heading.textContent = "DSTerm Runtime";
+  heading.style.cssText = "font-size:13px;line-height:1.3;";
+
+  const settings = document.createElement("details");
+  settings.style.cssText = "font-size:11px;min-width:0;";
+  const settingsSummary = document.createElement("summary");
+  settingsSummary.textContent = "连接与安全设置";
+  settingsSummary.style.cssText = "cursor:pointer;opacity:.8;padding:3px 0;";
+  const settingsBody = document.createElement("div");
+  settingsBody.style.cssText = "display:flex;flex-direction:column;gap:6px;padding:5px 0;min-width:0;";
 
   const endpoint = document.createElement("input");
   endpoint.type = "url";
@@ -21,6 +29,7 @@ export function createDstermPanel(logs: DstermPanelLogger): { element: HTMLDivEl
   endpoint.placeholder = "http://127.0.0.1:8767";
   endpoint.className = "input";
   endpoint.setAttribute("aria-label", "DSTerm loopback 地址");
+  endpoint.style.width = "100%";
 
   const token = document.createElement("input");
   token.type = "password";
@@ -28,6 +37,7 @@ export function createDstermPanel(logs: DstermPanelLogger): { element: HTMLDivEl
   token.placeholder = "DSTerm Token（仅保存在当前内存）";
   token.className = "input";
   token.setAttribute("aria-label", "DSTerm Token");
+  token.style.width = "100%";
 
   const tokenSafeLabel = document.createElement("label");
   tokenSafeLabel.style.cssText = "display:flex;gap:6px;align-items:center;font-size:11px;opacity:.85;";
@@ -51,19 +61,23 @@ export function createDstermPanel(logs: DstermPanelLogger): { element: HTMLDivEl
 
   const status = document.createElement("div");
   status.textContent = "尚未连接。仅允许 loopback 地址。";
-  status.style.cssText = "font-size:11px;white-space:pre-wrap;overflow-wrap:anywhere;";
+  status.style.cssText = "font-size:10px;line-height:1.35;white-space:pre-wrap;overflow-wrap:anywhere;opacity:.8;";
 
   const output = document.createElement("pre");
   output.className = "scroll";
-  output.style.cssText = "display:block;max-height:100px;min-height:0;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;font:10px/1.4 monospace;margin:0;user-select:text;-webkit-user-select:text;";
+  output.style.cssText = "display:block;max-height:68px;min-height:0;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;font:10px/1.35 monospace;margin:0;padding:5px;border-radius:4px;";
+
+  settingsBody.append(endpoint, token, tokenSafeLabel, warning, unsafeLabel);
+  settings.append(settingsSummary, settingsBody);
 
   const actions = document.createElement("div");
-  actions.style.cssText = "display:flex;gap:6px;flex-wrap:wrap;";
+  actions.style.cssText = "display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:5px;min-width:0;";
   const makeButton = (label: string, onClick: () => void) => {
     const button = document.createElement("button");
     button.type = "button";
     button.className = "btn";
     button.textContent = label;
+    button.style.cssText = "min-width:0;white-space:normal;line-height:1.25;padding:6px 4px;font-size:11px;";
     button.addEventListener("click", onClick);
     actions.append(button);
     return button;
@@ -158,7 +172,7 @@ export function createDstermPanel(logs: DstermPanelLogger): { element: HTMLDivEl
     });
   }));
 
-  section.append(heading, endpoint, token, tokenSafeLabel, warning, unsafeLabel, actions, status, output);
+  section.append(heading, settings, actions, status, output);
   const destroy = () => {
     disposed = true;
     token.value = "";
