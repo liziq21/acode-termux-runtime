@@ -76,6 +76,15 @@ export function startProjectInspector(logs: DebugConsole): () => void {
     const uri = typeof file?.uri === "string" ? file.uri : null;
     const activePath = uri ? getTermuxPathForUri(uri) : null;
     if (!uri || !activePath) {
+      const unsupportedKey = `uri:${uri ?? "none"}`;
+      if (lastClassificationKey !== unsupportedKey) {
+        lastClassificationKey = unsupportedKey;
+        logs.warn("project", "Active editor URI cannot be mapped to a Termux path", {
+          uri, fileName:file?.filename ?? file?.name ?? null,
+          uriScheme:uri ? (()=>{try{return new URL(uri).protocol;}catch{return "invalid";}})() : null,
+          hint:"请从 Termux SAF 或 Android 共享存储打开文件，并确认 Acode 已添加/授权该目录。",
+        });
+      }
       logs.setProjectStatus({title:uri ? "非 Termux 工作区" : "未检测到项目",
         subtitle:file?.filename ?? file?.name ?? "当前没有活动文件",
         details:[uri ? "当前文件 URI 无法映射到 Termux 文件系统。" : "当前没有活动文件。",`LSP：${lspStatus()}`]});
