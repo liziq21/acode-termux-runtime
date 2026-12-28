@@ -83,8 +83,11 @@ export function startProjectInspector(logs: DebugConsole): () => void {
       return;
     }
 
-    const roots = folders().map(folder=>getTermuxPathForUri(folder.url)).filter((path):path is string=>!!path);
-    const cacheKey = [...roots].sort().join("|") + "::" + activePath;
+    const rootRefs = folders().map(folder=>({path:getTermuxPathForUri(folder.url),uri:folder.url}))
+      .filter((root):root is {path:string;uri:string}=>!!root.path);
+    const roots = rootRefs.map(root=>root.path);
+    const activeDirectory = activePath.slice(0,activePath.lastIndexOf("/")) || "/";
+    const cacheKey = rootRefs.map(root=>root.path).sort().join("|") || activeDirectory;
     let discovered: ProjectFolder[] | null = getCachedProjects(cacheKey);
     if (!discovered) {
       discovered = await discoverProjects(fs, uri, folders(), (message,details)=>logs.info("project",message,details));
