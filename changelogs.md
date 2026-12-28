@@ -1,3 +1,9 @@
+## 0.1.21
+
+- Read `pubspec.yaml` directly from the exact file URL returned by Acode's `lsDir()` entry instead of synthesizing a sibling SAF document URI. The scan now distinguishes listed pubspec entries, missing entry URLs, successful reads, empty files, and read failures.
+- Detect `flutter.create` from the current directory listing and inspect Flutter SDK markers through the exact listed `bin` and `cache` directory URLs.
+- Add Acode's documented `scroll` class to both the project information card and log output, while retaining explicit overflow and max-height constraints required for sidebar scrolling.
+
 ## 0.1.20
 
 - Fix project metadata probes for nested SAF directories: keep using the original granted tree URI to construct sibling `pubspec.yaml` and marker-file URIs, while using each child entry URI only for directory enumeration.
