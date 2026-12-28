@@ -1,4 +1,5 @@
 import plugin from "../plugin.json";
+import { startInlayHintsDiagnostics } from "./inlayDiagnostics";
 import {
   registerTermuxDartServer,
   setRuntimeUi,
@@ -7,6 +8,7 @@ import {
 
 class AcodePlugin {
   baseUrl = "";
+  stopInlayDiagnostics: (() => void) | null = null;
 
   async init(
     _page: Acode.WCPage,
@@ -23,11 +25,17 @@ class AcodePlugin {
 
     setRuntimeUi({ toast, alert });
     registerTermuxDartServer(lsp);
-    toast(`Termux Runtime v${plugin.version} 已加载。打开 Dart 文件后重启 LSP，即可查看运行诊断。`, 5000);
+    this.stopInlayDiagnostics = startInlayHintsDiagnostics(lsp, { toast, alert });
+    toast(
+      `Termux Runtime v${plugin.version} 已加载。Inlay Hints 诊断已临时启用，请打开 Dart 文件并等待结果。`,
+      6000,
+    );
     console.info("[Termux Runtime] Dart / Flutter LSP registered.");
   }
 
   async destroy(): Promise<void> {
+    this.stopInlayDiagnostics?.();
+    this.stopInlayDiagnostics = null;
     const lsp = acode.require("lsp");
     unregisterTermuxDartServer(lsp);
   }
