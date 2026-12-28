@@ -1,5 +1,13 @@
 # Changelogs
 
+## 0.1.12
+
+- Explicitly enable Acode's native Inlay Hints editor extension for the Termux Dart server; Acode defaults this extension to disabled unless `clientConfig.builtinExtensions.inlayHints` is true.
+- Instrument the existing Acode LSP transport's `send` and receive path to log JSON-RPC message IDs/methods and result/error presence without recording message payloads.
+- Poll the active client manager more frequently to catch short-lived client/transport replacements.
+- Restore original transport methods and receive subscriptions when the plugin unloads.
+
+
 ## 0.1.11
 
 - Add bounded inspection of the active Acode LSP client object graph to discover its WebSocket transport where exposed.
