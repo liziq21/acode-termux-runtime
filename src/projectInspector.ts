@@ -92,7 +92,7 @@ export function startProjectInspector(logs: DebugConsole): () => void {
     if (!discovered) {
       discovered = await discoverProjects(fs, uri, folders(), (message,details)=>{
         const count = Number(details?.discoveredProjects ?? 0);
-        if (count === 0) logs.warn("project", message, details);
+        if (count === 0 || Number(details?.listFailures ?? 0) > 0 || Number(details?.pubspecReadFailures ?? 0) > 0) logs.warn("project", message, details);
         else logs.info("project", message, details);
       });
       if (stopped || run!==generation) return;
