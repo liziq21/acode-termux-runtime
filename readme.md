@@ -26,7 +26,13 @@ Run:
 
 Then install `plugin.zip` in Acode via Plugins → + → LOCAL.
 
-## Inlay Hints diagnostic test (0.1.4)
+## Inlay Hints compatibility workaround (0.1.5)
+
+Acode's built-in Inlay Hints extension advertises `textDocument.inlayHint.dynamicRegistration: true`. However, Acode's current WebSocket transport auto-acknowledges `client/registerCapability` without forwarding the registration to its LSP client. The Termux Runtime therefore overrides this single client capability to `false`, making Dart Analysis Server advertise `inlayHintProvider` statically in the `initialize` response. This is a server-specific client capability override; it does not modify Acode, the Dart SDK, or the `wslsp` bridge.
+
+After installing 0.1.5, restart the `dart-termux` language server and check Language Servers → Dart / Flutter (Termux) → LSP Info. The Server Capabilities should contain `inlayHintProvider`. Keep the Acode Inlay Hints feature enabled, then reopen a Dart file and check whether hints appear. The temporary diagnostic report still records native `textDocument/inlayHint` requests and responses.
+
+## Inlay Hints diagnostic test (0.1.5)
 
 1. Install this test build and enable the plugin.
 2. Ensure the Termux `wslsp` bridge is running.
