@@ -1,5 +1,11 @@
 # Changelogs
 
+## 0.1.9
+
+- Guard native Inlay Hints responses against document/editor switches by filtering stale responses at the existing LSP client request boundary.
+- Preserve Acode's native rendering and fail open when the active document URI cannot be verified.
+
+
 ## 0.1.8
 
 - Add request/response snapshots with document URI, editor identity, document dimensions, and hint position summaries.
