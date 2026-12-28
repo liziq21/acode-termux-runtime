@@ -3,7 +3,7 @@
   "id": "liziq.termux-runtime",
   "name": "Termux Runtime",
   "main": "main.js",
-  "version": "0.1.18",
+  "version": "0.1.19",
   "readme": "readme.md",
   "changelogs": "changelogs.md",
   "repository": "https://github.com/liziq21/acode-termux-runtime",
@@ -25,4 +25,4 @@
     "email": "",
     "github": "liziq21"
   }
-}
+}\n
