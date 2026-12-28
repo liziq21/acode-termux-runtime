@@ -1,5 +1,6 @@
 export type DebugLevel = "debug" | "info" | "warn" | "error";
 export type DebugEntry = { time: string; level: DebugLevel; scope: string; message: string };
+export type ProjectStatus = { title: string; subtitle: string; details: string[] };
 
 const STORAGE_KEY = "liziq.termux-runtime.debug.v1";
 const MAX_ENTRIES = 500;
@@ -20,6 +21,12 @@ export class DebugConsole {
   private panel: HTMLDivElement | null = null;
   private output: HTMLPreElement | null = null;
   private count: HTMLSpanElement | null = null;
+  private projectStatusElement: HTMLDivElement | null = null;
+  private projectStatus: ProjectStatus = {
+    title: "等待项目",
+    subtitle: "打开 Dart / Flutter 文件以识别项目",
+    details: ["项目元数据将在这里显示。"],
+  };
   private originalConsole = new Map<DebugLevel, (...args: unknown[]) => void>();
   private persistTimer: ReturnType<typeof setTimeout> | null = null;
 
@@ -55,6 +62,16 @@ export class DebugConsole {
     subtitle.style.cssText = "font-size:12px;opacity:.7;";
     heading.append(title, subtitle);
 
+    const projectStatus = document.createElement("section");
+    projectStatus.style.cssText = "display:flex;flex-direction:column;gap:5px;padding:9px;border:1px solid var(--border-color, #8885);border-radius:6px;";
+    const projectTitle = document.createElement("strong");
+    projectTitle.style.cssText = "font-size:14px;overflow-wrap:anywhere;";
+    const projectSubtitle = document.createElement("div");
+    projectSubtitle.style.cssText = "font-size:12px;opacity:.7;overflow-wrap:anywhere;";
+    const projectDetails = document.createElement("div");
+    projectDetails.style.cssText = "display:flex;flex-direction:column;gap:3px;font-size:12px;overflow-wrap:anywhere;";
+    projectStatus.append(projectTitle, projectSubtitle, projectDetails);
+
     const toolbar = document.createElement("div");
     toolbar.style.cssText = "display:flex;gap:6px;align-items:center;flex-wrap:wrap;";
     const makeButton = (label: string, action: () => void) => {
@@ -70,12 +87,39 @@ export class DebugConsole {
     const output = document.createElement("pre");
     output.style.cssText = "margin:0;padding:9px;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;font:11px/1.45 monospace;border:1px solid var(--border-color, #8885);border-radius:6px;min-height:180px;flex:1;";
     toolbar.append(count, makeButton("Copy", () => void this.copy()), makeButton("Clear", () => this.clear()));
-    panel.append(heading, toolbar, output);
+    panel.append(heading, projectStatus, toolbar, output);
+    this.projectStatusElement = projectStatus;
     container.append(panel);
     this.panel = panel;
     this.output = output;
     this.count = count;
     this.render();
+    this.renderProjectStatus();
+  }
+
+  setProjectStatus(status: ProjectStatus): void {
+    this.projectStatus = status;
+    this.renderProjectStatus();
+  }
+
+  setProjectLspStatus(status: string): void {
+    this.projectStatus = {
+      ...this.projectStatus,
+      details: this.projectStatus.details.filter(line => !line.startsWith("LSP：")).concat(`LSP：${status}`),
+    };
+    this.renderProjectStatus();
+  }
+
+  private renderProjectStatus(): void {
+    if (!this.projectStatusElement) return;
+    const [title, subtitle, details] = Array.from(this.projectStatusElement.children) as HTMLElement[];
+    title.textContent = this.projectStatus.title;
+    subtitle.textContent = this.projectStatus.subtitle;
+    details.replaceChildren(...this.projectStatus.details.map(line => {
+      const row = document.createElement("div");
+      row.textContent = line;
+      return row;
+    }));
   }
 
   destroy(): void {
@@ -89,6 +133,7 @@ export class DebugConsole {
     this.panel = null;
     this.output = null;
     this.count = null;
+    this.projectStatusElement = null;
   }
 
   private persist(): void {
