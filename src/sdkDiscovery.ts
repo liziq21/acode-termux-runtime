@@ -80,19 +80,19 @@ export async function discoverProjectSdks(
   const uniqueFlutterCandidates = [...new Set(flutterCandidates.map(normalizePath))];
   const validFlutter: string[] = [];
   for (const candidate of uniqueFlutterCandidates) {
-    const hasFlutterExecutable = await exists(fs, project, join(candidate, "bin/flutter"));
-    const hasEmbeddedDart = await exists(fs, project, join(candidate, "bin/cache/dart-sdk/bin/dart"));
+    const hasFlutterExecutable = await exists(fs, workspaceRoot, join(candidate, "bin/flutter"));
+    const hasEmbeddedDart = await exists(fs, workspaceRoot, join(candidate, "bin/cache/dart-sdk/bin/dart"));
     if (hasFlutterExecutable && hasEmbeddedDart) validFlutter.push(candidate);
   }
 
   const flutterSdk = validFlutter[0] ?? null;
   const dartCandidates = [
     ...(flutterSdk ? [join(flutterSdk, "bin/cache/dart-sdk")] : []),
-    join(project.path, ".dart-sdk"),
+    join(workspaceRoot.path, ".dart-sdk"),
   ];
   const validDart: string[] = [];
   for (const candidate of [...new Set(dartCandidates)]) {
-    if (await exists(fs, project, join(candidate, "bin/dart"))) validDart.push(candidate);
+    if (await exists(fs, workspaceRoot, join(candidate, "bin/dart"))) validDart.push(candidate);
   }
 
   const details: string[] = [];
