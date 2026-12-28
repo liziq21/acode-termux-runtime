@@ -46,7 +46,7 @@ function countHintNodes(node: Node): number {
 
 export function startInlayHintsDiagnostics(lspApi: unknown, logs: DebugConsole): () => void {
   const manager = (lspApi as any)?.clientManager;
-  const wrappedClients = new Map<object, WrappedClient>();
+  const wrappedClients = new Map<any, WrappedClient>();
   const lastStates = new Map<string, string>();
   const editorIds = new WeakMap<object, number>();
   let nextId = 1;
