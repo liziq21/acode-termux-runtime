@@ -8,15 +8,15 @@ The plugin registers the Dart Analysis Server from Termux for Dart and Flutter p
 
 The plugin includes its own persistent debug console inside an Acode sidebar app named **Termux**. It observes Acode's existing LSP client without opening a second connection, stores bounded logs locally, and provides live viewing, copying, and clearing without a floating overlay.
 
-## Project status (0.1.19)
+## Project status (0.1.20)
 
 Project discovery scans down from Acode workspace folders and also walks upward from the active file (up to 12 ancestors). The second path is important when Acode opens an individual Dart file or does not expose a usable added-folder root. Directory entries are handled whether Acode supplies a `name` field or only a URL/stat object. The scan is bounded (depth 5, 500 directories, 100 project folders) and emits one summary containing the roots used, directories visited/listed, listing and metadata read failures, discovered project paths, and a small number of failure samples.
 
-The active package remains distinct from its Pub Workspace root. Dart/Flutter classification, supported folder exclusions, special workspace markers, and project-local SDK marker checks remain as described below. Termux `PATH` and configured SDK-command discovery still require a dedicated safe command channel.
+Metadata probes use the original granted SAF tree URI even while child directory entries are enumerated through their own URLs; this avoids constructing sibling-file URIs from a child document URI. The scan summary also reports pubspec URI probe availability and discovered/empty pubspec counts. The active package remains distinct from its Pub Workspace root. Dart/Flutter classification, supported folder exclusions, special workspace markers, and project-local SDK marker checks remain as described below. Termux `PATH` and configured SDK-command discovery still require a dedicated safe command channel.
 
-## Logs and diagnostics (0.1.19)
+## Logs and diagnostics (0.1.20)
 
-The **Termux** sidebar includes severity filters (DEBUG, INFO, WARN, ERROR), module/scope filtering, text search, a scrollable log viewer with selectable text, and a copy action. Copy uses selected text when a selection exists; otherwise it copies the currently filtered results. The default view shows INFO and above.
+The **Termux** sidebar includes severity filters (DEBUG, INFO, WARN, ERROR), module/scope filtering, text search, a touch-scrollable log viewer with selectable text, and a copy action. Copy uses selected text when a selection exists; otherwise it copies the currently filtered results. The project information card and log output have independent touch-scrollable regions. The default view shows INFO and above.
 
 High-volume LSP packet traces are disabled by default. Enable **LSP 详细日志** only while diagnosing protocol traffic; packet summaries contain method/ID metadata, not source text or full payloads. Routine client polling is reduced to 1500 ms, and repeated project status snapshots are suppressed. Project scanning logs one aggregate diagnostic record rather than one record per directory.
 
