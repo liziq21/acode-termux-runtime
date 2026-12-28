@@ -109,3 +109,8 @@ The DSTerm sidebar now has a **发现 Termux SDK** action. It uses the existing 
 The results show the Termux PATH, executable paths, versions, and validation failures. They are also reflected in the active project's status card, separately from project-local SDK candidates and the SDK constraints declared by `pubspec.yaml`. The probe is a fixed read-only script; it does not accept arbitrary commands, change Termux configuration, install SDKs, or start another LSP connection. The DSTerm credentials remain transient in the sidebar and are not persisted.
 
 The first discovery is user-triggered from the sidebar because the plugin intentionally does not persist the DSTerm token or silently make privileged command requests. Re-run discovery after changing Termux PATH or updating either SDK.
+
+
+### 0.1.29 SDK discovery fix
+
+Corrected the mismatch between the SDK probe's shell marker labels and the parser. Dart and Flutter paths and version output are now emitted with consistent uppercase marker names. This fixes false "not found" results when the executables are present in Termux PATH.
