@@ -1,5 +1,13 @@
 # Changelogs
 
+## 0.1.13
+
+- Migrate the saved Acode per-server Inlay Hints override to `true` exactly once, because saved feature overrides take precedence over plugin manifest defaults.
+- Persist the migration through Acode's public Settings API while preserving unrelated LSP and server settings.
+- Record a plugin-scoped migration marker so later startups do not overwrite a user's subsequent choice to disable Inlay Hints.
+- Report migration success or failure in the Termux debug console.
+
+
 ## 0.1.12
 
 - Explicitly enable Acode's native Inlay Hints editor extension for the Termux Dart server; Acode defaults this extension to disabled unless `clientConfig.builtinExtensions.inlayHints` is true.
