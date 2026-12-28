@@ -1,3 +1,11 @@
+## 0.1.16
+
+- Add a Project Status section to the Termux sidebar, identifying the active Dart package or Flutter application from its `pubspec.yaml`.
+- Display project name, project root, Dart/Flutter SDK constraints, dependency counts, `.dart_tool/package_config.json` presence, parsed package count, and active Dart LSP connection state.
+- Detect project changes when the active file or Acode workspace folders change; refresh status after saving files.
+- Read only project metadata through Acode's documented `fs` and `Url` APIs. No Termux shell commands, extra WebSocket connections, or source-file contents are used.
+
+
 # Changelogs
 
 ## 0.1.15
