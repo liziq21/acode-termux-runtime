@@ -25,6 +25,7 @@ export class DebugConsole {
   private count: HTMLSpanElement | null = null;
   private levelFilter: HTMLSelectElement | null = null;
   private scopeFilter: HTMLSelectElement | null = null;
+  private selectedScopes = new Set<string>();
   private searchInput: HTMLInputElement | null = null;
   private verboseLspToggle: HTMLInputElement | null = null;
   private projectStatusElement: HTMLDivElement | null = null;
@@ -110,6 +111,9 @@ export class DebugConsole {
     const level = makeSelect([["debug","全部级别"],["info","INFO 及以上"],["warn","WARN 及以上"],["error","仅 ERROR"]]);
     level.value = "info";
     const scope = makeSelect([["","全部模块"]]);
+    scope.multiple = true;
+    scope.size = 3;
+    scope.setAttribute("aria-label", "多选日志模块");
     const search = document.createElement("input");
     search.type = "search"; search.placeholder = "搜索日志";
     search.className = "input";
@@ -147,7 +151,7 @@ export class DebugConsole {
     output.style.cssText = "display:block;flex:1 1 0%;width:100%;height:0;min-height:64px;max-height:none;margin:0;padding:7px;overflow-x:hidden;overflow-y:auto;overscroll-behavior:contain;white-space:pre-wrap;overflow-wrap:anywhere;word-break:break-word;font:10px/1.4 monospace;border:1px solid var(--border-color, #8885);border-radius:6px;user-select:text;-webkit-user-select:text;touch-action:pan-y;box-sizing:border-box;";
 
     level.addEventListener("change",()=>this.render());
-    scope.addEventListener("change",()=>this.render());
+    scope.addEventListener("change",()=>{ this.selectedScopes = new Set(Array.from(scope.selectedOptions).map(option=>option.value).filter(Boolean)); this.render(); });
     search.addEventListener("input",()=>this.render());
     verbose.addEventListener("change",()=>{this.verboseLsp=verbose.checked;if(verbose.checked&&this.levelFilter)this.levelFilter.value="debug";this.render();});
     const dstermPanel = createDstermPanel(this);
@@ -255,18 +259,18 @@ export class DebugConsole {
 
   private filteredEntries(): DebugEntry[] {
     const minLevel=(this.levelFilter?.value ?? "info") as DebugLevel;
-    const scope=this.scopeFilter?.value ?? "";
+    const scopes=this.selectedScopes;
     const query=(this.searchInput?.value ?? "").trim().toLowerCase();
     return this.entries.filter(entry=>
       LEVEL_WEIGHT[entry.level]>=LEVEL_WEIGHT[minLevel] &&
-      (!scope||entry.scope===scope) &&
+      (scopes.size===0||scopes.has(entry.scope)) &&
       (!query||`${entry.time} ${entry.level} ${entry.scope} ${entry.message}`.toLowerCase().includes(query)));
   }
 
   private render(): void {
     if(!this.output||!this.count)return;
     const scopes=[...new Set(this.entries.map(entry=>entry.scope))].sort();
-    const selected=this.scopeFilter?.value ?? "";
+    const selected=this.selectedScopes;
     if(this.scopeFilter){
       const options=[["","全部模块"] as [string,string],...scopes.map(scope=>[scope,scope] as [string,string])];
       if(this.scopeFilter.options.length!==options.length||
@@ -274,7 +278,8 @@ export class DebugConsole {
         this.scopeFilter.replaceChildren(...options.map(([value,label])=>{
           const option=document.createElement("option");option.value=value;option.textContent=label;return option;
         }));
-        this.scopeFilter.value=options.some(([value])=>value===selected)?selected:"";
+        this.scopeFilter.selectedIndex=0;
+        for(const option of Array.from(this.scopeFilter.options))option.selected=option.value===""?selected.size===0:selected.has(option.value);
       }
     }
     const visible=this.filteredEntries();
