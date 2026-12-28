@@ -12,14 +12,15 @@ class AcodePlugin {
     const lsp = acode.require("lsp");
     const toast = acode.require("toast") as (message: string, duration?: number) => void;
     const alert = acode.require("alert") as (title: string, message: string, onhide?: () => void) => void;
-    this.debugConsole = createDebugConsole(plugin.version);
-    this.debugConsole.start();
-    this.debugConsole.info("plugin", "initializing", { version: plugin.version });
+    const logs = createDebugConsole(plugin.version);
+    this.debugConsole = logs;
+    logs.start();
+    logs.info("plugin", "initializing", { version: plugin.version });
     setRuntimeUi({ toast, alert });
     registerTermuxDartServer(lsp);
-    this.stopInlayDiagnostics = startInlayHintsDiagnostics(lsp, this.debugConsole);
+    this.stopInlayDiagnostics = startInlayHintsDiagnostics(lsp, logs);
     toast(`Termux Runtime v${plugin.version} 已加载。点击右下角 TR Logs 查看调试日志。`, 5000);
-    this.debugConsole.info("plugin", "Dart / Flutter LSP server registered");
+    logs.info("plugin", "Dart / Flutter LSP server registered");
   }
 
   async destroy(): Promise<void> {
