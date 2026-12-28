@@ -1,3 +1,14 @@
+## 0.1.18
+
+- Replace active-file-only upward lookup with bounded breadth-first discovery from Acode workspace folders (depth 5, bounded directory count, and dependency/build-output exclusions).
+- Split project discovery, Dart/Flutter classification, and project-local SDK validation into dedicated modules.
+- Classify Flutter projects using Flutter SDK checkout markers and the `flutter.create` trigger, plus `flutter`, `flutter_test`, `flutter_goldens`, and `sky_engine` dependencies.
+- Discover multiple Dart/Flutter projects, identify Pub Workspace roots for active members, and apply supported whole-folder `analysis_options.yaml` exclusions.
+- Detect Bazel, Fuchsia, and Dart SDK repository markers in ancestor folders.
+- Validate project-local Flutter/Dart SDK candidates, including FVM, `.flutter`, `vendor/flutter`, and Flutter paths referenced by `.dart_tool/package_config.json`.
+- Cache completed workspace scans briefly and invalidate the cache on workspace and project metadata changes.
+- Explicitly report that Termux PATH and configured SDK-command discovery remain pending a safe command channel; do not present unverified SDK paths as selected SDKs.
+
 ## 0.1.17
 
 - Resolve Dart Pub Workspace roots instead of stopping at the first member package's `pubspec.yaml`.
