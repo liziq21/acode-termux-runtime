@@ -1,3 +1,10 @@
+## 0.1.28
+
+- Add a dedicated DSTerm SDK discovery action that reads the actual Termux shell PATH and resolves Dart / Flutter with `command -v`.
+- Validate discovered executables by running `dart --version` and `flutter --version --machine`; a path or executable bit alone is not treated as a valid SDK.
+- Display Termux PATH, resolved executable paths, verified versions, and failure reasons in the SDK panel and active project card.
+- Keep the command fixed and read-only, reuse the existing authenticated DSTerm HTTP client, and leave wslsp / Acode's LSP lifecycle unchanged.
+
 ## 0.1.27
 
 - Fix the DSTerm sidebar panel DOM element type reported by TypeScript CI.
