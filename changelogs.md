@@ -1,3 +1,9 @@
+## 0.1.24
+
+- Match Dart-Code's shared Pub Workspace package-config lookup: read `.dart_tool/package_config.json` from the resolved workspace root, not the active member package.
+- Resolve `.dart_tool` and `package_config.json` through Acode `lsDir()` entries and read the exact returned entry URL, avoiding unreliable synthesized SAF document URIs.
+- Reuse the same package-config lookup for the project status card and Flutter SDK metadata discovery.
+
 ## 0.1.23
 
 - Preserve Android WebView text selection in the project information card by reconciling detail rows in place instead of replacing all children on every project status update.
