@@ -1,0 +1,128 @@
+import { DstermClient, type SilentExecResult } from "./dstermClient";
+
+export type DstermPanelLogger = {
+  info(scope: string, message: string, ...args: unknown[]): void;
+  warn(scope: string, message: string, ...args: unknown[]): void;
+  error(scope: string, message: string, ...args: unknown[]): void;
+};
+
+export function createDstermPanel(logs: DstermPanelLogger): { element: HTMLDivElement; destroy(): void } {
+  const section = document.createElement("section");
+  section.style.cssText = "display:flex;flex:none;flex-direction:column;gap:6px;padding:9px;border:1px solid var(--border-color, #8885);border-radius:6px;";
+
+  const heading = document.createElement("strong");
+  heading.textContent = "DSTerm Runtime · 实验性连接";
+  heading.style.fontSize = "13px";
+
+  const endpoint = document.createElement("input");
+  endpoint.type = "url";
+  endpoint.value = "http://127.0.0.1:8767";
+  endpoint.placeholder = "http://127.0.0.1:8767";
+  endpoint.className = "input";
+  endpoint.setAttribute("aria-label", "DSTerm loopback 地址");
+
+  const token = document.createElement("input");
+  token.type = "password";
+  token.autocomplete = "off";
+  token.placeholder = "DSTerm Token（仅保存在当前内存）";
+  token.className = "input";
+  token.setAttribute("aria-label", "DSTerm Token");
+
+  const unsafeLabel = document.createElement("label");
+  unsafeLabel.style.cssText = "display:flex;gap:6px;align-items:center;font-size:11px;opacity:.85;";
+  const unsafe = document.createElement("input");
+  unsafe.type = "checkbox";
+  const unsafeText = document.createElement("span");
+  unsafeText.textContent = "我明确接受无 Token 的本机跨应用访问风险（不安全）";
+  unsafeLabel.append(unsafe, unsafeText);
+
+  const status = document.createElement("div");
+  status.textContent = "尚未连接。仅允许 loopback 地址。";
+  status.style.cssText = "font-size:11px;white-space:pre-wrap;overflow-wrap:anywhere;";
+
+  const output = document.createElement("pre");
+  output.className = "scroll";
+  output.style.cssText = "display:block;max-height:100px;min-height:0;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;font:10px/1.4 monospace;margin:0;user-select:text;-webkit-user-select:text;";
+
+  const actions = document.createElement("div");
+  actions.style.cssText = "display:flex;gap:6px;flex-wrap:wrap;";
+  const makeButton = (label: string, onClick: () => void) => {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "btn";
+    button.textContent = label;
+    button.addEventListener("click", onClick);
+    actions.append(button);
+    return button;
+  };
+
+  let disposed = false;
+  let busy = false;
+  let activeController: AbortController | null = null;
+  const setBusy = (value: boolean) => {
+    busy = value;
+    for (const button of Array.from(actions.querySelectorAll("button"))) button.disabled = value;
+  };
+  const getClient = () => new DstermClient({
+    baseUrl: endpoint.value,
+    token: token.value,
+    allowUnauthenticated: unsafe.checked,
+  });
+  const run = async (label: string, action: (client: DstermClient) => Promise<void>) => {
+    if (busy || disposed) return;
+    setBusy(true);
+    status.textContent = `${label}中…`;
+    output.textContent = "";
+    try {
+      const client = getClient();
+      await action(client);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      status.textContent = `失败：${message}`;
+      logs.error("dsterm", label + " failed", message);
+    } finally {
+      if (!disposed) setBusy(false);
+      activeController = null;
+    }
+  };
+
+  makeButton("检查连接", () => void run("健康检查", async client => {
+    const value = await client.getStatus();
+    status.textContent = "连接成功：DSTerm /status 返回有效 JSON。";
+    output.textContent = JSON.stringify(value, null, 2);
+    logs.info("dsterm", "health check succeeded", { endpoint: client.baseUrl });
+  }));
+
+  makeButton("执行只读探测", () => void run("只读命令探测", async client => {
+    const result: SilentExecResult = await client.executeReadOnlyProbe();
+    const summary = [
+      `退出码：${result.exit_code}`,
+      `超时：${result.timed_out}`,
+      `成功：${result.success}`,
+      "",
+      "stdout:",
+      result.stdout,
+      "stderr:",
+      result.stderr,
+    ].join("\n");
+    status.textContent = result.success && !result.timed_out
+      ? "命令执行成功。请检查 PATH、DART 和 FLUTTER 输出。"
+      : `命令执行失败（exit code ${result.exit_code}）。`;
+    output.textContent = summary;
+    logs.info("dsterm", "read-only command probe completed", {
+      endpoint: client.baseUrl,
+      exitCode: result.exit_code,
+      timedOut: result.timed_out,
+      success: result.success,
+    });
+  }));
+
+  section.append(heading, endpoint, token, unsafeLabel, actions, status, output);
+  const destroy = () => {
+    disposed = true;
+    activeController?.abort();
+    token.value = "";
+    section.replaceChildren();
+  };
+  return { element: section, destroy };
+}
