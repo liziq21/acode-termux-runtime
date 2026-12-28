@@ -67,7 +67,7 @@ export function startProjectInspector(logs: DebugConsole): () => void {
 
   let stopped = false;
   let generation = 0;
-  let debounce: ReturnType<typeof setTimeout> | null = null;
+  let debounce: ReturnType<typeof setTimeout> | null = null;\n  let lastClassificationKey = "";
   const listeners: Array<{event:string;listener:Listener}> = [];
 
   const inspect = async (reason: string) => {
@@ -90,7 +90,11 @@ export function startProjectInspector(logs: DebugConsole): () => void {
       (activeCoveredByRoot ? "" : "|" + activeDirectory) || activeDirectory;
     let discovered: ProjectFolder[] | null = getCachedProjects(cacheKey);
     if (!discovered) {
-      discovered = await discoverProjects(fs, uri, folders(), (message,details)=>logs.info("project",message,details));
+      discovered = await discoverProjects(fs, uri, folders(), (message,details)=>{
+        const count = Number(details?.discoveredProjects ?? 0);
+        if (count === 0) logs.warn("project", message, details);
+        else logs.info("project", message, details);
+      });
       if (stopped || run!==generation) return;
       cacheProjects(cacheKey, discovered);
     }
@@ -115,10 +119,12 @@ export function startProjectInspector(logs: DebugConsole): () => void {
 
     if (!activeProject) {
       logs.setProjectStatus({
-        title:classified.length ? "已发现 Dart / Flutter 项目" : "未识别到 Dart / Flutter 项目",
+        title:classified.length ? "已发现 Dart / Flutter 项目" : (isDartFile ? "Dart 文件 · 未发现 Package" : "未识别到 Dart / Flutter 项目"),
         subtitle:file.filename ?? file.name ?? "当前文件",
         details:[
+          `活动文件路径：${activePath}`,
           `工作区扫描：${classified.length} 个项目`,
+          `扫描根目录：${rootRefs.length ? rootRefs.map(root=>root.path).join("；") : "未提供 Acode 工作区目录（已尝试活动文件祖先）"}`,
           `项目类型：${[...workspaceKinds.kinds.map(kind=>kind==="flutter"?"Flutter":"Dart"),...specialKinds].join("、") || "未知"}`,
           "当前文件不在已发现的项目目录内。",
           `LSP：${lspStatus()}`,
@@ -141,6 +147,14 @@ export function startProjectInspector(logs: DebugConsole): () => void {
       }
     } catch { /* pub get may not have run or config may be in flux */ }
 
+    const classificationKey = `found:${activeProject.path}:${activeProject.kind}:${classified.length}`;
+    if (lastClassificationKey !== classificationKey) {
+      lastClassificationKey = classificationKey;
+      logs.info("project", "Active project classified", {
+        activePath, projectPath:activeProject.path, kind:activeProject.kind,
+        projectCount:classified.length, workspaceRoot:workspaceRoot?.path ?? null,
+      });
+    }
     const kind = activeProject.kind === "flutter" ? "Flutter 项目" : "Dart Package";
     const details = [
       `项目根目录：${activeProject.path}`,
@@ -172,7 +186,14 @@ export function startProjectInspector(logs: DebugConsole): () => void {
   };
   for (const event of ["switch-file","file-loaded","init-open-file-list","add-folder","remove-folder","update-folder","save-file","new-file"]) {
     const listener:Listener=()=>{
-      if (["add-folder","remove-folder","update-folder","save-file","new-file"].includes(event)) clearProjectDiscoveryCache();
+      if (["add-folder","remove-folder","update-folder"].includes(event)) clearProjectDiscoveryCache();
+      if (event === "save-file" || event === "new-file") {
+        const currentUri = manager.activeFile?.uri;
+        const currentPath = typeof currentUri === "string" ? getTermuxPathForUri(currentUri) : null;
+        if (currentPath && /\/(pubspec\.yaml|analysis_options\.yaml|package_config\.json)$/.test(currentPath)) {
+          clearProjectDiscoveryCache();
+        }
+      }
       schedule(event);
     };
     manager.on(event,listener);
@@ -180,12 +201,12 @@ export function startProjectInspector(logs: DebugConsole): () => void {
   }
   schedule("plugin-start");
   const lspTimer=setInterval(()=>{if(!stopped)logs.setProjectLspStatus(lspStatus());},1500);
-  logs.info("project","Workspace discovery started; bounded BFS scans Acode workspace folders");
+  logs.debug("project","Workspace discovery started; bounded BFS scans Acode workspace folders");
   return ()=>{
     stopped=true;generation++;
     if(debounce)clearTimeout(debounce);
     clearInterval(lspTimer);
     for(const {event,listener} of listeners){try{manager.off?.(event,listener);}catch{/* unloading */}}
-    logs.info("project","Workspace discovery stopped");
+    logs.debug("project","Workspace discovery stopped");
   };
 }
