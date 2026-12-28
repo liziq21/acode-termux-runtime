@@ -8,9 +8,11 @@ type TransportRecord = {
   wrappedSend: (...args: any[]) => any;
   originalReceive: (...args: any[]) => any;
   wrappedReceive: (...args: any[]) => any;
+  pendingRequests: Map<string, PendingRequest>;
 };
 
 type PendingRequest = { method: string; startedAt: number };
+
 
 function messageSummary(
   value: unknown,
@@ -119,7 +121,7 @@ export function startTransportDiagnostics(lspApi: unknown, logs: DebugConsole): 
       transport.subscribe(wrappedReceive);
       transports.set(transport, {
         client, transport, originalSend, wrappedSend,
-        originalReceive, wrappedReceive,
+        originalReceive, wrappedReceive, pendingRequests,
       });
       logs.info("lsp-transport", "existing LSP transport instrumented", {
         clientId: record.id, serverId: record.serverId,
@@ -137,6 +139,24 @@ export function startTransportDiagnostics(lspApi: unknown, logs: DebugConsole): 
         error: error instanceof Error ? error.message : String(error),
       });
     }
+  };
+
+  const restoreTransport = (record: TransportRecord, reason: string) => {
+    const { client, transport, originalSend, wrappedSend, originalReceive, wrappedReceive, pendingRequests } = record;
+    try {
+      if (transport.send === wrappedSend) transport.send = originalSend;
+      if (client.receiveMessage === wrappedReceive) {
+        transport.unsubscribe(wrappedReceive);
+        client.receiveMessage = originalReceive;
+        if (client.connected && client.transport === transport) transport.subscribe(originalReceive);
+      }
+    } catch { /* Client or transport may already be disposed. */ }
+    const unresolved = pendingRequests.size;
+    pendingRequests.clear();
+    if (transports.get(transport) === record) transports.delete(transport);
+    if (unresolved) logs.warn("lsp-transport", "discarded pending diagnostic requests after client removal", {
+      clientId: clients.get(client)?.id ?? null, unresolved, reason,
+    });
   };
 
   const scan = () => {
@@ -180,6 +200,9 @@ export function startTransportDiagnostics(lspApi: unknown, logs: DebugConsole): 
           logs.warn("lsp-transport", "client removed from active manager", {
             clientId: record.id, serverId: record.serverId, connected: !!record.client.connected,
           });
+          const transport = record.client?.transport;
+          const instrumented = transport && transports.get(transport);
+          if (instrumented?.client === client) restoreTransport(instrumented, "client removed from active manager");
           clients.delete(client);
         }
       }
@@ -195,17 +218,7 @@ export function startTransportDiagnostics(lspApi: unknown, logs: DebugConsole): 
   return () => {
     stopped = true;
     clearInterval(timer);
-    for (const record of transports.values()) {
-      const { client, transport, originalSend, wrappedSend, originalReceive, wrappedReceive } = record;
-      try {
-        if (transport.send === wrappedSend) transport.send = originalSend;
-        if (client.receiveMessage === wrappedReceive) {
-          transport.unsubscribe(wrappedReceive);
-          client.receiveMessage = originalReceive;
-          if (client.connected && client.transport === transport) transport.subscribe(originalReceive);
-        }
-      } catch { /* Client or transport may already be disposed. */ }
-    }
+    for (const record of [...transports.values()]) restoreTransport(record, "plugin unmounted");
     transports.clear();
     clients.clear();
     logs.debug("lsp-transport", "transport diagnostics stopped; original transport methods restored");
