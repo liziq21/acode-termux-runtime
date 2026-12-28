@@ -1,3 +1,7 @@
+## 0.1.29
+
+- Fix SDK discovery marker casing: the shell probe now emits the uppercase Dart / Flutter marker names expected by the parser, so PATH-resolved executables are no longer incorrectly reported as missing.
+
 ## 0.1.28
 
 - Add a dedicated DSTerm SDK discovery action that reads the actual Termux shell PATH and resolves Dart / Flutter with `command -v`.
