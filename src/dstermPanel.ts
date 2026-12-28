@@ -9,7 +9,7 @@ export type DstermPanelLogger = {
 
 export function createDstermPanel(logs: DstermPanelLogger): { element: HTMLDivElement; destroy(): void } {
   const section = document.createElement("div");
-  section.style.cssText = "display:flex;flex:none;flex-direction:column;gap:5px;padding:7px;border:1px solid var(--border-color, #8885);border-radius:6px;min-width:0;box-sizing:border-box;";
+  section.style.cssText = "position:relative;display:flex;flex:none;flex-direction:column;gap:5px;padding:7px;border:1px solid var(--border-color, #8885);border-radius:6px;min-width:0;box-sizing:border-box;";
 
   const heading = document.createElement("strong");
   heading.textContent = "DSTerm Runtime";
@@ -21,7 +21,7 @@ export function createDstermPanel(logs: DstermPanelLogger): { element: HTMLDivEl
   settingsSummary.textContent = "连接与安全设置";
   settingsSummary.style.cssText = "cursor:pointer;opacity:.8;padding:3px 0;";
   const settingsBody = document.createElement("div");
-  settingsBody.style.cssText = "display:flex;flex-direction:column;gap:6px;padding:5px 0;min-width:0;";
+  settingsBody.style.cssText = "position:absolute;top:calc(100% + 3px);left:0;right:0;z-index:30;display:flex;flex-direction:column;gap:6px;padding:8px;min-width:0;max-height:min(55vh,320px);overflow-y:auto;overscroll-behavior:contain;background:var(--popup-background, var(--background-color, #252525));color:var(--text-color, inherit);border:1px solid var(--border-color, #8888);border-radius:6px;box-shadow:0 4px 14px #0005;box-sizing:border-box;";
 
   const endpoint = document.createElement("input");
   endpoint.type = "url";
@@ -43,6 +43,7 @@ export function createDstermPanel(logs: DstermPanelLogger): { element: HTMLDivEl
   tokenSafeLabel.style.cssText = "display:flex;gap:6px;align-items:center;font-size:11px;opacity:.85;";
   const tokenSafe = document.createElement("input");
   tokenSafe.type = "checkbox";
+  tokenSafe.style.cssText = "width:14px;height:14px;min-width:14px;min-height:14px;flex:none;margin:0;accent-color:var(--primary-color, currentColor);";
   const tokenSafeText = document.createElement("span");
   tokenSafeText.textContent = "已确认 DSTerm 服务端日志不会记录 X-Dsterm-Loopback 的值";
   tokenSafeLabel.append(tokenSafe, tokenSafeText);
@@ -55,6 +56,7 @@ export function createDstermPanel(logs: DstermPanelLogger): { element: HTMLDivEl
   unsafeLabel.style.cssText = "display:flex;gap:6px;align-items:center;font-size:11px;opacity:.85;";
   const unsafe = document.createElement("input");
   unsafe.type = "checkbox";
+  unsafe.style.cssText = "width:14px;height:14px;min-width:14px;min-height:14px;flex:none;margin:0;accent-color:var(--primary-color, currentColor);";
   const unsafeText = document.createElement("span");
   unsafeText.textContent = "我明确接受无 Token 的本机跨应用访问风险（不安全）";
   unsafeLabel.append(unsafe, unsafeText);
@@ -77,7 +79,7 @@ export function createDstermPanel(logs: DstermPanelLogger): { element: HTMLDivEl
     button.type = "button";
     button.className = "btn";
     button.textContent = label;
-    button.style.cssText = "min-width:0;white-space:normal;line-height:1.25;padding:6px 4px;font-size:11px;";
+    button.style.cssText = "min-width:0;white-space:normal;line-height:1.25;padding:6px 4px;font-size:11px;background:transparent !important;color:inherit !important;border:1px solid var(--border-color, #8888);box-shadow:none;";
     button.addEventListener("click", onClick);
     actions.append(button);
     return button;
