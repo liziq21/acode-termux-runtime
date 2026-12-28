@@ -1,3 +1,8 @@
+## 0.1.32
+
+- Keep the expanded connection settings overlay anchored inside the DSTerm panel so it remains visible within the sidebar's clipped layout.
+- Use an inherited theme background fallback for the overlay rather than a fixed dark color, preserving readability across light and dark themes.
+
 ## 0.1.31
 
 - Reduce native checkbox dimensions and apply the current theme accent color.
