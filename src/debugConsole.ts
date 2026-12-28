@@ -10,7 +10,7 @@ function safeString(value: unknown): string {
   try {
     return JSON.stringify(value, (_key, item) => item instanceof Error
       ? { name: item.name, message: item.message, stack: item.stack }
-      : item);
+      : item) ?? String(value);
   } catch { return String(value); }
 }
 
