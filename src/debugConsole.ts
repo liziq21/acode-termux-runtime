@@ -1,3 +1,4 @@
+import { createDstermPanel } from "./dstermPanel";
 export type DebugLevel = "debug" | "info" | "warn" | "error";
 export type DebugEntry = { time: string; level: DebugLevel; scope: string; message: string };
 export type ProjectStatus = { title: string; subtitle: string; details: string[] };
@@ -27,6 +28,7 @@ export class DebugConsole {
   private searchInput: HTMLInputElement | null = null;
   private verboseLspToggle: HTMLInputElement | null = null;
   private projectStatusElement: HTMLDivElement | null = null;
+  private destroyDstermPanel: (() => void) | null = null;
   private projectStatus: ProjectStatus = {
     title: "等待项目", subtitle: "打开 Dart / Flutter 文件以识别项目",
     details: ["项目元数据将在这里显示。"],
@@ -145,7 +147,10 @@ export class DebugConsole {
     scope.addEventListener("change",()=>this.render());
     search.addEventListener("input",()=>this.render());
     verbose.addEventListener("change",()=>{this.verboseLsp=verbose.checked;if(verbose.checked&&this.levelFilter)this.levelFilter.value="debug";this.render();});
-    panel.append(heading,projectStatus,filters,toolbar,output);
+    const dstermPanel = createDstermPanel(this);
+    this.destroyDstermPanel?.();
+    this.destroyDstermPanel = dstermPanel.destroy;
+    panel.append(heading,dstermPanel.element,projectStatus,filters,toolbar,output);
     this.projectStatusElement=projectStatus;
     container.append(panel);
     this.panel=panel; this.output=output; this.count=count;
@@ -211,6 +216,8 @@ export class DebugConsole {
     this.container=null;this.panel=null;this.output=null;this.count=null;
     this.levelFilter=null;this.scopeFilter=null;this.searchInput=null;this.verboseLspToggle=null;
     this.projectStatusElement=null;
+    this.destroyDstermPanel?.();
+    this.destroyDstermPanel=null;
   }
 
   private persist(): void {
