@@ -105,3 +105,96 @@ export async function discoverProjectSdks(
 
   return {flutterSdk,dartSdk:validDart[0] ?? null,candidates:uniqueFlutterCandidates,details};
 }
+
+
+export type TermuxSdkTool = {
+  path: string | null;
+  version: string | null;
+  valid: boolean;
+  error: string | null;
+};
+
+export type TermuxSdkDiscovery = {
+  checkedAt: string;
+  path: string;
+  dart: TermuxSdkTool;
+  flutter: TermuxSdkTool;
+  commandExitCode: number;
+  timedOut: boolean;
+};
+
+let termuxSdkState: TermuxSdkDiscovery | null = null;
+const termuxSdkListeners = new Set<(state: TermuxSdkDiscovery | null) => void>();
+
+function markerValue(output: string, marker: string): string | null {
+  const match = output.match(new RegExp(`(?:^|\\n)${marker}([^\\r\\n]*)`));
+  return match?.[1]?.trim() ?? null;
+}
+
+function versionBlock(output: string, name: "DART" | "FLUTTER"): string {
+  const match = output.match(new RegExp(`__TR_${name}_VERSION_BEGIN__\\r?\\n([\\s\\S]*?)\\r?\\n__TR_${name}_VERSION_END__`));
+  return match?.[1]?.trim() ?? "";
+}
+
+function parseFlutterVersion(raw: string): string | null {
+  const start = raw.indexOf("{");
+  if (start >= 0) {
+    try {
+      const value = JSON.parse(raw.slice(start)) as Record<string, unknown>;
+      const version = typeof value.frameworkVersion === "string" ? value.frameworkVersion : null;
+      const channel = typeof value.channel === "string" ? value.channel : null;
+      const dartVersion = typeof value.dartSdkVersion === "string" ? value.dartSdkVersion : null;
+      if (version) return `Flutter ${version}${channel ? ` (${channel})` : ""}${dartVersion ? ` · Dart ${dartVersion}` : ""}`;
+    } catch { /* retain raw output below */ }
+  }
+  return raw.split(/\\r?\\n/).find(line => /Flutter \\d+\\./.test(line))?.trim() ?? null;
+}
+
+/** Parse the bounded, fixed-command probe; a path alone never marks an SDK valid. */
+export function parseTermuxSdkProbe(result: import("./dstermClient").SilentExecResult): TermuxSdkDiscovery {
+  const output = [result.stdout, result.stderr].filter(Boolean).join("\\n");
+  const path = markerValue(output, "__TR_PATH__") ?? "";
+  const parseTool = (name: "DART" | "FLUTTER"): TermuxSdkTool => {
+    const executable = markerValue(output, `__TR_${name}_PATH__`);
+    if (!executable) return { path: null, version: null, valid: false, error: "未在 Termux PATH 中找到可执行文件" };
+    const exitText = markerValue(output, `__TR_${name}_EXIT__`);
+    const exitCode = exitText === null ? null : Number(exitText);
+    const raw = versionBlock(output, name);
+    const version = name === "DART"
+      ? raw.match(/Dart SDK version:\\s*([^\\r\\n]+)/i)?.[1]?.trim() ?? null
+      : parseFlutterVersion(raw);
+    const valid = result.success && !result.timed_out && exitCode === 0 && !!version;
+    return {
+      path: executable,
+      version,
+      valid,
+      error: valid ? null : result.timed_out ? "版本验证超时" :
+        exitCode !== 0 && exitCode !== null ? `版本命令退出码：${exitCode}` :
+        "已定位可执行文件，但无法验证 SDK 版本",
+    };
+  };
+  return {
+    checkedAt: new Date().toISOString(),
+    path,
+    dart: parseTool("DART"),
+    flutter: parseTool("FLUTTER"),
+    commandExitCode: result.exit_code,
+    timedOut: result.timed_out,
+  };
+}
+
+export function setTermuxSdkDiscovery(state: TermuxSdkDiscovery): void {
+  termuxSdkState = state;
+  for (const listener of termuxSdkListeners) {
+    try { listener(state); } catch { /* a sidebar listener must not break discovery */ }
+  }
+}
+
+export function getTermuxSdkDiscovery(): TermuxSdkDiscovery | null {
+  return termuxSdkState;
+}
+
+export function subscribeTermuxSdkDiscovery(listener: (state: TermuxSdkDiscovery | null) => void): () => void {
+  termuxSdkListeners.add(listener);
+  return () => termuxSdkListeners.delete(listener);
+}
