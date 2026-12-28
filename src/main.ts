@@ -9,13 +9,13 @@ class AcodePlugin {
     _cacheFile: Acode.FileSystem,
     _cacheFileUrl: string,
   ): Promise<void> {
-    const lsp = acode.require("lsp") as Parameters<typeof registerTermuxDartServer>[0];
+    const lsp = acode.require("lsp");
     registerTermuxDartServer(lsp);
     console.info("[Termux Runtime] Dart / Flutter LSP registered.");
   }
 
   async destroy(): Promise<void> {
-    const lsp = acode.require("lsp") as Parameters<typeof unregisterTermuxDartServer>[0];
+    const lsp = acode.require("lsp");
     unregisterTermuxDartServer(lsp);
   }
 }
