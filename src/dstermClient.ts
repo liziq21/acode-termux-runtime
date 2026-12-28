@@ -95,7 +95,7 @@ export class DstermClient {
       "printf 'PATH=%s\\n' \"$PATH\"",
       "printf 'DART='; command -v dart || true",
       "printf 'FLUTTER='; command -v flutter || true",
-    ].join("; ");
+    ].join("\n");
     const response = await this.request("/silent-exec", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
