@@ -118,6 +118,17 @@ export function startProjectInspector(logs: DebugConsole): () => void {
     if (stopped || run!==generation) return;
 
     if (!activeProject) {
+      const fileName = String(file.filename ?? file.name ?? activePath.split("/").pop() ?? "当前文件");
+      const isDartFile = fileName.toLowerCase().endsWith(".dart");
+      const diagnosticKey = `none:${activePath}:${classified.length}`;
+      if (lastClassificationKey !== diagnosticKey) {
+        lastClassificationKey = diagnosticKey;
+        logs.warn("project", "Active file is not inside a discovered Dart/Flutter package", {
+          activePath, activeFile: fileName, workspaceRoots: rootRefs.map(root=>root.path),
+          discoveredProjects: classified.map(project=>({path:project.path,kind:project.kind})),
+          hint: "检查扫描汇总中的 listFailures、pubspecReadFailures、roots 和 failureSamples；如果扫描目录为 0，检查 Acode 工作区文件夹与 SAF 授权。",
+        });
+      }
       logs.setProjectStatus({
         title:classified.length ? "已发现 Dart / Flutter 项目" : (isDartFile ? "Dart 文件 · 未发现 Package" : "未识别到 Dart / Flutter 项目"),
         subtitle:file.filename ?? file.name ?? "当前文件",
@@ -175,9 +186,7 @@ export function startProjectInspector(logs: DebugConsole): () => void {
     ];
     logs.setProjectStatus({title:activeProject.name ? `${activeProject.name} · ${kind}` : kind,
       subtitle:file.filename ?? file.name ?? "当前文件",details});
-    logs.info("project","Workspace classified",{reason,activeProject:activeProject.path,
-      projectCount:classified.length,workspaceKinds:workspaceKinds.kinds,specialKinds,
-      sdkCandidates:sdkInfo.candidates,packageConfigExists,packageCount});
+    // The project transition is logged once above; do not repeat a full status snapshot on every file switch.
   };
 
   const schedule = (reason:string) => {
