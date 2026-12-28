@@ -223,8 +223,8 @@ export async function discoverProjects(
         }
       }
       const hasFlutterCreate=!!findEntry(entries,"flutter.create");
-      const hasFlutterSdkMarkers=await hasFlutterSdkMarkers(fs,entries);
-      return {...item,path,pubspec,hasFlutterCreate,hasFlutterSdkMarkers,entries};
+      const sdkMarkersFound=await hasFlutterSdkMarkers(fs,entries);
+      return {...item,path,pubspec,hasFlutterCreate,hasFlutterSdkMarkers:sdkMarkersFound,entries};
     }));
 
     for(const result of results){
