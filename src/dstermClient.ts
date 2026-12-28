@@ -79,7 +79,7 @@ function readDstermEnabledPreference(): boolean {
   catch { return false; }
 }
 
-/** Credentials remain memory-only; persist only the user's non-secret route preference. */
+/** Persist the route preference separately; keep credentials in Acode's encrypted native secret store. */
 export function setDstermRuntimeOptions(options: DstermRuntimeOptions | null): void {
   runtimeOptions = options ? { ...options, token: options.token ?? persistedToken } : null;
   if (options) {
@@ -96,8 +96,8 @@ export function setDstermRuntimeOptions(options: DstermRuntimeOptions | null): v
 export function getDstermRuntimeOptions(): DstermRuntimeOptions | null {
   if (runtimeOptions) return { ...runtimeOptions };
   if (!readDstermEnabledPreference()) return null;
-  // Do not persist the token. After a plugin/app restart, require the user to
-  // re-enter credentials instead of silently routing back to wslsp.
+  // The token is loaded asynchronously from Acode's encrypted secret store
+  // during plugin initialization, before the settings panel is created.
   return {
     enabled: true,
     baseUrl: "http://127.0.0.1:8767",
