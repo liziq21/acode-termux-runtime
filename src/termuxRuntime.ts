@@ -205,7 +205,7 @@ export function createTermuxRuntime(): Acode.LspRuntimeProvider {
         fileUri: context.file?.uri,
         decision: accepted,
       };
-      console.info("[Termux Runtime] canHandle", details);
+      console.debug("[Termux Runtime] canHandle", details);
 
       if (accepted && !selectionNotified) {
         selectionNotified = true;
@@ -234,7 +234,7 @@ export function createTermuxRuntime(): Acode.LspRuntimeProvider {
         rootUri,
         scope: rootUri ? "workspace" as const : "document" as const,
       };
-      console.info("[Termux Runtime] resolveUris result", result);
+      console.debug("[Termux Runtime] resolveUris result", result);
       return result;
     },
 
