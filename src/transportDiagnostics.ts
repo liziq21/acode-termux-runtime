@@ -34,6 +34,12 @@ function messageSummary(
 
       if (direction === "outgoing" && hasId && hasMethod) {
         pending.set(String(message.id), { method: message.method, startedAt: Date.now() });
+        // Keep diagnostic bookkeeping bounded if a server never answers.
+        while (pending.size > 500) {
+          const oldest = pending.keys().next().value;
+          if (oldest === undefined) break;
+          pending.delete(oldest);
+        }
         summary.pendingRequests = pending.size;
       } else if (direction === "incoming" && hasId && !hasMethod) {
         const request = pending.get(String(message.id));
