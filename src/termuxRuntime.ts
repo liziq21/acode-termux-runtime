@@ -204,8 +204,14 @@ export function createTermuxRuntime(): Acode.LspRuntimeProvider {
       const isTermuxWorkspace =
         context.workspaceKind === "termux-saf" ||
         /termux/i.test([documentUri, rootUri, context.file?.uri].filter(Boolean).join(" "));
-      const accepted = !!server.runtimes?.includes(TERMUX_RUNTIME_ID) &&
-        (isTermuxWorkspace || isSharedStorageUri(documentUri) || isSharedStorageUri(rootUri));
+      const dstermForced = getDstermRuntimeOptions()?.enabled === true;
+      // When DSTerm is explicitly enabled, always claim this plugin-owned Dart
+      // server. Workspace/path problems must surface from resolveUris/start,
+      // not cause Acode to silently select another runtime.
+      const accepted = server.id === DART_SERVER_ID &&
+        !!server.runtimes?.includes(TERMUX_RUNTIME_ID) &&
+        (dstermForced || isTermuxWorkspace ||
+          isSharedStorageUri(documentUri) || isSharedStorageUri(rootUri));
 
       const details = {
         serverId: server.id,
@@ -214,6 +220,7 @@ export function createTermuxRuntime(): Acode.LspRuntimeProvider {
         rootUri,
         documentUri,
         fileUri: context.file?.uri,
+        dstermForced,
         decision: accepted,
       };
       if (server.id === DART_SERVER_ID) {
@@ -239,7 +246,7 @@ export function createTermuxRuntime(): Acode.LspRuntimeProvider {
           ...getContextDetails(context),
           reason: "无法安全解析此 URI。仅接受 com.termux.documents 下位于 Termux HOME 内、且文档属于所选 tree 的绝对路径。",
         });
-        return null;
+        throw new Error("DSTerm/Termux Runtime 已启用，但当前文档 URI 无法映射到 Termux 文件系统；已阻止回退到 wslsp。");
       }
 
       const result = {
