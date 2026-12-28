@@ -114,3 +114,8 @@ The plugin now uses the already validated DSTerm HTTP channel for a dedicated fi
 The command is fixed in plugin code and contains no user-supplied shell fragments. The client allows up to 60 seconds for the server command and 65 seconds for the HTTP request to accommodate first-run Flutter initialization. It reuses the existing DSTerm client and does not create another connection or alter the wslsp LSP route.
 
 The sidebar action is user-triggered: credentials are deliberately not persisted, so the plugin cannot silently rediscover SDKs after restart. Re-run it after changing PATH or upgrading an SDK. Physical-device validation is still required for the actual DSTerm build's timeout behavior, Flutter first-run behavior, and the exact PATH returned by its command execution environment.
+
+
+## On-device finding — 0.1.29
+
+The first device run returned a valid Termux PATH and a successful command, and the existing read-only probe independently resolved both `/data/data/com.termux/files/home/bin/dart` and `/data/data/com.termux/files/home/bin/flutter`. The SDK discovery parser nevertheless reported both as missing. Root cause: the probe emitted lowercase marker labels (`dart` / `flutter`) while the parser expected uppercase (`DART` / `FLUTTER`). The 0.1.29 fix makes the shell probe emit uppercase labels consistently. Device re-validation of parsed SDK versions remains pending.
