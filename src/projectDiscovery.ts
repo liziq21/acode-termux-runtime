@@ -164,7 +164,7 @@ export async function discoverProjects(
       visited.add(path);
       scanned++;
       const pubspecUri = getUriForPathFromRoot(item.uri,path,path + "/pubspec.yaml");
-      const pubspec = pubspecUri ? await readText(fs,pubspecUri) : null;
+      let pubspec: string | null = null;\n      if (pubspecUri) {\n        try {\n          const handle = await fs(pubspecUri);\n          if (await handle.exists()) {\n            const value = await handle.readFile("utf-8");\n            pubspec = typeof value === "string" ? value : new TextDecoder().decode(value);\n          }\n        } catch (error) {\n          pubspecReadFailures++;\n          if (failureSamples.length < 8) failureSamples.push(`pubspec ${path}: ${error instanceof Error ? error.message : String(error)}`);\n        }\n      }
       const hasFlutterCreate = await hasFile(fs,item.uri,path,"flutter.create");
       const hasFlutterSdkMarkers = await hasFile(fs,item.uri,path,"bin/flutter") &&
         await hasFile(fs,item.uri,path,"bin/cache/dart-sdk");
