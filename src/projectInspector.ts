@@ -27,12 +27,17 @@ function parsePubspec(text: string) {
   const dependencies = section(text, "dependencies");
   const devDependencies = section(text, "dev_dependencies");
   const environment = section(text, "environment");
+  const workspace = section(text, "workspace");
+  const workspaceMembers = [...workspace.matchAll(/^ {2}-\\s*(.+?)\\s*$/gm)].map(match => match[1]);
   const isFlutter = /^ {2}flutter:\s*\n(?:^ {4}[^\n]*\n)*?^ {4}sdk:\s*flutter\s*$/m.test(dependencies) ||
     /^ {2}flutter_test:\s*\n(?:^ {4}[^\n]*\n)*?^ {4}sdk:\s*flutter\s*$/m.test(devDependencies);
   return {
     name: scalar(text, "name"),
     dartConstraint: scalar(environment, "sdk"),
     flutterConstraint: scalar(environment, "flutter"),
+    resolution: scalar(text, "resolution"),
+    workspaceMembers,
+    isWorkspaceRoot: workspaceMembers.length > 0,
     isFlutter,
     dependencyCount: countDependencies(dependencies),
     devDependencyCount: countDependencies(devDependencies),
@@ -115,10 +120,28 @@ export function startProjectInspector(logs: DebugConsole): () => void {
 
     logs.info("project","Project inspection started",{reason,candidateCount:candidates.length,filename:file.filename ?? null});
     let found: {root:string;text:string}|null = null;
+    let workspaceMemberFallback: {root:string;text:string}|null = null;
     for (const candidate of candidates) {
-      found = await inspectDirectory(candidate);
-      if (found) break;
+      const inspected = await inspectDirectory(candidate);
+      if (!inspected) continue;
+      const candidateMeta = parsePubspec(inspected.text);
+
+      // A package declaring "resolution: workspace" is a workspace member,
+      // not necessarily the Pub workspace root. Keep walking upward until
+      // the nearest ancestor pubspec that declares workspace members.
+      if (candidateMeta.resolution === "workspace") {
+        workspaceMemberFallback = inspected;
+        if (candidateMeta.isWorkspaceRoot) {
+          found = inspected;
+          break;
+        }
+        continue;
+      }
+
+      found = inspected;
+      break;
     }
+    found ??= workspaceMemberFallback;
     if (stopped || run!==generation) return;
     if (!found) {
       logs.setProjectStatus({title:"未识别到 Dart / Flutter 项目",subtitle:file.filename ?? file.name ?? "当前文件",
@@ -143,9 +166,15 @@ export function startProjectInspector(logs: DebugConsole): () => void {
     } catch { /* pub get may not have run yet */ }
     if (stopped || run!==generation) return;
 
-    const kind = meta.isFlutter ? "Flutter 项目" : "Dart Package";
+    const kind = meta.isWorkspaceRoot
+      ? (meta.isFlutter ? "Flutter Pub Workspace" : "Dart Pub Workspace")
+      : (meta.isFlutter ? "Flutter 项目" : "Dart Package");
     const details = [
       `项目根目录：${found.root}`,
+      ...(meta.isWorkspaceRoot ? [
+        `Pub Workspace 成员规则：${meta.workspaceMembers.length} 条`,
+        ...meta.workspaceMembers.map(member => `  • ${member}`),
+      ] : []),
       `Dart SDK 约束：${meta.dartConstraint ?? "未声明"}`,
       ...(meta.isFlutter ? [`Flutter SDK 约束：${meta.flutterConstraint ?? "未声明"}`] : []),
       `依赖：${meta.dependencyCount} 个；开发依赖：${meta.devDependencyCount} 个`,
@@ -154,7 +183,8 @@ export function startProjectInspector(logs: DebugConsole): () => void {
       `LSP：${lspStatus()}`,
     ];
     logs.setProjectStatus({title:meta.name ? `${meta.name} · ${kind}` : kind,subtitle:file.filename ?? file.name ?? "当前文件",details});
-    logs.info("project","Project identified",{kind,name:meta.name,root:found.root,dependencyCount:meta.dependencyCount,
+    logs.info("project","Project identified",{kind,name:meta.name,root:found.root,
+      resolution:meta.resolution,workspaceMembers:meta.workspaceMembers,dependencyCount:meta.dependencyCount,
       devDependencyCount:meta.devDependencyCount,packageConfigExists,packageCount});
   };
 
