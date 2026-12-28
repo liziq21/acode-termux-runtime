@@ -1,130 +1,99 @@
 import type { DebugConsole } from "./debugConsole";
 
 type ClientRecord = { id: number; serverId: string; client: any };
-type SocketRecord = {
-  socket: WebSocket;
-  originalSend: WebSocket["send"];
-  wrappedSend: WebSocket["send"];
-  onMessage: (event: MessageEvent) => void;
-  onOpen: () => void;
-  onClose: (event: CloseEvent) => void;
-  onError: () => void;
+type TransportRecord = {
+  client: any;
+  transport: any;
+  originalSend: (...args: any[]) => any;
+  wrappedSend: (...args: any[]) => any;
+  originalReceive: (...args: any[]) => any;
+  wrappedReceive: (...args: any[]) => any;
 };
 
-function socketSummary(socket: WebSocket): Record<string, unknown> {
-  let url: Record<string, unknown> | null = null;
+function messageSummary(value: unknown): Record<string, unknown> {
+  if (typeof value !== "string") return { type: typeof value };
   try {
-    const parsed = new URL(socket.url);
-    url = { origin: parsed.origin, pathname: parsed.pathname, queryKeys: [...parsed.searchParams.keys()] };
-  } catch { /* Avoid logging malformed or opaque URLs. */ }
-  return {
-    readyState: socket.readyState,
-    readyStateName: ["CONNECTING", "OPEN", "CLOSING", "CLOSED"][socket.readyState] ?? "UNKNOWN",
-    bufferedAmount: socket.bufferedAmount,
-    protocol: socket.protocol || null,
-    extensions: socket.extensions || null,
-    url,
-  };
-}
-
-function messageSummary(data: unknown): Record<string, unknown> {
-  if (typeof data === "string") {
-    const trimmed = data.trim();
-    try {
-      const parsed = JSON.parse(trimmed);
-      if (parsed && typeof parsed === "object") {
-        return {
-          encoding: "json",
-          chars: data.length,
-          jsonrpc: parsed.jsonrpc ?? null,
-          id: parsed.id ?? null,
-          method: parsed.method ?? null,
-          hasResult: Object.prototype.hasOwnProperty.call(parsed, "result"),
-          hasError: Object.prototype.hasOwnProperty.call(parsed, "error"),
-        };
-      }
-    } catch { /* LSP framing or non-JSON text. */ }
-    return { encoding: "text", chars: data.length };
-  }
-  if (data instanceof ArrayBuffer) return { encoding: "arraybuffer", bytes: data.byteLength };
-  if (ArrayBuffer.isView(data)) return { encoding: "typed-array", bytes: data.byteLength };
-  if (typeof Blob !== "undefined" && data instanceof Blob) return { encoding: "blob", bytes: data.size, type: data.type };
-  return { encoding: typeof data };
-}
-
-function discoverSockets(root: unknown): WebSocket[] {
-  const found: WebSocket[] = [];
-  const seen = new Set<object>();
-  const queue: Array<{ value: unknown; depth: number }> = [{ value: root, depth: 0 }];
-  let visited = 0;
-  while (queue.length && visited < 180) {
-    const item = queue.shift()!;
-    const value = item.value;
-    if (!value || (typeof value !== "object" && typeof value !== "function")) continue;
-    const object = value as object;
-    if (seen.has(object)) continue;
-    seen.add(object);
-    visited++;
-    if (typeof WebSocket !== "undefined" && value instanceof WebSocket) {
-      found.push(value);
-      continue;
+    const message = JSON.parse(value);
+    if (message && typeof message === "object") {
+      return {
+        jsonrpc: message.jsonrpc ?? null,
+        id: message.id ?? null,
+        method: message.method ?? null,
+        hasResult: Object.prototype.hasOwnProperty.call(message, "result"),
+        hasError: Object.prototype.hasOwnProperty.call(message, "error"),
+        chars: value.length,
+      };
     }
-    if (item.depth >= 4 || value === window || value === document) continue;
-    let keys: string[] = [];
-    try { keys = Object.keys(value as object).slice(0, 50); } catch { continue; }
-    for (const key of keys) {
-      if (/window|document|ownerDocument|view|dom|editor|state|serverCapabilities|diagnostic|workspace/i.test(key)) continue;
-      try {
-        const child = (value as Record<string, unknown>)[key];
-        if (child && (typeof child === "object" || typeof child === "function")) {
-          queue.push({ value: child, depth: item.depth + 1 });
-        }
-      } catch { /* Ignore getters that throw. */ }
-    }
-  }
-  return found;
+  } catch { /* Never log raw protocol payloads. */ }
+  return { type: "non-json-string", chars: value.length };
 }
 
 export function startTransportDiagnostics(lspApi: unknown, logs: DebugConsole): () => void {
   const manager = (lspApi as any)?.clientManager;
   const clients = new Map<object, ClientRecord>();
+  const transports = new Map<object, TransportRecord>();
   const lastSnapshots = new WeakMap<object, string>();
-  const sockets = new Map<WebSocket, SocketRecord>();
   let nextClientId = 1;
   let stopped = false;
 
-  const attachSocket = (socket: WebSocket, record: ClientRecord) => {
-    if (sockets.has(socket)) return;
-    const originalSend = socket.send;
-    const wrappedSend: WebSocket["send"] = function(this: WebSocket, data: Parameters<WebSocket["send"]>[0]) {
-      logs.info("bridge-ws", "outgoing frame", {
+  const attachTransport = (client: any, record: ClientRecord) => {
+    const transport = client.transport;
+    if (!transport || typeof transport !== "object" || transports.has(transport)) return;
+    if (typeof transport.send !== "function" || typeof transport.subscribe !== "function" ||
+        typeof transport.unsubscribe !== "function" || typeof client.receiveMessage !== "function") {
+      logs.warn("lsp-transport", "transport API shape is unsupported", {
         clientId: record.id, serverId: record.serverId,
-        socket: socketSummary(socket), message: messageSummary(data),
+        transportKeys: Object.keys(transport).slice(0, 40),
+        receiveMessageType: typeof client.receiveMessage,
       });
-      return originalSend.call(this, data);
+      return;
+    }
+
+    const originalSend = transport.send;
+    const originalReceive = client.receiveMessage;
+    const wrappedSend = function(this: any, message: unknown, ...args: any[]) {
+      logs.info("lsp-transport", "outgoing LSP message", {
+        clientId: record.id, serverId: record.serverId,
+        connected: !!client.connected, message: messageSummary(message),
+      });
+      return originalSend.call(this, message, ...args);
     };
+    const wrappedReceive = function(this: any, message: unknown, ...args: any[]) {
+      logs.info("lsp-transport", "incoming LSP message", {
+        clientId: record.id, serverId: record.serverId,
+        connected: !!client.connected, message: messageSummary(message),
+      });
+      return originalReceive.apply(this, [message, ...args]);
+    };
+
     try {
-      socket.send = wrappedSend;
-      if (socket.send !== wrappedSend) return;
-    } catch { return; }
-    const onMessage = (event: MessageEvent) => logs.info("bridge-ws", "incoming frame", {
-      clientId: record.id, serverId: record.serverId,
-      socket: socketSummary(socket), message: messageSummary(event.data),
-    });
-    const onOpen = () => logs.info("bridge-ws", "socket open", { clientId: record.id, serverId: record.serverId, socket: socketSummary(socket) });
-    const onClose = (event: CloseEvent) => logs.warn("bridge-ws", "socket close", {
-      clientId: record.id, serverId: record.serverId, code: event.code, reason: event.reason, wasClean: event.wasClean,
-      socket: socketSummary(socket),
-    });
-    const onError = () => logs.error("bridge-ws", "socket error", { clientId: record.id, serverId: record.serverId, socket: socketSummary(socket) });
-    socket.addEventListener("message", onMessage);
-    socket.addEventListener("open", onOpen);
-    socket.addEventListener("close", onClose);
-    socket.addEventListener("error", onError);
-    sockets.set(socket, { socket, originalSend, wrappedSend, onMessage, onOpen, onClose, onError });
-    logs.info("bridge-ws", "socket discovered and instrumented", {
-      clientId: record.id, serverId: record.serverId, socket: socketSummary(socket),
-    });
+      transport.send = wrappedSend;
+      if (transport.send !== wrappedSend) throw new Error("transport.send is not writable");
+      // Rebind the existing receiver through the same transport. This observes
+      // incoming messages without opening another socket or changing protocol data.
+      transport.unsubscribe(originalReceive);
+      client.receiveMessage = wrappedReceive;
+      transport.subscribe(wrappedReceive);
+      transports.set(transport, {
+        client, transport, originalSend, wrappedSend,
+        originalReceive, wrappedReceive,
+      });
+      logs.info("lsp-transport", "existing LSP transport instrumented", {
+        clientId: record.id, serverId: record.serverId,
+        transportKeys: Object.keys(transport).slice(0, 40),
+        connected: !!client.connected,
+      });
+    } catch (error) {
+      try { if (transport.send === wrappedSend) transport.send = originalSend; } catch { /* immutable */ }
+      try {
+        if (client.receiveMessage === wrappedReceive) client.receiveMessage = originalReceive;
+        if (client.connected) transport.subscribe(originalReceive);
+      } catch { /* disposed during instrumentation */ }
+      logs.error("lsp-transport", "could not instrument existing transport", {
+        clientId: record.id, serverId: record.serverId,
+        error: error instanceof Error ? error.message : String(error),
+      });
+    }
   };
 
   const scan = () => {
@@ -143,28 +112,18 @@ export function startTransportDiagnostics(lspApi: unknown, logs: DebugConsole): 
           logs.info("lsp-transport", "client discovered", {
             clientId: record.id, serverId: record.serverId,
             constructor: client.constructor?.name ?? null,
-            ownKeys: Object.keys(client).slice(0, 80),
             connected: !!client.connected,
-            transportKeys: client.transport && typeof client.transport === "object" ? Object.keys(client.transport).slice(0, 40) : null,
+            serverInlayHintsEnabled: state?.server?.clientConfig?.builtinExtensions?.inlayHints === true,
+            provider: client.serverCapabilities?.inlayHintProvider ?? null,
+            transportKeys: client.transport && typeof client.transport === "object"
+              ? Object.keys(client.transport).slice(0, 40) : null,
           });
         }
-        const discovered = discoverSockets(client);
-        if (!discovered.length) {
-          const signature = "__no_socket_logged";
-          if (!(record as any)[signature]) {
-            (record as any)[signature] = true;
-            logs.info("lsp-transport", "no reachable WebSocket on client object graph", {
-              clientId: record.id, serverId: record.serverId,
-              ownKeys: Object.keys(client).slice(0, 80),
-            });
-          }
-        }
-        for (const socket of discovered) attachSocket(socket, record);
+        attachTransport(client, record);
         const snapshot = JSON.stringify({
           connected: !!client.connected,
-          state: client.state ?? client._state ?? null,
-          socketCount: discovered.length,
-          sockets: discovered.map(socketSummary),
+          provider: client.serverCapabilities?.inlayHintProvider ?? null,
+          transportPresent: !!client.transport,
         });
         if (lastSnapshots.get(client) !== snapshot) {
           lastSnapshots.set(client, snapshot);
@@ -187,23 +146,25 @@ export function startTransportDiagnostics(lspApi: unknown, logs: DebugConsole): 
   };
 
   scan();
-  const timer = setInterval(scan, 2000);
-  logs.info("lsp-transport", "transport diagnostics started; client graph scan interval 2000ms");
+  const timer = setInterval(scan, 250);
+  logs.info("lsp-transport", "transport diagnostics started; client scan interval 250ms");
 
   return () => {
     stopped = true;
     clearInterval(timer);
-    for (const { socket, originalSend, wrappedSend, onMessage, onOpen, onClose, onError } of sockets.values()) {
-      try { if (socket.send === wrappedSend) socket.send = originalSend; } catch { /* disposed */ }
+    for (const record of transports.values()) {
+      const { client, transport, originalSend, wrappedSend, originalReceive, wrappedReceive } = record;
       try {
-        socket.removeEventListener("message", onMessage);
-        socket.removeEventListener("open", onOpen);
-        socket.removeEventListener("close", onClose);
-        socket.removeEventListener("error", onError);
-      } catch { /* disposed */ }
+        if (transport.send === wrappedSend) transport.send = originalSend;
+        if (client.receiveMessage === wrappedReceive) {
+          transport.unsubscribe(wrappedReceive);
+          client.receiveMessage = originalReceive;
+          if (client.connected && client.transport === transport) transport.subscribe(originalReceive);
+        }
+      } catch { /* Client or transport may already be disposed. */ }
     }
-    sockets.clear();
+    transports.clear();
     clients.clear();
-    logs.info("lsp-transport", "transport diagnostics stopped; wrapped WebSocket send methods restored");
+    logs.info("lsp-transport", "transport diagnostics stopped; original transport methods restored");
   };
 }
