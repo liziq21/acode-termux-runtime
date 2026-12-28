@@ -1,5 +1,12 @@
 # Changelogs
 
+## 0.1.8
+
+- Add request/response snapshots with document URI, editor identity, document dimensions, and hint position summaries.
+- Observe CodeMirror Inlay Hint DOM insertions/removals and active-editor changes to distinguish LSP responses from rendered decorations.
+- Keep Inlay Hints request and rendering behavior unchanged; diagnostics only.
+
+
 ## 0.1.7
 
 - Move the independent debug console into an Acode sidebar app; remove the floating button that overlapped the mobile QuickTools bar.
