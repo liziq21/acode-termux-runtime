@@ -6,7 +6,7 @@ import { startInlayHintsDiagnostics } from "./inlayDiagnostics";
 import { startTransportDiagnostics } from "./transportDiagnostics";
 import { startProjectInspector } from "./projectInspector";
 import { registerTermuxDartServer, setRuntimeUi, unregisterTermuxDartServer } from "./termuxRuntime";
-import { setDstermRuntimeOptions } from "./dstermClient";
+import { initializeDstermSecretStorage, setDstermRuntimeOptions } from "./dstermClient";
 
 type SidebarAppsApi = {
   add(icon: string, id: string, title: string, initFunction: (container: HTMLElement) => void, prepend: boolean, onSelected: (container: HTMLElement) => void): void;
@@ -83,7 +83,9 @@ class AcodePlugin {
 
 if (window.acode) {
   const acodePlugin = new AcodePlugin();
-  acode.setPluginInit(plugin.id, async (baseUrl, $page, { cacheFileUrl, cacheFile }) => {
+  acode.setPluginInit(plugin.id, async (baseUrl, $page, { cacheFileUrl, cacheFile, ctx }) => {
+    // Load the encrypted token before the sidebar constructs its settings UI.
+    await initializeDstermSecretStorage(ctx);
     acodePlugin.baseUrl = baseUrl.endsWith("/") ? baseUrl : `${baseUrl}/`;
     await acodePlugin.init($page, cacheFile, cacheFileUrl);
   });
