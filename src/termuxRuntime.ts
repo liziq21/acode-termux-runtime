@@ -269,7 +269,16 @@ export function createTermuxRuntime(): Acode.LspRuntimeProvider {
       }
 
       const runtimeOptions = getDstermRuntimeOptions();
-      if (runtimeOptions?.enabled) {
+      const useDsterm = runtimeOptions?.enabled === true;
+      console.info("[Termux Runtime] LSP route selected", {
+        serverId: server.id,
+        useDsterm,
+        configured: runtimeOptions !== null,
+        authenticated: !!runtimeOptions?.token?.trim(),
+        workspaceKind: context.workspaceKind,
+        rootPath,
+      });
+      if (useDsterm && runtimeOptions) {
         const { enabled: _enabled, ...clientOptions } = runtimeOptions;
         const client = new DstermClient(clientOptions);
         const sessionId = createDstermSessionId();
@@ -294,7 +303,12 @@ export function createTermuxRuntime(): Acode.LspRuntimeProvider {
       endpoint.searchParams.set("args", [command, ...args].join(","));
       endpoint.searchParams.set("type", "stdio");
       endpoint.searchParams.set("root", rootPath);
-      console.info("[Termux Runtime] Connecting to wslsp fallback", { command, args, rootPath });
+      console.info("[Termux Runtime] Connecting to wslsp fallback", {
+        reason: useDsterm ? "DSTerm route was not configured" : "DSTerm route disabled",
+        command,
+        args,
+        rootPath,
+      });
       notify(`正在连接 Termux wslsp：${rootPath}`, 5000);
       return { kind: "websocket", providerId: TERMUX_RUNTIME_ID, url: endpoint.toString() };
     },
