@@ -1,3 +1,9 @@
+## 0.1.43
+
+- Restore the original LSP transport hooks and discard diagnostic pending-request state as soon as Acode removes/replaces a client, rather than retaining wrappers until plugin unload.
+- Detach Inlay Hints request instrumentation from removed clients to prevent stale wrappers accumulating across client replacement.
+- Serialize structured, circular, and Error-like diagnostic values without degrading ordinary error objects to `[object Object]`.
+
 ## 0.1.42
 
 - Allow selecting multiple log modules at once instead of limiting module filtering to one scope.
