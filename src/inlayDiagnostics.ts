@@ -67,14 +67,24 @@ export function startInlayHintsDiagnostics(lspApi: unknown, logs: DebugConsole):
     const serverId = state?.server?.id ?? "unknown";
     if (!client || typeof client.request !== "function" || wrappedClients.has(client)) return;
     const original = client.request;
+    let pendingRequests = 0;
     const wrapped = async function(this: any, ...args: any[]) {
       const [method, params] = args;
       if (method !== "textDocument/inlayHint") return original.apply(this, args);
       const requestId = ++requestSequence;
       const started = Date.now();
       const before = snapshot();
+      pendingRequests++;
+      let settled = false;
+      const timeoutTimers = [5000, 15000, 30000].map((threshold) => setTimeout(() => {
+        if (!settled) logs.warn("inlay", "request still pending", {
+          requestId, serverId, elapsedMs: Date.now() - started,
+          thresholdMs: threshold, pendingRequests, connected: !!client.connected,
+          documentUri: params?.textDocument?.uri ?? null,
+        });
+      }, threshold));
       logs.info("inlay", "request", {
-        requestId, serverId, connected: !!client.connected,
+        requestId, serverId, connected: !!client.connected, pendingRequests,
         provider: client.serverCapabilities?.inlayHintProvider ?? null,
         documentUri: params?.textDocument?.uri ?? null,
         range: params?.range ?? null,
@@ -134,6 +144,14 @@ export function startInlayHintsDiagnostics(lspApi: unknown, logs: DebugConsole):
           error: error instanceof Error ? { name: error.name, message: error.message } : String(error),
         });
         throw error;
+      } finally {
+        settled = true;
+        timeoutTimers.forEach(clearTimeout);
+        pendingRequests = Math.max(0, pendingRequests - 1);
+        logs.info("inlay", "request settled", {
+          requestId, serverId, pendingRequests, elapsedMs: Date.now() - started,
+          connected: !!client.connected,
+        });
       }
     };
     try {
