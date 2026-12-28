@@ -8,15 +8,15 @@ The plugin registers the Dart Analysis Server from Termux for Dart and Flutter p
 
 The plugin includes its own persistent debug console inside an Acode sidebar app named **Termux**. It observes Acode's existing LSP client without opening a second connection, stores bounded logs locally, and provides live viewing, copying, and clearing without a floating overlay.
 
-## Project status (0.1.21)
+## Project status (0.1.22)
 
 Project discovery scans down from Acode workspace folders and also walks upward from the active file (up to 12 ancestors). The second path is important when Acode opens an individual Dart file or does not expose a usable added-folder root. Directory entries are handled whether Acode supplies a `name` field or only a URL/stat object. The scan is bounded (depth 5, 500 directories, 100 project folders) and emits one summary containing the roots used, directories visited/listed, listing and metadata read failures, discovered project paths, and a small number of failure samples.
 
-Project metadata is read using the exact file URLs returned by Acode's directory listing; the scanner does not synthesize sibling SAF document URIs. Diagnostics distinguish listed pubspec entries, missing entry URLs, successful reads, empty files, and read failures. The active package remains distinct from its Pub Workspace root. Dart/Flutter classification, supported folder exclusions, special workspace markers, and project-local SDK marker checks remain as described below. Termux `PATH` and configured SDK-command discovery still require a dedicated safe command channel.
+Project metadata is read using the exact file URLs returned by Acode's directory listing; the scanner does not synthesize sibling SAF document URIs. Diagnostics are tagged with the scanner version and distinguish listed pubspec entries, missing entry URLs, successful reads, empty files, and read failures; bounded root-entry name samples and pubspec-like filename counts help identify Acode SAF entry-name mismatches. The active package remains distinct from its Pub Workspace root. Dart/Flutter classification, supported folder exclusions, special workspace markers, and project-local SDK marker checks remain as described below. Termux `PATH` and configured SDK-command discovery still require a dedicated safe command channel.
 
-## Logs and diagnostics (0.1.21)
+## Logs and diagnostics (0.1.22)
 
-The **Termux** sidebar includes severity filters (DEBUG, INFO, WARN, ERROR), module/scope filtering, text search, a touch-scrollable log viewer with selectable text, and a copy action. Copy uses selected text when a selection exists; otherwise it copies the currently filtered results. The project information card and log output have independent scrollable regions using Acode's documented `scroll` class and explicit overflow/max-height constraints. The default view shows INFO and above.
+The project information card supports text selection and has its own **复制项目信息** action. The **Termux** sidebar includes severity filters (DEBUG, INFO, WARN, ERROR), module/scope filtering, text search, a touch-scrollable log viewer with selectable text, and a copy action. Copy uses selected text when a selection exists; otherwise it copies the currently filtered results. The project information card and log output have independent scrollable regions using Acode's documented `scroll` class and explicit overflow/max-height constraints. The default view shows INFO and above.
 
 High-volume LSP packet traces are disabled by default. Enable **LSP 详细日志** only while diagnosing protocol traffic; packet summaries contain method/ID metadata, not source text or full payloads. Routine client polling is reduced to 1500 ms, and repeated project status snapshots are suppressed. Project scanning logs one aggregate diagnostic record rather than one record per directory.
 
