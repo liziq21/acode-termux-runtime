@@ -1,3 +1,11 @@
+## 0.1.36
+
+- Add an opt-in DSTerm LSP Runtime Provider route while retaining wslsp as the default fallback.
+- Pass the Termux workspace directory and configured Dart command to DSTerm when creating an LSP session.
+- Consume the short-lived, session-bound WebSocket ticket returned by authenticated `/lsp/start`; reject missing or malformed tickets and never log the ticket-bearing URL.
+- Keep DSTerm credentials in transient plugin memory only, clear them when the plugin unloads, and require explicit acknowledgements for token logging and unauthenticated local access.
+- Bump the plugin, package, and lockfile versions together.
+
 ## 0.1.35
 
 - Add typed, authenticated DSTerm /lsp/start and /lsp/kill client operations with strict Session ID, response, and same-origin WebSocket path validation.
