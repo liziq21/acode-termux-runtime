@@ -11,6 +11,10 @@ This roadmap uses the official Dart-Code / Flutter VS Code extensions as a capab
 - Use documented Acode plugin APIs (sidebar apps, commands, settings, editor extensions) before considering private internals.
 - Do not pass arbitrary shell strings across a bridge. Future process execution must use a defined, validated argument protocol and explicit workspace boundaries.
 
+## Termux process-channel architecture decision (0.1.25)
+
+DSTerm is the preferred unified Termux-side backend candidate for command execution, LSP process sessions, and later PTY sessions. This selection is conditional: Acode's documented WebSocket Runtime Provider does not expose custom headers, while DSTerm's `--token` authentication protects WebSocket upgrades with `X-Dsterm-Loopback`. Do not disable authentication or send a long-lived token in a query string to work around this. Resolve the WebSocket credential handoff (prefer a short-lived, single-use, session-bound ticket) before migrating the LSP transport. Keep wslsp as a fallback until authenticated device validation passes. The full decision and compatibility checklist are in [TERMUX_RUNTIME_ARCHITECTURE.md](TERMUX_RUNTIME_ARCHITECTURE.md) and [DSTERM_COMPATIBILITY_SPIKE.md](DSTERM_COMPATIBILITY_SPIKE.md).
+
 ## Current baseline
 
 - Acode Runtime Provider selects Termux for supported Termux SAF and shared-storage workspaces.
