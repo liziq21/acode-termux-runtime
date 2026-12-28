@@ -10,11 +10,31 @@ const LEVEL_WEIGHT: Record<DebugLevel, number> = { debug: 0, info: 1, warn: 2, e
 
 function safeString(value: unknown): string {
   if (typeof value === "string") return value;
+  const seen = new WeakSet<object>();
   try {
-    return JSON.stringify(value, (_key, item) => item instanceof Error
-      ? { name: item.name, message: item.message, stack: item.stack }
-      : item) ?? String(value);
-  } catch { return String(value); }
+    const serialized = JSON.stringify(value, (_key, item) => {
+      if (typeof item === "bigint") return item.toString();
+      if (item && typeof item === "object") {
+        if (item instanceof Error || (
+          typeof item.message === "string" &&
+          (typeof item.name === "string" || typeof item.stack === "string")
+        )) {
+          return {
+            name: typeof item.name === "string" ? item.name : "Error",
+            message: item.message,
+            ...(typeof item.stack === "string" ? { stack: item.stack } : {}),
+            ...(item.cause !== undefined ? { cause: item.cause } : {}),
+          };
+        }
+        if (seen.has(item)) return "[Circular]";
+        seen.add(item);
+      }
+      return item;
+    });
+    return serialized ?? String(value);
+  } catch {
+    try { return String(value); } catch { return "[Unserializable value]"; }
+  }
 }
 
 export class DebugConsole {
