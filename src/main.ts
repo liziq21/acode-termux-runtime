@@ -6,6 +6,7 @@ import { startInlayHintsDiagnostics } from "./inlayDiagnostics";
 import { startTransportDiagnostics } from "./transportDiagnostics";
 import { startProjectInspector } from "./projectInspector";
 import { registerTermuxDartServer, setRuntimeUi, unregisterTermuxDartServer } from "./termuxRuntime";
+import { setDstermRuntimeOptions } from "./dstermClient";
 
 type SidebarAppsApi = {
   add(icon: string, id: string, title: string, initFunction: (container: HTMLElement) => void, prepend: boolean, onSelected: (container: HTMLElement) => void): void;
@@ -70,6 +71,7 @@ class AcodePlugin {
     this.stopProjectInspector = null;
     const lsp = acode.require("lsp");
     unregisterTermuxDartServer(lsp);
+    setDstermRuntimeOptions(null);
     try { this.sidebarApps?.remove(SIDEBAR_APP_ID); }
     catch (error) { this.debugConsole?.warn("ui", "could not remove Termux sidebar app", error); }
     this.sidebarApps = null;
