@@ -216,7 +216,9 @@ export function createTermuxRuntime(): Acode.LspRuntimeProvider {
         fileUri: context.file?.uri,
         decision: accepted,
       };
-      console.debug("[Termux Runtime] canHandle", details);
+      if (server.id === DART_SERVER_ID) {
+        console.info("[Termux Runtime] canHandle decision", details);
+      }
 
       if (accepted && !selectionNotified) {
         selectionNotified = true;
@@ -278,7 +280,10 @@ export function createTermuxRuntime(): Acode.LspRuntimeProvider {
         workspaceKind: context.workspaceKind,
         rootPath,
       });
-      if (useDsterm && runtimeOptions) {
+      if (useDsterm) {
+        if (!runtimeOptions) {
+          throw new Error("DSTerm 路由已启用，但连接设置不可用。请打开 Termux 面板重新配置。");
+        }
         const { enabled: _enabled, ...clientOptions } = runtimeOptions;
         const client = new DstermClient(clientOptions);
         const sessionId = createDstermSessionId();
@@ -297,14 +302,15 @@ export function createTermuxRuntime(): Acode.LspRuntimeProvider {
         return { kind: "websocket", providerId: TERMUX_RUNTIME_ID, url: endpoint.toString() };
       }
 
-      // Keep the existing wslsp transport as the safe, explicit default until
-      // the user enables the experimental DSTerm route in the sidebar.
+      // wslsp is used only when the user has explicitly disabled DSTerm.
+      // An enabled-but-incomplete DSTerm configuration must fail visibly,
+      // never silently hide the problem by falling back to another LSP host.
       const endpoint = new URL("/dart", DEFAULT_BRIDGE_URL);
       endpoint.searchParams.set("args", [command, ...args].join(","));
       endpoint.searchParams.set("type", "stdio");
       endpoint.searchParams.set("root", rootPath);
       console.info("[Termux Runtime] Connecting to wslsp fallback", {
-        reason: useDsterm ? "DSTerm route was not configured" : "DSTerm route disabled",
+        reason: "DSTerm route explicitly disabled",
         command,
         args,
         rootPath,
@@ -319,6 +325,7 @@ export function registerTermuxDartServer(lsp: LspApi): void {
   selectionNotified = false;
   lsp.unregisterRuntimeProvider(TERMUX_RUNTIME_ID);
   lsp.registerRuntimeProvider(createTermuxRuntime());
+  console.info("[Termux Runtime] Runtime Provider registered", { providerId: TERMUX_RUNTIME_ID });
   lsp.upsert(lsp.defineServer({
     id: DART_SERVER_ID,
     label: "Dart / Flutter (Termux)",
