@@ -284,6 +284,22 @@ export function registerTermuxDartServer(lsp: LspApi): void {
       command: "dart",
       args: ["language-server", "--protocol=lsp"],
     },
+    // Acode's native Inlay Hints extension advertises dynamicRegistration=true,
+    // but its WebSocket transport currently auto-acknowledges
+    // client/registerCapability without forwarding the registration to the
+    // LSP client. Override that one capability so Dart advertises the static
+    // inlayHintProvider in its initialize response instead.
+    clientConfig: {
+      extensions: [{
+        clientCapabilities: {
+          textDocument: {
+            inlayHint: {
+              dynamicRegistration: false,
+            },
+          },
+        },
+      }],
+    },
     startupTimeout: 30000,
   }));
 }
