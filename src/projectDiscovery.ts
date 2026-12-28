@@ -140,7 +140,7 @@ function entryName(entry:FsEntry):string|null {
   return null;
 }
 function findEntry(entries:FsEntry[],name:string):FsEntry|undefined {
-  return entries.find(entry=>entryName(entry)===name);
+  return entries.find(entry=>entryName(entry)?.toLowerCase()===name.toLowerCase());
 }
 async function hasFlutterSdkMarkers(fs:FileSystem,entries:FsEntry[]):Promise<boolean>{
   const bin=findEntry(entries,"bin");
@@ -181,6 +181,8 @@ export async function discoverProjects(
   const projects:ProjectFolder[]=[];
   let scanned=0,listed=0,listedEntries=0,emptyListings=0,listFailures=0,pubspecReadFailures=0,entriesWithoutNames=0;
   let pubspecEntriesFound=0,pubspecEntryUriMissing=0,pubspecFilesFound=0,pubspecFilesEmpty=0,pubspecReadSucceeded=0;
+  let pubspecNameCandidates=0;
+  let rootEntryNames:string[]=[];
   const failureSamples:string[]=[];
 
   while(queue.length&&scanned<MAX_DIRECTORIES&&projects.length<MAX_PROJECTS){
@@ -194,6 +196,9 @@ export async function discoverProjects(
         const directory=await fs(item.uri);
         if(typeof directory.lsDir!=="function")throw new Error("Acode fs object has no lsDir()");
         entries=await directory.lsDir();listed++;listedEntries+=entries.length;if(entries.length===0)emptyListings++;
+        const names=entries.map(entryName).filter((name):name is string=>!!name);
+        if(item.depth===1)rootEntryNames=names.slice(0,80);
+        pubspecNameCandidates+=names.filter(name=>name.toLowerCase().includes("pubspec")).length;
       }catch(error){
         listFailures++;
         if(failureSamples.length<8)failureSamples.push(`lsDir ${path}: ${error instanceof Error?error.message:String(error)}`);
@@ -248,6 +253,7 @@ export async function discoverProjects(
   }
 
   log("Workspace project scan completed",{
+    scannerVersion:"0.1.22",activePath:getTermuxPathForUri(activeUri)||null,rootEntryNames,pubspecNameCandidates,
     roots:roots.map(root=>({path:root.path,uriScheme:(()=>{try{return new URL(root.uri).protocol;}catch{return "invalid";}})()})),
     scannedDirectories:scanned,listedDirectories:listed,listedEntries,emptyDirectoryListings:emptyListings,listFailures,pubspecReadFailures,entriesWithoutNames,
     pubspecEntriesFound,pubspecEntryUriMissing,pubspecFilesFound,pubspecFilesEmpty,pubspecReadSucceeded,
