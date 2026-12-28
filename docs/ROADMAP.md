@@ -134,3 +134,8 @@ Not all VS Code capabilities can be ported directly: VS Code APIs, extension-hos
 ## Pub Workspace package-config lookup
 
 The package-config lookup follows Dart-Code's `PackageMap.findPackagesFile()` model: use the resolved Pub Workspace root for members declaring `resolution: workspace`. On Acode/Termux SAF, enumerate the workspace root and `.dart_tool` directory with `lsDir()`, then read the exact `package_config.json` entry URL rather than probing a synthesized sibling URI. The status card and SDK metadata discovery share this lookup.
+
+
+### 0.1.29 follow-up
+
+Fixed the SDK probe/parser marker casing mismatch discovered during on-device testing. The device report confirmed that both executables were present in Termux PATH; the plugin had emitted lowercase marker labels while the parser expected uppercase labels. Re-test both discovered paths and parsed versions with the 0.1.29 artifact.
