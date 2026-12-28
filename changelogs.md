@@ -1,3 +1,13 @@
+## 0.1.19
+
+- Rebuild the sidebar log viewer with severity filtering (DEBUG/INFO/WARN/ERROR), module filtering, text search, scrollable selectable output, and copy-selected-or-filtered behavior.
+- Make verbose LSP packet tracing opt-in; ordinary LSP traffic no longer floods INFO logs. Reduce client-manager polling from 250ms to 1500ms and demote routine transport snapshots to DEBUG.
+- Reduce repeated project status logs and invalidate discovery cache only for workspace changes or relevant project metadata files.
+- Fix project discovery when Acode directory entries omit `name`: derive the name from the entry URL/stat metadata.
+- Search upward from the active Dart file (up to 12 ancestors) as well as downward from Acode workspace folders, covering projects opened as individual files or with incomplete workspace-folder metadata.
+- Emit one bounded scan summary with roots, directory listing/read failures, entry-shape issues, discovered project paths, truncation state, and a small set of failure samples.
+- Show actionable active-file/project-path diagnostics when a Dart file is outside all discovered packages.
+
 ## 0.1.18
 
 - Replace active-file-only upward lookup with bounded breadth-first discovery from Acode workspace folders (depth 5, bounded directory count, and dependency/build-output exclusions).
