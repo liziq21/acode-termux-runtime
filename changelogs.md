@@ -1,3 +1,7 @@
+## 0.1.34
+
+- Correct malformed newline escapes introduced in the 0.1.33 UI-control styling changes; restore valid TypeScript syntax before running typecheck and build.
+
 ## 0.1.33
 
 - Hide the connection-settings overlay completely while its disclosure is collapsed, preventing an invisible layer from intercepting taps.
