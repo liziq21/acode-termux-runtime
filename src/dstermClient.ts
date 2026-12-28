@@ -27,6 +27,7 @@ export type DstermRuntimeOptions = DstermClientOptions & { enabled: boolean };
 
 const DSTERM_PREFERENCE_KEY = "liziq.termux-runtime.dsterm-enabled.v1";
 const DSTERM_TOKEN_SECRET_KEY = "dsterm_loopback_token";
+const DSTERM_HEADER_REDACTION_ACK_KEY = "liziq.termux-runtime.dsterm-header-redaction-ack.v1";
 type DstermSecretStore = {
   getSecret(key: string, defaultValue?: string): Promise<string>;
   setSecret(key: string, value: string): Promise<void>;
@@ -79,6 +80,11 @@ function readDstermEnabledPreference(): boolean {
   catch { return false; }
 }
 
+function readDstermHeaderRedactionAcknowledgement(): boolean {
+  try { return localStorage.getItem(DSTERM_HEADER_REDACTION_ACK_KEY) === "true"; }
+  catch { return false; }
+}
+
 /** Persist the route preference separately; keep credentials in Acode's encrypted native secret store. */
 export function setDstermRuntimeOptions(options: DstermRuntimeOptions | null): void {
   runtimeOptions = options ? { ...options, token: options.token ?? persistedToken } : null;
@@ -88,8 +94,10 @@ export function setDstermRuntimeOptions(options: DstermRuntimeOptions | null): v
       persistedToken = token;
       persistDstermToken(token);
     }
-    try { localStorage.setItem(DSTERM_PREFERENCE_KEY, String(options.enabled)); }
-    catch { /* Acode may disable WebView storage; the in-memory choice still works. */ }
+    try {
+      localStorage.setItem(DSTERM_PREFERENCE_KEY, String(options.enabled));
+      localStorage.setItem(DSTERM_HEADER_REDACTION_ACK_KEY, String(options.allowTokenLoggingRisk === true));
+    } catch { /* Acode may disable WebView storage; the in-memory choice still works. */ }
   }
 }
 
@@ -103,7 +111,7 @@ export function getDstermRuntimeOptions(): DstermRuntimeOptions | null {
     baseUrl: "http://127.0.0.1:8767",
     token: persistedToken,
     allowUnauthenticated: false,
-    allowTokenLoggingRisk: false,
+    allowTokenLoggingRisk: readDstermHeaderRedactionAcknowledgement(),
   };
 }
 
