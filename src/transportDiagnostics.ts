@@ -190,8 +190,8 @@ export function startTransportDiagnostics(lspApi: unknown, logs: DebugConsole): 
   };
 
   scan();
-  const timer = setInterval(scan, 250);
-  logs.info("lsp-transport", "transport diagnostics started; client scan interval 250ms");
+  const timer = setInterval(scan, 1500);
+  logs.debug("lsp-transport", "transport diagnostics started; client scan interval 1500ms");
 
   return () => {
     stopped = true;
