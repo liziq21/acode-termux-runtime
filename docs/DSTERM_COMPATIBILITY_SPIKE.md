@@ -80,3 +80,17 @@ The Acode Runtime Provider's documented WebSocket result does not expose a custo
 **LSP WebSocket protocol:** structurally compatible.  
 **Authenticated Acode WebSocket:** unresolved blocker.  
 **Overall:** DSTerm remains the preferred backend candidate, but production migration is not approved until the WebSocket authentication gate and physical-device LSP tests pass.
+
+
+## Plugin implementation status — 0.1.26
+
+The first implementation slice adds `src/dstermClient.ts` and an experimental sidebar panel:
+
+- `GET /status` with a 5-second timeout and JSON object validation.
+- `POST /silent-exec` with an 18-second client timeout, 15-second server timeout, request ID correlation, and strict response-shape validation.
+- The only executable command is a fixed read-only probe printing PATH and resolving `dart` / `flutter`; the UI does not accept arbitrary shell input.
+- Base URL validation allows only `http://127.0.0.1`, `http://localhost`, or IPv6 loopback. The token remains in transient UI memory and is never logged or persisted.
+- Unauthenticated calls require an explicit unsafe-mode checkbox; this is a user acknowledgement, not a claim that loopback is isolated from other Android apps.
+- Existing wslsp LSP startup remains unchanged. No LSP process is started by this spike.
+
+This code is ready for a physical-device check, but has not been run on the user's Termux/Acode installation. In particular, WebView CORS, Android loopback access, and the actual DSTerm build's route behavior must still be confirmed on-device.
