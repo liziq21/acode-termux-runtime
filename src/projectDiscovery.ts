@@ -158,7 +158,7 @@ export async function discoverProjects(
   const queue=roots.map(root=>({...root,depth:1}));
   const visited=new Set<string>();
   const projects:ProjectFolder[]=[];
-  let scanned=0,listed=0,listFailures=0,pubspecReadFailures=0,entriesWithoutNames=0;
+  let scanned=0,listed=0,listedEntries=0,emptyListings=0,listFailures=0,pubspecReadFailures=0,entriesWithoutNames=0;
   const failureSamples:string[]=[];
 
   while(queue.length&&scanned<MAX_DIRECTORIES&&projects.length<MAX_PROJECTS){
@@ -188,7 +188,7 @@ export async function discoverProjects(
       try{
         const directory=await fs(item.uri);
         if(typeof directory.lsDir!=="function")throw new Error("Acode fs object has no lsDir()");
-        entries=await directory.lsDir();listed++;
+        entries=await directory.lsDir();listed++;listedEntries+=entries.length;if(entries.length===0)emptyListings++;
       }catch(error){
         listFailures++;
         if(failureSamples.length<8)failureSamples.push(`lsDir ${path}: ${error instanceof Error?error.message:String(error)}`);
@@ -217,7 +217,7 @@ export async function discoverProjects(
 
   log("Workspace project scan completed",{
     roots:roots.map(root=>({path:root.path,uriScheme:(()=>{try{return new URL(root.uri).protocol;}catch{return "invalid";}})()})),
-    scannedDirectories:scanned,listedDirectories:listed,listFailures,pubspecReadFailures,entriesWithoutNames,
+    scannedDirectories:scanned,listedDirectories:listed,listedEntries,emptyDirectoryListings:emptyListings,listFailures,pubspecReadFailures,entriesWithoutNames,
     discoveredProjects:projects.length,
     projects:projects.map(project=>({path:project.path,depth:project.depth,hasPubspec:project.pubspec!==null,
       flutterCreate:project.hasFlutterCreate,flutterSdkMarkers:project.hasFlutterSdkMarkers})),
