@@ -1,3 +1,9 @@
+## 0.1.20
+
+- Fix project metadata probes for nested SAF directories: keep using the original granted tree URI to construct sibling `pubspec.yaml` and marker-file URIs, while using each child entry URI only for directory enumeration.
+- Extend the project scan summary with unavailable pubspec probe URI and discovered/empty pubspec counts, making silent URI-construction failures distinguishable from genuinely absent files.
+- Fix the Termux sidebar layout for mobile: constrain the sidebar app and panel as flex containers, give the project information card its own touch-scrollable region, and give the log output an independently scrollable region with Android WebView momentum scrolling.
+
 ## 0.1.19
 
 - Rebuild the sidebar log viewer with severity filtering (DEBUG/INFO/WARN/ERROR), module filtering, text search, scrollable selectable output, and copy-selected-or-filtered behavior.
