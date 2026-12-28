@@ -133,6 +133,11 @@ function toTermuxUri(uri: string | null | undefined): string | null {
   return null;
 }
 
+export function getTermuxPathForUri(uri: string): string | null {
+  const mapped = toTermuxUri(uri);
+  return mapped ? uriToPath(mapped) : null;
+}
+
 function uriToPath(uri: string): string | null {
   try {
     const parsed = new URL(uri);
