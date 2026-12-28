@@ -108,3 +108,6 @@ Not all VS Code capabilities can be ported directly: VS Code APIs, extension-hos
 
 
 **0.1.22 diagnostic/UI correction:** the project information card now supports text selection and has a dedicated copy action with a clipboard fallback for Android WebViews. Project scan summaries carry an explicit scanner version and bounded root-directory entry-name samples plus pubspec-like filename counts, allowing a missing pubspec entry to be distinguished from a SAF URL/name parsing mismatch.
+
+
+**0.1.23 selection preservation:** the project status view now updates existing DOM rows in place. Periodic LSP status polling touches only the LSP row and does nothing when the status is unchanged, avoiding cancellation of Android WebView long-press text selection.
