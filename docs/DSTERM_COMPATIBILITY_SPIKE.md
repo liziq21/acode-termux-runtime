@@ -119,3 +119,10 @@ The sidebar action is user-triggered: credentials are deliberately not persisted
 ## On-device finding — 0.1.29
 
 The first device run returned a valid Termux PATH and a successful command, and the existing read-only probe independently resolved both `/data/data/com.termux/files/home/bin/dart` and `/data/data/com.termux/files/home/bin/flutter`. The SDK discovery parser nevertheless reported both as missing. Root cause: the probe emitted lowercase marker labels (`dart` / `flutter`) while the parser expected uppercase (`DART` / `FLUTTER`). The 0.1.29 fix makes the shell probe emit uppercase labels consistently. Device re-validation of parsed SDK versions remains pending.
+
+
+## Plugin implementation status — 0.1.35 (LSP control plane)
+
+The plugin now has typed authenticated HTTP operations for /lsp/start and /lsp/kill. The sidebar **验证 DSTerm LSP 会话** action starts a temporary Dart Analysis Server session, validates the returned session ID and same-origin WebSocket path, then attempts to terminate the same session in cleanup. If cleanup fails, the session ID is surfaced in the sidebar and logs for manual investigation.
+
+This smoke test does not open the WebSocket, send LSP initialize, or validate completion, diagnostics, or Inlay Hints. It therefore does not satisfy the four-phase Stage 3 acceptance criteria. The Acode Runtime Provider still uses wslsp until the authenticated WebSocket handoff is resolved.
