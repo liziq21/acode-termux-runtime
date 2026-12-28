@@ -85,3 +85,8 @@ See [docs/ROADMAP.md](docs/ROADMAP.md) for the staged plan to expand this runtim
     npm run dev
     npm run typecheck
     npm run build
+
+
+## Pub Workspace package config (0.1.24)
+
+For Pub Workspace members, the shared `.dart_tool/package_config.json` is read from the resolved workspace root (for example, `bili/.dart_tool/package_config.json`), not expected inside each member such as `bili/app/.dart_tool/`. Lookup follows Dart-Code's ancestor/workspace-root behavior and uses the exact Acode `lsDir()` entry URLs for SAF compatibility.
