@@ -161,20 +161,44 @@ export class DebugConsole {
   }
 
   setProjectLspStatus(status: string): void {
-    this.projectStatus={...this.projectStatus,
-      details:this.projectStatus.details.filter(line=>!line.startsWith("LSP：")).concat(`LSP：${status}`)};
-    this.renderProjectStatus();
+    const nextLine=`LSP：${status}`;
+    const currentLine=this.projectStatus.details.find(line=>line.startsWith("LSP："));
+    if(currentLine===nextLine)return;
+    this.projectStatus={
+      ...this.projectStatus,
+      details:currentLine
+        ?this.projectStatus.details.map(line=>line.startsWith("LSP：")?nextLine:line)
+        :[...this.projectStatus.details,nextLine],
+    };
+    // Update only the LSP row. Never rebuild the selectable project card on
+    // the polling timer: replacing its text nodes cancels Android WebView
+    // long-press selection handles.
+    const details=this.projectStatusElement?.children[2] as HTMLElement|undefined;
+    const row=details?.querySelector<HTMLElement>('[data-project-detail="lsp"]');
+    if(row)row.textContent=nextLine;
+    else this.renderProjectStatus();
   }
 
   private renderProjectStatus(): void {
     if (!this.projectStatusElement) return;
     const [title,subtitle,details]=Array.from(this.projectStatusElement.children) as HTMLElement[];
-    title.textContent=this.projectStatus.title;
-    subtitle.textContent=this.projectStatus.subtitle;
-    details.replaceChildren(...this.projectStatus.details.map(line=>{
-      const row=document.createElement("div"); row.textContent=line;
-      row.style.cssText="user-select:text;-webkit-user-select:text;overflow-wrap:anywhere;"; return row;
-    }));
+    if(title.textContent!==this.projectStatus.title)title.textContent=this.projectStatus.title;
+    if(subtitle.textContent!==this.projectStatus.subtitle)subtitle.textContent=this.projectStatus.subtitle;
+    const existing=Array.from(details.children) as HTMLElement[];
+    this.projectStatus.details.forEach((line,index)=>{
+      let row=existing[index];
+      if(!row){
+        row=document.createElement("div");
+        row.style.cssText="user-select:text;-webkit-user-select:text;overflow-wrap:anywhere;";
+        details.append(row);
+      }
+      if(row.textContent!==line)row.textContent=line;
+      if(line.startsWith("LSP："))row.dataset.projectDetail="lsp";
+      else delete row.dataset.projectDetail;
+    });
+    while(details.children.length>this.projectStatus.details.length){
+      details.lastElementChild?.remove();
+    }
   }
 
   destroy(): void {
