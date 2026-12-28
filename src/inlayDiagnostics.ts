@@ -1,16 +1,66 @@
 import type { DebugConsole } from "./debugConsole";
 
 type WrappedClient = { client: any; original: (...args: any[]) => any; wrapped: (...args: any[]) => any };
+type EditorSnapshot = {
+  editorId: number | null;
+  fileId: string | null;
+  fileUri: string | null;
+  docLength: number | null;
+  docLines: number | null;
+  viewConnected: boolean;
+  activeHintCount: number;
+};
+
+function getEditorManager(): any {
+  return (globalThis as any).editorManager ?? null;
+}
+
+function getEditorSnapshot(editorIds: WeakMap<object, number>, nextEditorId: () => number): EditorSnapshot {
+  const manager = getEditorManager();
+  const view = manager?.editor;
+  const file = manager?.activeFile;
+  let editorId: number | null = null;
+  if (view && (typeof view === "object" || typeof view === "function")) {
+    editorId = editorIds.get(view) ?? nextEditorId();
+    editorIds.set(view, editorId);
+  }
+  const doc = view?.state?.doc;
+  const root = view?.dom as HTMLElement | undefined;
+  return {
+    editorId,
+    fileId: file?.id == null ? null : String(file.id),
+    fileUri: typeof file?.uri === "string" ? file.uri : typeof file?.file?.uri === "string" ? file.file.uri : null,
+    docLength: typeof doc?.length === "number" ? doc.length : null,
+    docLines: typeof doc?.lines === "number" ? doc.lines : null,
+    viewConnected: !!root?.isConnected,
+    activeHintCount: root?.querySelectorAll?.(".cm-inlay-hint").length ?? 0,
+  };
+}
+
+function countHintNodes(node: Node): number {
+  if (node.nodeType !== Node.ELEMENT_NODE) return 0;
+  const element = node as Element;
+  return (element.matches(".cm-inlay-hint") ? 1 : 0) + element.querySelectorAll(".cm-inlay-hint").length;
+}
 
 export function startInlayHintsDiagnostics(lspApi: unknown, logs: DebugConsole): () => void {
   const manager = (lspApi as any)?.clientManager;
   const wrappedClients = new Map<object, WrappedClient>();
   const lastStates = new Map<string, string>();
+  const editorIds = new WeakMap<object, number>();
+  let nextId = 1;
+  let lastEditorKey = "";
   let stopped = false;
+  let requestSequence = 0;
+
+  const nextEditorId = () => nextId++;
+  const snapshot = () => getEditorSnapshot(editorIds, nextEditorId);
+
   if (!manager?.getActiveClients) {
     logs.error("lsp", "clientManager.getActiveClients() unavailable; request diagnostics disabled");
     return () => {};
   }
+
   const instrument = (state: any) => {
     const client = state?.client;
     const serverId = state?.server?.id ?? "unknown";
@@ -19,22 +69,44 @@ export function startInlayHintsDiagnostics(lspApi: unknown, logs: DebugConsole):
     const wrapped = async function(this: any, ...args: any[]) {
       const [method, params] = args;
       if (method !== "textDocument/inlayHint") return original.apply(this, args);
+      const requestId = ++requestSequence;
       const started = Date.now();
+      const before = snapshot();
       logs.info("inlay", "request", {
-        serverId, connected: !!client.connected,
+        requestId, serverId, connected: !!client.connected,
         provider: client.serverCapabilities?.inlayHintProvider ?? null,
+        documentUri: params?.textDocument?.uri ?? null,
         range: params?.range ?? null,
+        editor: before,
       });
       try {
         const result = await original.apply(this, args);
+        const after = snapshot();
+        const hints = Array.isArray(result) ? result : [];
         logs.info("inlay", "response", {
-          serverId, count: Array.isArray(result) ? result.length : result == null ? 0 : "non-array",
+          requestId, serverId,
+          count: Array.isArray(result) ? result.length : result == null ? 0 : "non-array",
           elapsedMs: Date.now() - started,
+          documentUri: params?.textDocument?.uri ?? null,
+          editorChanged: before.editorId !== after.editorId || before.fileUri !== after.fileUri,
+          editor: after,
+          sample: hints.slice(0, 12).map((hint: any) => ({
+            line: hint?.position?.line,
+            character: hint?.position?.character,
+            kind: hint?.kind ?? null,
+            labelLength: typeof hint?.label === "string"
+              ? hint.label.length
+              : Array.isArray(hint?.label)
+                ? hint.label.reduce((n: number, part: any) => n + String(part?.value ?? "").length, 0)
+                : 0,
+          })),
         });
         return result;
       } catch (error) {
         logs.error("inlay", "request failed", {
-          serverId, elapsedMs: Date.now() - started,
+          requestId, serverId, elapsedMs: Date.now() - started,
+          documentUri: params?.textDocument?.uri ?? null,
+          editor: snapshot(),
           error: error instanceof Error ? { name: error.name, message: error.message } : String(error),
         });
         throw error;
@@ -51,6 +123,7 @@ export function startInlayHintsDiagnostics(lspApi: unknown, logs: DebugConsole):
       } else logs.warn("lsp", "could not instrument client.request()", serverId);
     } catch (error) { logs.warn("lsp", "request instrumentation failed", serverId, error); }
   };
+
   const scan = () => {
     if (stopped) return;
     try {
@@ -61,13 +134,13 @@ export function startInlayHintsDiagnostics(lspApi: unknown, logs: DebugConsole):
         active.add(id);
         instrument(state);
         const client = state?.client;
-        const snapshot = JSON.stringify({
+        const stateSnapshot = JSON.stringify({
           connected: !!client?.connected,
           provider: client?.serverCapabilities?.inlayHintProvider ?? null,
         });
-        if (lastStates.get(id) !== snapshot) {
-          lastStates.set(id, snapshot);
-          logs.info("lsp", "client state changed", { serverId: id, ...JSON.parse(snapshot) });
+        if (lastStates.get(id) !== stateSnapshot) {
+          lastStates.set(id, stateSnapshot);
+          logs.info("lsp", "client state changed", { serverId: id, ...JSON.parse(stateSnapshot) });
         }
       }
       for (const id of [...lastStates.keys()]) if (!active.has(id)) {
@@ -75,17 +148,72 @@ export function startInlayHintsDiagnostics(lspApi: unknown, logs: DebugConsole):
         logs.info("lsp", "client no longer active", id);
       }
     } catch (error) { logs.error("lsp", "client scan failed", error); }
+
+    const current = snapshot();
+    const editorKey = JSON.stringify({
+      editorId: current.editorId,
+      fileId: current.fileId,
+      fileUri: current.fileUri,
+      viewConnected: current.viewConnected,
+    });
+    if (editorKey !== lastEditorKey) {
+      lastEditorKey = editorKey;
+      logs.info("editor", "active editor changed", current);
+    }
   };
+
+  let observer: MutationObserver | null = null;
+  const observeDom = () => {
+    const target = document.body ?? document.documentElement;
+    if (!target || typeof MutationObserver === "undefined") {
+      logs.warn("inlay-dom", "MutationObserver unavailable; DOM lifecycle diagnostics disabled");
+      return;
+    }
+    observer = new MutationObserver((records) => {
+      let added = 0;
+      let removed = 0;
+      let activeAdded = 0;
+      let activeRemoved = 0;
+      const activeRoot = getEditorManager()?.editor?.dom as HTMLElement | undefined;
+      for (const record of records) {
+        for (const node of Array.from(record.addedNodes)) {
+          const count = countHintNodes(node);
+          added += count;
+          if (count && (activeRoot?.contains(node) || activeRoot?.contains(record.target))) activeAdded += count;
+        }
+        for (const node of Array.from(record.removedNodes)) {
+          const count = countHintNodes(node);
+          removed += count;
+          if (count && (activeRoot?.contains(record.target) || record.target === activeRoot)) activeRemoved += count;
+        }
+      }
+      if (added || removed) {
+        const current = snapshot();
+        logs.info("inlay-dom", "hint DOM mutation", {
+          added, removed, activeAdded, activeRemoved,
+          activeHintCount: current.activeHintCount,
+          editor: current,
+        });
+      }
+    });
+    observer.observe(target, { childList: true, subtree: true });
+    logs.info("inlay-dom", "DOM observer attached", { target: target.tagName });
+  };
+
   scan();
+  observeDom();
   const timer = setInterval(scan, 500);
-  logs.info("lsp", "continuous LSP diagnostics enabled; polling every 500ms");
+  logs.info("lsp", "continuous LSP and editor diagnostics enabled; polling every 500ms");
+
   return () => {
     stopped = true;
     clearInterval(timer);
+    observer?.disconnect();
+    observer = null;
     for (const { client, original, wrapped } of wrappedClients.values()) {
       try { if (client.request === wrapped) client.request = original; } catch { /* disposed */ }
     }
     wrappedClients.clear();
-    logs.info("lsp", "continuous LSP diagnostics stopped; original request methods restored");
+    logs.info("lsp", "continuous diagnostics stopped; original request methods restored");
   };
 }
