@@ -38,7 +38,9 @@ export class DebugConsole {
   constructor(private version: string) {
     try {
       const saved = localStorage.getItem(STORAGE_KEY);
-      if (saved) this.entries = (JSON.parse(saved) as DebugEntry[]).slice(-MAX_ENTRIES);
+      if (saved) this.entries = (JSON.parse(saved) as DebugEntry[])
+        .filter(entry => !(entry.scope === "lsp-transport" && entry.level !== "warn" && entry.level !== "error"))
+        .slice(-MAX_ENTRIES);
     } catch { /* Storage can be unavailable in restricted WebViews. */ }
   }
 
