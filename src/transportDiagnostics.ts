@@ -44,7 +44,7 @@ function messageSummary(data: unknown): Record<string, unknown> {
         };
       }
     } catch { /* LSP framing or non-JSON text. */ }
-    return { encoding: "text", chars: data.length, prefix: trimmed.slice(0, 32) };
+    return { encoding: "text", chars: data.length };
   }
   if (data instanceof ArrayBuffer) return { encoding: "arraybuffer", bytes: data.byteLength };
   if (ArrayBuffer.isView(data)) return { encoding: "typed-array", bytes: data.byteLength };
