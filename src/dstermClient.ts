@@ -132,13 +132,14 @@ export class DstermClient {
     const command = [
       "printf '__TR_PATH__%s\\n' \"$PATH\"",
       "for tool in dart flutter; do",
+      "  case \"$tool\" in dart) label=DART ;; flutter) label=FLUTTER ;; esac",
       "  tool_path=$(command -v \"$tool\" 2>/dev/null || true)",
-      "  printf '__TR_%s_PATH__%s\\n' \"$tool\" \"$tool_path\"",
+      "  printf '__TR_%s_PATH__%s\\n' \"$label\" \"$tool_path\"",
       "  if [ -n \"$tool_path\" ] && [ -x \"$tool_path\" ]; then",
       "    if [ \"$tool\" = dart ]; then tool_output=$(\"$tool_path\" --version 2>&1); tool_exit=$?;",
       "    else tool_output=$(\"$tool_path\" --version --machine 2>&1); tool_exit=$?; fi",
-      "    printf '__TR_%s_EXIT__%s\\n' \"$tool\" \"$tool_exit\"",
-      "    printf '__TR_%s_VERSION_BEGIN__\\n%s\\n__TR_%s_VERSION_END__\\n' \"$tool\" \"$tool_output\" \"$tool\"",
+      "    printf '__TR_%s_EXIT__%s\\n' \"$label\" \"$tool_exit\"",
+      "    printf '__TR_%s_VERSION_BEGIN__\\n%s\\n__TR_%s_VERSION_END__\\n' \"$label\" \"$tool_output\" \"$label\"",
       "  fi",
       "done",
     ].join("\n");
