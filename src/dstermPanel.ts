@@ -7,7 +7,7 @@ export type DstermPanelLogger = {
 };
 
 export function createDstermPanel(logs: DstermPanelLogger): { element: HTMLDivElement; destroy(): void } {
-  const section = document.createElement("section");
+  const section = document.createElement("div");
   section.style.cssText = "display:flex;flex:none;flex-direction:column;gap:6px;padding:9px;border:1px solid var(--border-color, #8885);border-radius:6px;";
 
   const heading = document.createElement("strong");
@@ -27,6 +27,18 @@ export function createDstermPanel(logs: DstermPanelLogger): { element: HTMLDivEl
   token.placeholder = "DSTerm Token（仅保存在当前内存）";
   token.className = "input";
   token.setAttribute("aria-label", "DSTerm Token");
+
+  const tokenSafeLabel = document.createElement("label");
+  tokenSafeLabel.style.cssText = "display:flex;gap:6px;align-items:center;font-size:11px;opacity:.85;";
+  const tokenSafe = document.createElement("input");
+  tokenSafe.type = "checkbox";
+  const tokenSafeText = document.createElement("span");
+  tokenSafeText.textContent = "已确认 DSTerm 服务端日志不会记录 X-Dsterm-Loopback 的值";
+  tokenSafeLabel.append(tokenSafe, tokenSafeText);
+
+  const warning = document.createElement("div");
+  warning.textContent = "安全提醒：已检查的 DSTerm 源码启用了 HTTP Header Trace。未确认服务端已脱敏前，不要输入长期 Token。";
+  warning.style.cssText = "font-size:11px;color:var(--warning-color, #b7791f);white-space:normal;";
 
   const unsafeLabel = document.createElement("label");
   unsafeLabel.style.cssText = "display:flex;gap:6px;align-items:center;font-size:11px;opacity:.85;";
@@ -66,6 +78,7 @@ export function createDstermPanel(logs: DstermPanelLogger): { element: HTMLDivEl
     baseUrl: endpoint.value,
     token: token.value,
     allowUnauthenticated: unsafe.checked,
+    allowTokenLoggingRisk: tokenSafe.checked,
   });
   const run = async (label: string, action: (client: DstermClient) => Promise<void>) => {
     if (busy || disposed) return;
@@ -115,7 +128,7 @@ export function createDstermPanel(logs: DstermPanelLogger): { element: HTMLDivEl
     });
   }));
 
-  section.append(heading, endpoint, token, unsafeLabel, actions, status, output);
+  section.append(heading, endpoint, token, tokenSafeLabel, warning, unsafeLabel, actions, status, output);
   const destroy = () => {
     disposed = true;
     token.value = "";
