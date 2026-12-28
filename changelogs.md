@@ -1,5 +1,11 @@
 # Changelogs
 
+## 0.1.4
+
+- Add temporary Inlay Hints diagnostics by observing Acode's existing LSP client requests and responses.
+- Report client capabilities, request parameters, response counts, and errors in an Acode alert.
+- Restore wrapped LSP request methods when the plugin is unloaded.
+
 ## 0.1.3
 
 - Translate Termux SAF tree/document URIs into validated Termux HOME file URIs using the document paths exposed by TermuxDocumentsProvider.
