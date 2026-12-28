@@ -111,3 +111,8 @@ Not all VS Code capabilities can be ported directly: VS Code APIs, extension-hos
 
 
 **0.1.23 selection preservation:** the project status view now updates existing DOM rows in place. Periodic LSP status polling touches only the LSP row and does nothing when the status is unchanged, avoiding cancellation of Android WebView long-press text selection.
+
+
+## Pub Workspace package-config lookup
+
+The package-config lookup follows Dart-Code's `PackageMap.findPackagesFile()` model: use the resolved Pub Workspace root for members declaring `resolution: workspace`. On Acode/Termux SAF, enumerate the workspace root and `.dart_tool` directory with `lsDir()`, then read the exact `package_config.json` entry URL rather than probing a synthesized sibling URI. The status card and SDK metadata discovery share this lookup.
