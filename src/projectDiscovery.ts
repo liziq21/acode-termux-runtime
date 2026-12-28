@@ -60,8 +60,9 @@ function toFileUri(path: string): string {
 }
 
 export function getUriForPathFromRoot(rootUri: string, rootPath: string, targetPath: string): string {
+  const normalizedRoot = normalizePath(rootPath);
   const normalizedTarget = normalizePath(targetPath);
-  if (rootUri.startsWith("content://com.termux.documents/")) {
+  if (normalizedTarget !== normalizedRoot && !normalizedTarget.startsWith(normalizedRoot.replace(/\/$/,"") + "/")) return "";\n  if (rootUri.startsWith("content://com.termux.documents/")) {
     const parsed = new URL(rootUri);
     const marker = "/tree/";
     const treeIndex = parsed.pathname.indexOf(marker);
