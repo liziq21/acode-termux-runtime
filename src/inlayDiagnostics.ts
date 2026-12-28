@@ -177,10 +177,11 @@ export function startInlayHintsDiagnostics(lspApi: unknown, logs: DebugConsole):
 
   const scan = () => {
     if (stopped) return;
+    let states: any[] = [];
     try {
-      const states = manager.getActiveClients() ?? [];
+      states = manager.getActiveClients() ?? [];
       const active = new Set<string>();
-      const activeClients = new Set<object>();
+      const activeClients = new Set<any>();
       for (const state of states) {
         const id = state?.server?.id ?? "unknown";
         active.add(id);
