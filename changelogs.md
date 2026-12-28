@@ -1,3 +1,8 @@
+## 0.1.42
+
+- Allow selecting multiple log modules at once instead of limiting module filtering to one scope.
+- Keep severity filtering and text search composable with the selected module set.
+
 ## 0.1.41
 - Persist the explicit acknowledgement that the DSTerm server redacts the `X-Dsterm-Loopback` header, so users do not need to re-confirm it whenever the settings panel or editor is reopened. The acknowledgement remains a user-controlled local preference; credentials continue to use Acode encrypted secret storage.
 - Keep the acknowledgement unchecked unless the user explicitly confirms it.
