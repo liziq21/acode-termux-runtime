@@ -52,7 +52,7 @@ Acode's documented Executor runs in Acode's Android/Alpine environment; it does 
 
 ## Security gate — unresolved
 
-DSTerm supports `--token`; authenticated requests must include `X-Dsterm-Loopback`. The middleware is applied to the merged router, including WebSocket upgrade routes. Acode's documented Runtime Provider WebSocket transport exposes a URL but does not document a custom request-header option. Therefore HTTP authentication is feasible with `fetch()`, but authenticated native LSP WebSocket connection is **not yet demonstrated**.
+DSTerm supports `--token`; authenticated requests must include `X-Dsterm-Loopback`. The reviewed upstream server source also enables `DefaultMakeSpan::default().include_headers(true)` on its HTTP TraceLayer, which may record request header values including this bearer token. Server-side header redaction (or disabling header capture) is a prerequisite before using a long-lived token. The middleware is applied to the merged router, including WebSocket upgrade routes. Acode's documented Runtime Provider WebSocket transport exposes a URL but does not document a custom request-header option. Therefore HTTP authentication is feasible with `fetch()`, but authenticated native LSP WebSocket connection is **not yet demonstrated**.
 
 Required resolution, in order of preference:
 
