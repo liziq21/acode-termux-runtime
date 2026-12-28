@@ -32,9 +32,9 @@ Acode's built-in Inlay Hints extension advertises `textDocument.inlayHint.dynami
 
 The workaround has been validated on-device: the Dart server advertises `inlayHintProvider` and native Inlay Hints are displayed by Acode. Keep the Acode Inlay Hints feature enabled.
 
-## Built-in debug console (0.1.7)
+## Built-in debug console and Inlay Hints diagnostics (0.1.8)
 
-After enabling the plugin, open the Acode sidebar and select **Termux** to view the independent debug console. No floating button is added, so the mobile QuickTools bar remains unobstructed. Logs continue accumulating while the plugin is active; they are retained in a bounded in-memory ring buffer and persisted in WebView local storage when available. Use **Copy** to copy all logs or **Clear** to reset them. The console captures `[Termux Runtime]` messages and records LSP client state changes, Inlay Hints request/response counts, elapsed time, and errors. It deliberately omits source snippets and full document URIs from request logs. No Acode APK/source modification or private Acode logging API is required.
+After enabling the plugin, open the Acode sidebar and select **Termux** to view the independent debug console. No floating button is added, so the mobile QuickTools bar remains unobstructed. Logs continue accumulating while the plugin is active; they are retained in a bounded in-memory ring buffer and persisted in WebView local storage when available. Use **Copy** to copy all logs or **Clear** to reset them. The console captures `[Termux Runtime]` messages and records LSP client state changes, Inlay Hints request/response counts, elapsed time, request document URIs, editor identity/state, and a small sample of hint positions and label lengths (not source text). It also observes `.cm-inlay-hint` DOM insertions/removals and active editor changes, allowing us to distinguish server responses from actual editor rendering. This is diagnostic instrumentation only; it does not alter request results or rendering. No Acode APK/source modification or private Acode logging API is required.
 
 See [docs/ROADMAP.md](docs/ROADMAP.md) for the staged plan to expand this runtime into a fuller Dart / Flutter development experience.
 
