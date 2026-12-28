@@ -1,3 +1,8 @@
+## 0.1.46
+
+- Bind DSTerm LSP process termination to Acode's runtime connection dispose hook, so replaced or closed LSP clients release their matching server-side session.
+- Clean up the newly created DSTerm session if connection descriptor construction fails.
+
 ## 0.1.45
 
 - Correct the diagnostics client registry type so removed-client cleanup can safely restore request wrappers and inspect connection state.
