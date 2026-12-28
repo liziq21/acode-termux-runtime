@@ -1,4 +1,9 @@
-import { DstermClient, type SilentExecResult } from "./dstermClient";
+import {
+  DstermClient,
+  getDstermRuntimeOptions,
+  setDstermRuntimeOptions,
+  type SilentExecResult,
+} from "./dstermClient";
 import { parseTermuxSdkProbe, setTermuxSdkDiscovery } from "./sdkDiscovery";
 
 export type DstermPanelLogger = {
@@ -25,7 +30,8 @@ export function createDstermPanel(logs: DstermPanelLogger): { element: HTMLDivEl
 
   const endpoint = document.createElement("input");
   endpoint.type = "url";
-  endpoint.value = "http://127.0.0.1:8767";
+  const savedOptions = getDstermRuntimeOptions();
+  endpoint.value = savedOptions?.baseUrl ?? "http://127.0.0.1:8767";
   endpoint.placeholder = "http://127.0.0.1:8767";
   endpoint.className = "input";
   endpoint.setAttribute("aria-label", "DSTerm loopback 地址");
@@ -34,6 +40,7 @@ export function createDstermPanel(logs: DstermPanelLogger): { element: HTMLDivEl
   const token = document.createElement("input");
   token.type = "password";
   token.autocomplete = "off";
+  token.value = savedOptions?.token ?? "";
   token.placeholder = "DSTerm Token（仅保存在当前内存）";
   token.className = "input";
   token.setAttribute("aria-label", "DSTerm Token");
@@ -43,19 +50,21 @@ export function createDstermPanel(logs: DstermPanelLogger): { element: HTMLDivEl
   tokenSafeLabel.style.cssText = "display:flex;gap:6px;align-items:center;font-size:11px;opacity:.85;";
   const tokenSafe = document.createElement("input");
   tokenSafe.type = "checkbox";
+  tokenSafe.checked = savedOptions?.allowTokenLoggingRisk ?? false;
   tokenSafe.style.cssText = "width:14px;height:14px;min-width:14px;min-height:14px;flex:none;margin:0;accent-color:var(--primary-color, currentColor);";
   const tokenSafeText = document.createElement("span");
   tokenSafeText.textContent = "已确认 DSTerm 服务端日志不会记录 X-Dsterm-Loopback 的值";
   tokenSafeLabel.append(tokenSafe, tokenSafeText);
 
   const warning = document.createElement("div");
-  warning.textContent = "安全提醒：已检查的 DSTerm 源码启用了 HTTP Header Trace。未确认服务端已脱敏前，不要输入长期 Token。";
+  warning.textContent = "安全提醒：仅向已关闭 Header / Query 日志记录的 DSTerm 版本发送长期 Token；不要把 Token 放入 WebSocket URL。";
   warning.style.cssText = "font-size:11px;color:var(--warning-color, #b7791f);white-space:normal;";
 
   const unsafeLabel = document.createElement("label");
   unsafeLabel.style.cssText = "display:flex;gap:6px;align-items:center;font-size:11px;opacity:.85;";
   const unsafe = document.createElement("input");
   unsafe.type = "checkbox";
+  unsafe.checked = savedOptions?.allowUnauthenticated ?? false;
   unsafe.style.cssText = "width:14px;height:14px;min-width:14px;min-height:14px;flex:none;margin:0;accent-color:var(--primary-color, currentColor);";
   const unsafeText = document.createElement("span");
   unsafeText.textContent = "我明确接受无 Token 的本机跨应用访问风险（不安全）";
@@ -69,7 +78,17 @@ export function createDstermPanel(logs: DstermPanelLogger): { element: HTMLDivEl
   output.className = "scroll";
   output.style.cssText = "display:block;max-height:68px;min-height:0;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;font:10px/1.35 monospace;margin:0;padding:5px;border-radius:4px;";
 
-  settingsBody.append(endpoint, token, tokenSafeLabel, warning, unsafeLabel);
+  const useDstermLabel = document.createElement("label");
+  useDstermLabel.style.cssText = "display:flex;gap:6px;align-items:center;font-size:11px;";
+  const useDsterm = document.createElement("input");
+  useDsterm.type = "checkbox";
+  useDsterm.checked = savedOptions?.enabled ?? false;
+  useDsterm.style.cssText = "width:14px;height:14px;min-width:14px;min-height:14px;flex:none;margin:0;accent-color:var(--primary-color, currentColor);";
+  const useDstermText = document.createElement("span");
+  useDstermText.textContent = "实验性：使用 DSTerm 承载 Dart LSP（关闭时继续使用 wslsp）";
+  useDstermLabel.append(useDsterm, useDstermText);
+
+  settingsBody.append(useDstermLabel, endpoint, token, tokenSafeLabel, warning, unsafeLabel);
   settings.append(settingsSummary, settingsBody);
   settings.addEventListener("toggle", () => {
     // Keep settings in normal document flow; never cover project or log panels.
@@ -95,12 +114,24 @@ export function createDstermPanel(logs: DstermPanelLogger): { element: HTMLDivEl
     busy = value;
     for (const button of Array.from(actions.querySelectorAll("button"))) button.disabled = value;
   };
-  const getClient = () => new DstermClient({
+  const syncRuntimeOptions = () => setDstermRuntimeOptions({
+    enabled: useDsterm.checked,
     baseUrl: endpoint.value,
     token: token.value,
     allowUnauthenticated: unsafe.checked,
     allowTokenLoggingRisk: tokenSafe.checked,
   });
+  for (const input of [endpoint, token]) input.addEventListener("input", syncRuntimeOptions);
+  for (const input of [useDsterm, unsafe, tokenSafe]) input.addEventListener("change", syncRuntimeOptions);
+  syncRuntimeOptions();
+
+  const getClient = () => {
+    syncRuntimeOptions();
+    const options = getDstermRuntimeOptions();
+    if (!options) throw new Error("DSTerm 连接设置不可用。");
+    const { enabled: _enabled, ...clientOptions } = options;
+    return new DstermClient(clientOptions);
+  };
   const run = async (label: string, action: (client: DstermClient) => Promise<void>) => {
     if (busy || disposed) return;
     setBusy(true);
