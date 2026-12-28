@@ -1,3 +1,9 @@
+## 0.1.47
+
+- Record DSTerm LSP process-start and session-disposal durations to establish real startup and lifecycle timings.
+- Make session disposal concurrency-safe and retryable: concurrent cleanup calls share one request, while failed cleanup can be retried instead of permanently marking the session disposed.
+- Preserve Acode-owned LSP lifecycle semantics; this release does not yet keep Dart Analysis Server alive after its WebSocket disconnects.
+
 ## 0.1.46
 
 - Bind DSTerm LSP process termination to Acode's runtime connection dispose hook, so replaced or closed LSP clients release their matching server-side session.
