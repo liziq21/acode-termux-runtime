@@ -1,5 +1,12 @@
 # Changelogs
 
+## 0.1.6
+
+- Add an independent in-plugin debug console with bounded local storage, live viewing, copy, and clear actions.
+- Replace the 15-second Inlay Hints popup with continuous LSP client and request/response diagnostics.
+- Capture plugin-prefixed runtime console messages without relying on Acode private logging APIs.
+
+
 ## 0.1.5
 
 - Work around Acode's unhandled dynamic Inlay Hints registration by advertising `textDocument.inlayHint.dynamicRegistration: false` for the Termux Dart client.
