@@ -36,9 +36,11 @@ The workaround has been validated on-device: the Dart server advertises `inlayHi
 
 Acode stores per-server feature switches separately from the plugin's server manifest. A previously saved `inlayHints: false` override therefore takes precedence over the manifest's `true` default. On the first startup after 0.1.13, the plugin uses Acode's public Settings API to enable Inlay Hints for `dart-termux` only, preserving every other LSP/server setting. A plugin-scoped migration marker prevents this migration from running again, so a later manual change in Acode is respected. The migration result is recorded in the Termux debug console.
 
-## Debug console and diagnostics (0.1.14)
+## Debug console and diagnostics (0.1.15)
 
 The Termux sidebar console now correlates outgoing JSON-RPC requests with incoming responses by request ID. When a server returns a JSON-RPC error, the log includes its error code, a sanitized message truncated to 200 characters, the originating LSP method, and request duration. It does not log error data, request parameters, source text, or response payloads. Requests and responses are observed on Acode's existing transport; the plugin does not create another LSP connection.
+
+The 0.1.15 diagnostics add a focused view-lifecycle trace for investigating delayed Inlay Hints after switching tabs. They record active CodeMirror view identity changes, calls to `EditorView.setState()` (including before/after document dimensions), metadata-only summaries of `EditorView.dispatch()` calls, and editor DOM scroll events with viewport bounds. LSP snapshots also include a per-runtime client instance ID and whether the server's native Inlay Hints extension is enabled. These observations can establish the timing relationship between editor-state restoration, LSP client replacement, editor transactions, scrolling, and actual Inlay Hints requests. They do not directly observe the private InlayHints extension's internal provider lookup or early-return branch, and therefore do not by themselves prove that branch was taken. No document text, transaction payload, LSP payload, or additional LSP connection is recorded.
 
 ## Debug console and diagnostics (0.1.13)
 
