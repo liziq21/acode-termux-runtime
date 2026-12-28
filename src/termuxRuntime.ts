@@ -308,3 +308,26 @@ export function unregisterTermuxDartServer(lsp: LspApi): void {
   lsp.servers.unregister(DART_SERVER_ID);
   lsp.unregisterRuntimeProvider(TERMUX_RUNTIME_ID);
 }
+
+
+/**
+ * Returns whether the active Acode document maps to the URI used by the
+ * existing LSP client. null means Acode does not expose enough identity
+ * information to make a safe decision; callers should then fail open.
+ */
+export function isActiveEditorDocumentUri(documentUri: string): boolean | null {
+  const manager = (globalThis as any).editorManager;
+  const activeFile = manager?.activeFile;
+  if (!activeFile) return null;
+
+  const candidates = [
+    activeFile.uri,
+    activeFile.file?.uri,
+    activeFile.fileUri,
+  ].filter((value): value is string => typeof value === "string" && value.length > 0);
+
+  if (!candidates.length) return null;
+
+  const mapped = candidates.map((uri) => toTermuxUri(uri) ?? uri);
+  return mapped.includes(documentUri);
+}
