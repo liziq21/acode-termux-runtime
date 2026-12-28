@@ -1,5 +1,13 @@
 # Changelogs
 
+## 0.1.11
+
+- Add bounded inspection of the active Acode LSP client object graph to discover its WebSocket transport where exposed.
+- Record WebSocket open/close/error events, outgoing/incoming frame metadata, ready state, buffered amount, and JSON-RPC method/ID metadata without logging document contents or full payloads.
+- Track Inlay Hint requests that remain pending at 5s, 15s, and 30s, including concurrent pending counts, and log settlement.
+- Restore wrapped WebSocket methods and remove diagnostic timers on plugin unload.
+
+
 ## 0.1.10
 
 - Subscribe to Acode EditorManager file, tab, workspace, and update events rather than relying only on 500ms active-editor polling.
