@@ -39,7 +39,12 @@ export class DebugConsole {
     try {
       const saved = localStorage.getItem(STORAGE_KEY);
       if (saved) this.entries = (JSON.parse(saved) as DebugEntry[])
-        .filter(entry => !(entry.scope === "lsp-transport" && entry.level !== "warn" && entry.level !== "error"))
+        .filter(entry => {
+          if (entry.scope === "lsp-transport" && entry.level !== "warn" && entry.level !== "error") return false;
+          if (entry.scope === "project" && /Workspace classified|Workspace discovery (started|stopped)/.test(entry.message)) return false;
+          if (entry.scope === "runtime-console" && /canHandle|resolveUris result/.test(entry.message)) return false;
+          return true;
+        })
         .slice(-MAX_ENTRIES);
     } catch { /* Storage can be unavailable in restricted WebViews. */ }
   }
@@ -130,7 +135,7 @@ export class DebugConsole {
     level.addEventListener("change",()=>this.render());
     scope.addEventListener("change",()=>this.render());
     search.addEventListener("input",()=>this.render());
-    verbose.addEventListener("change",()=>{this.verboseLsp=verbose.checked;});
+    verbose.addEventListener("change",()=>{this.verboseLsp=verbose.checked;if(verbose.checked&&this.levelFilter)this.levelFilter.value="debug";this.render();});
     panel.append(heading,projectStatus,filters,toolbar,output);
     this.projectStatusElement=projectStatus;
     container.append(panel);
