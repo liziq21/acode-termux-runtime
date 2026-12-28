@@ -1,3 +1,9 @@
+## 0.1.31
+
+- Reduce native checkbox dimensions and apply the current theme accent color.
+- Override the DSTerm action buttons' bright default fill with a transparent, theme-inheriting outlined treatment for dark and light themes.
+- Render expanded connection settings as a bounded overlay above the sidebar content, so opening the disclosure no longer steals height from project details or the log viewer; the settings overlay scrolls independently when needed.
+
 ## 0.1.30
 
 - Compact the DSTerm sidebar panel by collapsing connection credentials and safety acknowledgements into a disclosure while keeping SDK discovery visible.
