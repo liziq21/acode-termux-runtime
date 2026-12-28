@@ -4,7 +4,7 @@ const MIGRATION_SETTINGS_KEY = "liziq.termux-runtime";
 type AcodeSettingsApi = {
   value: object;
   get: (...args: any[]) => unknown;
-  update: (values: Record<string, unknown>, showToast?: boolean) => Promise<void>;
+  update: (...args: any[]) => Promise<void>;
 };
 
 type LspSettings = {
