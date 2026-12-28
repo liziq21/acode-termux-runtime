@@ -1,4 +1,5 @@
-import type { ClassifiedProject } from "./projectClassifier";\nimport { getUriForPathFromRoot } from "./projectDiscovery";
+import type { ClassifiedProject } from "./projectClassifier";
+import { getUriForPathFromRoot } from "./projectDiscovery";
 
 type FileSystem = (url: string) => Promise<{
   exists(): Promise<boolean>;
@@ -12,14 +13,8 @@ export type ProjectSdkDiscovery = {
   details: string[];
 };
 
-function fileUri(path: string): string {
-  return "file://" + path.split("/").map((part,index)=>index===0?"":encodeURIComponent(part)).join("/");
-}
 function join(base: string, suffix: string): string {
-  return base.replace(/\/$/,"") + "/" + suffix.replace(/^\//,"");
-}
-async function exists(fs: FileSystem, path: string): Promise<boolean> {
-  try { return await (await fs(fileUri(path))).exists(); } catch { return false; }
+  return base.replace(/\/$/, "") + "/" + suffix.replace(/^\//, "");
 }
 function normalizePath(path: string): string {
   const parts: string[] = [];
@@ -30,19 +25,25 @@ function normalizePath(path: string): string {
   }
   return "/" + parts.join("/");
 }
-function packageConfigFlutterRoot(config: any, configDirectory: string): string | null {
+async function exists(fs: FileSystem, project: ClassifiedProject, path: string): Promise<boolean> {
+  try {
+    const uri = getUriForPathFromRoot(project.uri, project.path, path);
+    return !!uri && await (await fs(uri)).exists();
+  } catch { return false; }
+}
+function packageConfigFlutterRoot(config: any, packageConfigUri: string, projectPath: string): string | null {
   if (typeof config?.flutterRoot === "string") {
     try {
-      const uri = new URL(config.flutterRoot, fileUri(configDirectory));
+      const uri = new URL(config.flutterRoot, packageConfigUri);
       if (uri.protocol === "file:") return normalizePath(decodeURIComponent(uri.pathname));
-    } catch { /* ignore malformed legacy metadata */ }
+    } catch { /* ignore malformed metadata */ }
   }
   const flutterPackage = Array.isArray(config?.packages)
-    ? config.packages.find((item:any)=>item?.name==="flutter")
+    ? config.packages.find((item: any) => item?.name === "flutter")
     : null;
   if (typeof flutterPackage?.rootUri !== "string") return null;
   try {
-    const uri = new URL(flutterPackage.rootUri, fileUri(configDirectory) + "/.dart_tool/package_config.json");
+    const uri = new URL(flutterPackage.rootUri, packageConfigUri);
     if (uri.protocol !== "file:") return null;
     const packageLib = normalizePath(decodeURIComponent(uri.pathname));
     const suffix = "/packages/flutter/lib";
@@ -54,8 +55,8 @@ function packageConfigFlutterRoot(config: any, configDirectory: string): string 
 
 /**
  * SDK lookup stage 1: validate SDKs explicitly discoverable from project-local
- * metadata. PATH and user-configured SDK commands are intentionally deferred
- * until the Termux command bridge exposes a safe environment/command API.
+ * metadata. PATH and user-configured SDK commands are deferred until the
+ * Termux command bridge exposes a safe environment/command API.
  */
 export async function discoverProjectSdks(
   fs: FileSystem,
@@ -68,10 +69,11 @@ export async function discoverProjectSdks(
     project.path,
   ];
   const packageConfigPath = join(project.path, ".dart_tool/package_config.json");
+  const packageConfigUri = getUriForPathFromRoot(project.uri, project.path, packageConfigPath);
   try {
-    const configText = await (await fs(getUriForPathFromRoot(project.uri, project.path, packageConfigPath))).readFile("utf-8");
+    const configText = await (await fs(packageConfigUri)).readFile("utf-8");
     const config = JSON.parse(typeof configText === "string" ? configText : new TextDecoder().decode(configText));
-    const fromPackages = packageConfigFlutterRoot(config, project.path);
+    const fromPackages = packageConfigFlutterRoot(config, packageConfigUri, project.path);
     if (fromPackages) flutterCandidates.push(fromPackages);
   } catch { /* package config may not exist yet */ }
 
