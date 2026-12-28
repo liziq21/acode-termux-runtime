@@ -6,7 +6,7 @@ An Acode plugin that registers a Termux runtime provider for Acode's built-in Co
 
 The plugin registers the Dart Analysis Server from Termux for Dart and Flutter projects. It uses the existing Jobians WebSocket LSP Bridge (wslsp), not Acode's built-in Alpine runtime.
 
-The plugin includes its own persistent debug console. It observes Acode's existing LSP client without opening a second connection, stores bounded logs locally, and provides a floating **TR Logs** button for live viewing, copying, and clearing logs.
+The plugin includes its own persistent debug console inside an Acode sidebar app named **Termux**. It observes Acode's existing LSP client without opening a second connection, stores bounded logs locally, and provides live viewing, copying, and clearing without a floating overlay.
 
 ## Requirements
 
@@ -34,7 +34,9 @@ After installing 0.1.5, restart the `dart-termux` language server and check Lang
 
 ## Built-in debug console (0.1.6)
 
-After enabling the plugin, tap **TR Logs** at the bottom-right to open the independent debug console. Logs continue accumulating while the plugin is active; they are retained in a bounded in-memory ring buffer and persisted in WebView local storage when available. Use **Copy** to copy all logs or **Clear** to reset them. The console captures `[Termux Runtime]` messages and records LSP client state changes, Inlay Hints request/response counts, elapsed time, and errors. It deliberately omits source snippets and full document URIs from request logs. No Acode APK/source modification or private Acode logging API is required.
+After enabling the plugin, open the Acode sidebar and select **Termux** to view the independent debug console. No floating button is added, so the mobile QuickTools bar remains unobstructed. Logs continue accumulating while the plugin is active; they are retained in a bounded in-memory ring buffer and persisted in WebView local storage when available. Use **Copy** to copy all logs or **Clear** to reset them. The console captures `[Termux Runtime]` messages and records LSP client state changes, Inlay Hints request/response counts, elapsed time, and errors. It deliberately omits source snippets and full document URIs from request logs. No Acode APK/source modification or private Acode logging API is required.
+
+See [docs/ROADMAP.md](docs/ROADMAP.md) for the staged plan to expand this runtime into a fuller Dart / Flutter development experience.
 
 ## How it works
 
