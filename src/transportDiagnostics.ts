@@ -51,7 +51,7 @@ function messageSummary(
         summary.error = {
           code: typeof error.code === "number" || typeof error.code === "string"
             ? error.code : null,
-          message: rawMessage.replace(/[\\r\\n\\t]+/g, " ").slice(0, 200),
+          message: rawMessage.replace(/[\r\n\t]+/g, " ").slice(0, 200),
           messageTruncated: rawMessage.length > 200,
         };
       }
@@ -88,7 +88,7 @@ export function startTransportDiagnostics(lspApi: unknown, logs: DebugConsole): 
     const wrappedSend = function(this: any, message: unknown, ...args: any[]) {
       logs.info("lsp-transport", "outgoing LSP message", {
         clientId: record.id, serverId: record.serverId,
-        connected: !!client.connected, message: messageSummary(message, "incoming", pendingRequests),
+        connected: !!client.connected, message: messageSummary(message, "outgoing", pendingRequests),
       });
       return originalSend.call(this, message, ...args);
     };
