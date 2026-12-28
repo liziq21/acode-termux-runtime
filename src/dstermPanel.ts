@@ -58,7 +58,6 @@ export function createDstermPanel(logs: DstermPanelLogger): { element: HTMLDivEl
 
   let disposed = false;
   let busy = false;
-  let activeController: AbortController | null = null;
   const setBusy = (value: boolean) => {
     busy = value;
     for (const button of Array.from(actions.querySelectorAll("button"))) button.disabled = value;
@@ -82,7 +81,6 @@ export function createDstermPanel(logs: DstermPanelLogger): { element: HTMLDivEl
       logs.error("dsterm", label + " failed", message);
     } finally {
       if (!disposed) setBusy(false);
-      activeController = null;
     }
   };
 
@@ -120,7 +118,6 @@ export function createDstermPanel(logs: DstermPanelLogger): { element: HTMLDivEl
   section.append(heading, endpoint, token, unsafeLabel, actions, status, output);
   const destroy = () => {
     disposed = true;
-    activeController?.abort();
     token.value = "";
     section.replaceChildren();
   };
