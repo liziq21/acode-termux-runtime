@@ -62,7 +62,7 @@ export class DebugConsole {
     subtitle.style.cssText = "font-size:12px;opacity:.7;";
     heading.append(title, subtitle);
 
-    const projectStatus = document.createElement("section");
+    const projectStatus = document.createElement("div");
     projectStatus.style.cssText = "display:flex;flex-direction:column;gap:5px;padding:9px;border:1px solid var(--border-color, #8885);border-radius:6px;";
     const projectTitle = document.createElement("strong");
     projectTitle.style.cssText = "font-size:14px;overflow-wrap:anywhere;";
