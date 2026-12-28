@@ -96,7 +96,7 @@ export function startTransportDiagnostics(lspApi: unknown, logs: DebugConsole): 
   const attachSocket = (socket: WebSocket, record: ClientRecord) => {
     if (sockets.has(socket)) return;
     const originalSend = socket.send;
-    const wrappedSend: WebSocket["send"] = function(data: Parameters<WebSocket["send"]>[0]) {
+    const wrappedSend: WebSocket["send"] = function(this: WebSocket, data: Parameters<WebSocket["send"]>[0]) {
       logs.info("bridge-ws", "outgoing frame", {
         clientId: record.id, serverId: record.serverId,
         socket: socketSummary(socket), message: messageSummary(data),
