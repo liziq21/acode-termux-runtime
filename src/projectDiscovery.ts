@@ -121,19 +121,42 @@ function getRoots(activeUri:string,addedFolders:Array<{url:string}>):Array<{path
   return [...roots.values()].filter(root=>!!root.uri);
 }
 
+function entryUrl(entry:FsEntry):string|null {
+  return entry.url??entry.stat?.url??null;
+}
 function entryName(entry:FsEntry):string|null {
   if(entry.name)return entry.name;
   if(entry.stat?.name)return entry.stat.name;
-  const path=getTermuxPathForUri(entry.url??"");
+  const path=getTermuxPathForUri(entryUrl(entry)??"");
   if(path)return path.split("/").filter(Boolean).pop()??null;
-  if(entry.url){
+  const url=entryUrl(entry);
+  if(url){
     try{
-      const pathname=decodeURIComponent(new URL(entry.url).pathname);
+      const pathname=decodeURIComponent(new URL(url).pathname);
       const docPath=pathname.includes("::")?pathname.slice(pathname.lastIndexOf("::")+2):pathname;
       return docPath.split("/").filter(Boolean).pop()??null;
     }catch{/* ignore malformed provider URL */}
   }
   return null;
+}
+function findEntry(entries:FsEntry[],name:string):FsEntry|undefined {
+  return entries.find(entry=>entryName(entry)===name);
+}
+async function hasFlutterSdkMarkers(fs:FileSystem,entries:FsEntry[]):Promise<boolean>{
+  const bin=findEntry(entries,"bin");
+  const binUrl=bin&&isDirectory(bin)?entryUrl(bin):null;
+  if(!binUrl)return false;
+  try{
+    const binEntries=await(await fs(binUrl)).lsDir?.()??[];
+    const flutter=findEntry(binEntries,"flutter");
+    const cache=findEntry(binEntries,"cache");
+    if(!flutter||isDirectory(flutter)||!cache||!isDirectory(cache))return false;
+    const cacheUrl=entryUrl(cache);
+    if(!cacheUrl)return false;
+    const cacheEntries=await(await fs(cacheUrl)).lsDir?.()??[];
+    const dartSdk=findEntry(cacheEntries,"dart-sdk");
+    return !!dartSdk&&isDirectory(dartSdk);
+  }catch{return false;}
 }
 function isDirectory(entry:FsEntry):boolean {
   return entry.isDirectory===true||entry.stat?.isDirectory===true;
@@ -141,11 +164,7 @@ function isDirectory(entry:FsEntry):boolean {
 function shouldSkipDirectory(name:string):boolean {
   return name.startsWith(".")||SKIP_NAMES.has(name);
 }
-async function hasFile(fs:FileSystem,accessRootUri:string,accessRootPath:string,targetPath:string):Promise<boolean>{
-  const target=getUriForPathFromRoot(accessRootUri,accessRootPath,normalizePath(targetPath));
-  if(!target)return false;
-  try{return await(await fs(target)).exists();}catch{return false;}
-}
+
 
 /** Bounded scan; preserves Acode's granted SAF URIs and reports aggregate diagnostics only. */
 export async function discoverProjects(
@@ -155,13 +174,13 @@ export async function discoverProjects(
   log:(message:string,details?:Record<string,unknown>)=>void,
 ):Promise<ProjectFolder[]>{
   const roots=getRoots(activeUri,addedFolders);
-  // Keep the original granted tree URI for metadata probes. Acode child entry URLs
-  // are used for lsDir(), but may not be valid tree URIs for constructing sibling files.
-  const queue=roots.map(root=>({...root,accessUri:root.uri,accessPath:root.path,depth:1}));
+  // Use the exact child URLs returned by Acode for file metadata reads. Do not
+  // synthesize sibling document URIs from a SAF tree URI.
+  const queue=roots.map(root=>({...root,depth:1}));
   const visited=new Set<string>();
   const projects:ProjectFolder[]=[];
   let scanned=0,listed=0,listedEntries=0,emptyListings=0,listFailures=0,pubspecReadFailures=0,entriesWithoutNames=0;
-  let pubspecProbeUriUnavailable=0,pubspecFilesFound=0,pubspecFilesEmpty=0;
+  let pubspecEntriesFound=0,pubspecEntryUriMissing=0,pubspecFilesFound=0,pubspecFilesEmpty=0,pubspecReadSucceeded=0;
   const failureSamples:string[]=[];
 
   while(queue.length&&scanned<MAX_DIRECTORIES&&projects.length<MAX_PROJECTS){
@@ -170,27 +189,6 @@ export async function discoverProjects(
       const path=normalizePath(item.path);
       if(visited.has(path))return null;
       visited.add(path);scanned++;
-      let pubspec:string|null=null;
-      const pubspecUri=getUriForPathFromRoot(item.accessUri,item.accessPath,path+"/pubspec.yaml");
-      if(!pubspecUri){
-        pubspecProbeUriUnavailable++;
-      }else{
-        try{
-          const file=await fs(pubspecUri);
-          if(await file.exists()){
-            pubspecFilesFound++;
-            const value=await file.readFile("utf-8");
-            pubspec=typeof value==="string"?value:new TextDecoder().decode(value);
-            if(!pubspec.trim())pubspecFilesEmpty++;
-          }
-        }catch(error){
-          pubspecReadFailures++;
-          if(failureSamples.length<8)failureSamples.push(`pubspec ${path}: ${error instanceof Error?error.message:String(error)}`);
-        }
-      }
-      const hasFlutterCreate=await hasFile(fs,item.accessUri,item.accessPath,path+"/flutter.create");
-      const hasFlutterSdkMarkers=await hasFile(fs,item.accessUri,item.accessPath,path+"/bin/flutter")&&
-        await hasFile(fs,item.accessUri,item.accessPath,path+"/bin/cache/dart-sdk");
       let entries:FsEntry[]=[];
       try{
         const directory=await fs(item.uri);
@@ -200,6 +198,32 @@ export async function discoverProjects(
         listFailures++;
         if(failureSamples.length<8)failureSamples.push(`lsDir ${path}: ${error instanceof Error?error.message:String(error)}`);
       }
+
+      let pubspec:string|null=null;
+      const pubspecEntry=findEntry(entries,"pubspec.yaml");
+      if(pubspecEntry){
+        pubspecEntriesFound++;
+        const pubspecUri=entryUrl(pubspecEntry);
+        if(!pubspecUri){
+          pubspecEntryUriMissing++;
+          if(failureSamples.length<8)failureSamples.push(`pubspec entry has no URL: ${path}/pubspec.yaml`);
+        }else{
+          try{
+            // Read the exact file URL supplied by Acode's directory listing. exists()
+            // is intentionally not used here: some SAF adapters report false for
+            // synthesized document URIs even when the listed document is readable.
+            const value=await(await fs(pubspecUri)).readFile("utf-8");
+            pubspec=typeof value==="string"?value:new TextDecoder().decode(value);
+            pubspecFilesFound++;pubspecReadSucceeded++;
+            if(!pubspec.trim())pubspecFilesEmpty++;
+          }catch(error){
+            pubspecReadFailures++;
+            if(failureSamples.length<8)failureSamples.push(`read listed pubspec ${path}: ${error instanceof Error?error.message:String(error)}`);
+          }
+        }
+      }
+      const hasFlutterCreate=!!findEntry(entries,"flutter.create");
+      const hasFlutterSdkMarkers=await hasFlutterSdkMarkers(fs,entries);
       return {...item,path,pubspec,hasFlutterCreate,hasFlutterSdkMarkers,entries};
     }));
 
@@ -214,12 +238,11 @@ export async function discoverProjects(
         const name=entryName(entry);
         if(!name){entriesWithoutNames++;continue;}
         if(!isDirectory(entry)||shouldSkipDirectory(name))continue;
-        if(name==="build"&&!(await hasFile(fs,result.accessUri,result.accessPath,result.path+"/build/pubspec.yaml")))continue;
-        const childPath=getTermuxPathForUri(entry.url??"")??normalizePath(result.path+"/"+name);
-        const childUri=entry.url??getUriForPathFromRoot(result.accessUri,result.accessPath,childPath);
-        if(childUri&&!visited.has(childPath))queue.push({
-          path:childPath,uri:childUri,accessUri:result.accessUri,accessPath:result.accessPath,depth:result.depth+1
-        });
+        // Generated build trees are not project roots; avoid descending into them.
+        if(name==="build")continue;
+        const childPath=getTermuxPathForUri(entryUrl(entry)??"")??normalizePath(result.path+"/"+name);
+        const childUri=entryUrl(entry);
+        if(childUri&&!visited.has(childPath))queue.push({path:childPath,uri:childUri,depth:result.depth+1});
       }
     }
   }
@@ -227,7 +250,7 @@ export async function discoverProjects(
   log("Workspace project scan completed",{
     roots:roots.map(root=>({path:root.path,uriScheme:(()=>{try{return new URL(root.uri).protocol;}catch{return "invalid";}})()})),
     scannedDirectories:scanned,listedDirectories:listed,listedEntries,emptyDirectoryListings:emptyListings,listFailures,pubspecReadFailures,entriesWithoutNames,
-    pubspecProbeUriUnavailable,pubspecFilesFound,pubspecFilesEmpty,
+    pubspecEntriesFound,pubspecEntryUriMissing,pubspecFilesFound,pubspecFilesEmpty,pubspecReadSucceeded,
     discoveredProjects:projects.length,
     projects:projects.map(project=>({path:project.path,depth:project.depth,hasPubspec:project.pubspec!==null,
       flutterCreate:project.hasFlutterCreate,flutterSdkMarkers:project.hasFlutterSdkMarkers})),
