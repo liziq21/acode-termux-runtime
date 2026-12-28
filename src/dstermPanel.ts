@@ -139,7 +139,7 @@ export function createDstermPanel(logs: DstermPanelLogger): { element: HTMLDivEl
       `路径：${tool.path ?? "—"}`,
       `版本：${tool.version ?? "—"}`,
       ...(tool.error ? [`原因：${tool.error}`] : []),
-    ].join("\\n");
+    ].join("\n");
     status.textContent = discovery.dart.valid || discovery.flutter.valid
       ? "SDK 探测完成。已验证的 SDK 信息已同步到项目卡片。"
       : "探测完成，但没有 SDK 通过版本验证。";
@@ -150,7 +150,7 @@ export function createDstermPanel(logs: DstermPanelLogger): { element: HTMLDivEl
       format("Flutter", discovery.flutter),
       `命令退出码：${discovery.commandExitCode}`,
       `超时：${discovery.timedOut}`,
-    ].join("\\n\\n");
+    ].join("\n\n");
     logs.info("sdk", "Termux SDK discovery completed", {
       dartValid: discovery.dart.valid, flutterValid: discovery.flutter.valid,
       dartPath: discovery.dart.path, flutterPath: discovery.flutter.path,
