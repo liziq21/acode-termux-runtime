@@ -22,3 +22,10 @@ jobs:
       - run: npm ci
       - run: npm run typecheck
       - run: npm run build
+      - name: Upload Acode plugin package
+        uses: actions/upload-artifact@v4
+        with:
+          name: acode-termux-runtime-${{ github.sha }}
+          path: plugin.zip
+          if-no-files-found: error
+          retention-days: 7
