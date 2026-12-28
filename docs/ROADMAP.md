@@ -15,6 +15,12 @@ This roadmap uses the official Dart-Code / Flutter VS Code extensions as a capab
 
 DSTerm is the preferred unified Termux-side backend candidate for command execution, LSP process sessions, and later PTY sessions. This selection is conditional: Acode's documented WebSocket Runtime Provider does not expose custom headers, while DSTerm's `--token` authentication protects WebSocket upgrades with `X-Dsterm-Loopback`. Do not disable authentication or send a long-lived token in a query string to work around this. Resolve the WebSocket credential handoff (prefer a short-lived, single-use, session-bound ticket) before migrating the LSP transport. Keep wslsp as a fallback until authenticated device validation passes. The full decision and compatibility checklist are in [TERMUX_RUNTIME_ARCHITECTURE.md](TERMUX_RUNTIME_ARCHITECTURE.md) and [DSTERM_COMPATIBILITY_SPIKE.md](DSTERM_COMPATIBILITY_SPIKE.md).
 
+## Stage 1A — DSTerm connection spike (0.1.26)
+
+Implemented an experimental sidebar panel with a loopback-only DSTerm HTTP client. It can call `GET /status` and run one fixed, read-only `POST /silent-exec` probe that reports the Termux PATH plus `command -v dart/flutter`. Requests have bounded timeouts and strict response validation. A DSTerm token is held only in the current UI memory and is never persisted or logged. Unauthenticated access is blocked unless the user explicitly checks the unsafe-mode acknowledgement. This stage does not start/install DSTerm, change Termux settings, migrate LSP, or enable arbitrary command entry.
+
+**Manual acceptance:** with DSTerm already running on `127.0.0.1:8767`, open the Termux sidebar, enter its token, run **检查连接**, then **执行只读探测**. Verify the returned status JSON and command output. If the daemon has no token, the user must explicitly acknowledge the local cross-app risk for this test. Acode WebView CORS and Android loopback reachability still require device validation.
+
 ## Current baseline
 
 - Acode Runtime Provider selects Termux for supported Termux SAF and shared-storage workspaces.
