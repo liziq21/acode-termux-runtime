@@ -21,7 +21,7 @@ export function createDstermPanel(logs: DstermPanelLogger): { element: HTMLDivEl
   settingsSummary.textContent = "连接与安全设置";
   settingsSummary.style.cssText = "cursor:pointer;opacity:.8;padding:3px 0;";
   const settingsBody = document.createElement("div");
-  settingsBody.style.cssText = "position:absolute;top:calc(100% + 3px);left:0;right:0;z-index:30;display:flex;flex-direction:column;gap:6px;padding:8px;min-width:0;max-height:min(55vh,320px);overflow-y:auto;overscroll-behavior:contain;background:var(--popup-background, var(--background-color, #252525));color:var(--text-color, inherit);border:1px solid var(--border-color, #8888);border-radius:6px;box-shadow:0 4px 14px #0005;box-sizing:border-box;";
+  settingsBody.style.cssText = "position:absolute;top:26px;left:0;right:0;z-index:30;display:flex;flex-direction:column;gap:6px;padding:8px;min-width:0;max-height:min(55vh,320px);overflow-y:auto;overscroll-behavior:contain;background:var(--popup-background, var(--background-color, inherit));color:var(--text-color, inherit);border:1px solid var(--border-color, #8888);border-radius:6px;box-shadow:0 4px 14px #0005;box-sizing:border-box;";
 
   const endpoint = document.createElement("input");
   endpoint.type = "url";
