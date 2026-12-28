@@ -92,7 +92,13 @@ export function getUriForPathFromRoot(rootUri: string, rootPath: string, targetP
 function parentAccessUri(uri: string, path: string): string {
   const parent = dirname(path);
   if (uri.startsWith("content://com.termux.documents/")) {
-    return getUriForPathFromRoot(uri, path, parent);
+    try {
+      const parsed = new URL(uri);
+      const treePart = parsed.pathname.slice(parsed.pathname.indexOf("/tree/") + 6);
+      const separator = treePart.indexOf("::");
+      const treeRoot = decodeURIComponent(separator >= 0 ? treePart.slice(0, separator) : treePart);
+      return getUriForPathFromRoot(uri, treeRoot, parent);
+    } catch { return ""; }
   }
   try {
     const parsed = new URL(uri);
