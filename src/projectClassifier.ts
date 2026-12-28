@@ -41,7 +41,7 @@ export function classifyProject(project: ProjectFolder): ClassifiedProject {
   const environment = yamlSection(text, "environment");
   const workspace = yamlSection(text, "workspace");
   const members = [...workspace.matchAll(/^ {2}-\s*(.+?)\s*$/gm)].map(match => match[1]);
-  const isFlutter = referencesFlutter(text) || project.hasFlutterCreate;
+  const isFlutter = referencesFlutter(text) || project.hasFlutterCreate || project.hasFlutterSdkMarkers;
   return {
     ...project,
     name: scalar(text, "name"),
