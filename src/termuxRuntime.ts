@@ -2,45 +2,7 @@ const TERMUX_RUNTIME_ID = "termux";
 const DART_SERVER_ID = "dart-termux";
 const DEFAULT_BRIDGE_URL = "ws://127.0.0.1:3030";
 
-type RuntimeContext = {
-  uri?: string;
-  rootUri?: string | null;
-  originalRootUri?: string | null;
-  documentUri?: string | null;
-  originalDocumentUri?: string;
-  workspaceKind?: string;
-};
-
-type ServerDefinition = {
-  id: string;
-  runtimes?: string[];
-  transport?: { command?: string; args?: string[] };
-};
-
-type RuntimeProvider = {
-  id: string;
-  label: string;
-  priority: number;
-  canHandle(server: ServerDefinition, context: RuntimeContext): boolean;
-  resolveUris(server: ServerDefinition, context: RuntimeContext): {
-    documentUri: string | null;
-    rootUri: string | null;
-    scope: "workspace" | "document";
-  };
-  start(server: ServerDefinition, context: RuntimeContext): Promise<{
-    kind: "websocket";
-    providerId: string;
-    url: string;
-  }>;
-};
-
-type LspApi = {
-  registerRuntimeProvider(provider: RuntimeProvider): void;
-  unregisterRuntimeProvider(id: string): void;
-  defineServer(options: Record<string, unknown>): unknown;
-  upsert(server: unknown): void;
-  servers: { unregister(id: string): void };
-};
+type LspApi = Acode.LspApi;
 
 function isSharedStorageUri(uri: string | null | undefined): boolean {
   return !!uri && (
@@ -81,7 +43,7 @@ function directoryOf(path: string): string {
   return index > 0 ? path.slice(0, index) : "/";
 }
 
-export function createTermuxRuntime(): RuntimeProvider {
+export function createTermuxRuntime(): Acode.LspRuntimeProvider {
   return {
     id: TERMUX_RUNTIME_ID,
     label: "Termux",
