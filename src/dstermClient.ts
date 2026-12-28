@@ -13,6 +13,7 @@ export type SilentExecResult = {
 export type DstermLspSession = {
   id: string;
   ws_path: string;
+  ws_ticket?: string;
 };
 
 export type DstermClientOptions = {
@@ -21,6 +22,19 @@ export type DstermClientOptions = {
   allowUnauthenticated?: boolean;
   allowTokenLoggingRisk?: boolean;
 };
+
+export type DstermRuntimeOptions = DstermClientOptions & { enabled: boolean };
+
+let runtimeOptions: DstermRuntimeOptions | null = null;
+
+/** Keep credentials in plugin memory only; never persist them in Acode settings. */
+export function setDstermRuntimeOptions(options: DstermRuntimeOptions | null): void {
+  runtimeOptions = options ? { ...options } : null;
+}
+
+export function getDstermRuntimeOptions(): DstermRuntimeOptions | null {
+  return runtimeOptions ? { ...runtimeOptions } : null;
+}
 
 export function normalizeDstermBaseUrl(value: string): string {
   let url: URL;
@@ -42,17 +56,19 @@ export function normalizeDstermBaseUrl(value: string): string {
 
 export class DstermClient {
   readonly baseUrl: string;
+  readonly authenticated: boolean;
   private readonly headers: Record<string, string>;
 
   constructor(options: DstermClientOptions) {
     this.baseUrl = normalizeDstermBaseUrl(options.baseUrl);
     const token = options.token?.trim() ?? "";
     if (token && !options.allowTokenLoggingRisk) {
-      throw new Error("请先确认 DSTerm 服务端已对 X-Dsterm-Loopback Header 做日志脱敏；当前上游源码会记录请求 Header。未确认前不要发送长期 Token。");
+      throw new Error("请先确认运行中的 DSTerm 已使用请求 Header 与查询参数脱敏的日志实现；未确认前不要发送长期 Token。");
     }
     if (!token && !options.allowUnauthenticated) {
       throw new Error("请填写 DSTerm Token；若服务未启用 Token，必须显式勾选不安全模式。");
     }
+    this.authenticated = !!token;
     this.headers = token ? { "X-Dsterm-Loopback": token } : {};
   }
 
@@ -92,12 +108,20 @@ export class DstermClient {
     }
   }
 
-  async startLspSession(id: string): Promise<DstermLspSession> {
+  async startLspSession(
+    id: string,
+    cwd?: string,
+    command = "dart",
+    args: string[] = ["language-server", "--protocol=lsp"],
+  ): Promise<DstermLspSession> {
     if (!/^[a-zA-Z0-9._-]{1,80}$/.test(id)) throw new Error("DSTerm LSP Session ID 格式无效。");
+    if (cwd !== undefined && (!cwd.startsWith("/") || cwd.includes("\\") || cwd.includes("\0"))) {
+      throw new Error("DSTerm LSP 工作目录必须是有效的绝对路径。");
+    }
     const response = await this.request("/lsp/start", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ id, command: "dart", args: ["language-server", "--protocol=lsp"] }),
+      body: JSON.stringify({ id, command, args, ...(cwd ? { cwd } : {}) }),
     }, 10000);
     const body = await response.text();
     if (!response.ok) throw new Error(`DSTerm /lsp/start 返回 HTTP ${response.status}: ${body.slice(0, 400)}`);
@@ -105,12 +129,28 @@ export class DstermClient {
     try { parsed = JSON.parse(body); } catch { throw new Error("DSTerm /lsp/start 返回了非 JSON 响应。"); }
     if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) throw new Error("DSTerm /lsp/start 响应格式无效。");
     const value = parsed as Record<string, unknown>;
+    const failAndCleanup = async (message: string): Promise<never> => {
+      await this.killLspSession(id).catch(() => undefined);
+      throw new Error(message);
+    };
     const expectedPath = `/lsp/${encodeURIComponent(id)}`;
-    if (value.id !== id || typeof value.ws_path !== "string") throw new Error("DSTerm /lsp/start 响应缺少匹配的 Session ID 或 ws_path。");
+    if (value.id !== id || typeof value.ws_path !== "string") {
+      return failAndCleanup("DSTerm /lsp/start 响应缺少匹配的 Session ID 或 ws_path。");
+    }
     let endpoint: URL;
-    try { endpoint = new URL(value.ws_path, this.baseUrl); } catch { throw new Error("DSTerm 返回了无效的 LSP WebSocket 路径。"); }
-    if (endpoint.origin !== this.baseUrl || endpoint.pathname !== expectedPath || endpoint.search || endpoint.hash) throw new Error("DSTerm 返回的 LSP WebSocket 路径超出预期 Session 范围。");
-    return { id, ws_path: value.ws_path };
+    try { endpoint = new URL(value.ws_path, this.baseUrl); }
+    catch { return failAndCleanup("DSTerm 返回了无效的 LSP WebSocket 路径。"); }
+    if (endpoint.origin !== this.baseUrl || endpoint.pathname !== expectedPath || endpoint.search || endpoint.hash) {
+      return failAndCleanup("DSTerm 返回的 LSP WebSocket 路径超出预期 Session 范围。");
+    }
+    const ticket = value.ws_ticket;
+    if (ticket !== undefined && (typeof ticket !== "string" || !/^[a-f0-9]{32}$/.test(ticket))) {
+      return failAndCleanup("DSTerm 返回了格式无效的 WebSocket Ticket。");
+    }
+    if (this.authenticated && typeof ticket !== "string") {
+      return failAndCleanup("DSTerm 未返回一次性 WebSocket Ticket；请更新 DSTerm 后重试。");
+    }
+    return { id, ws_path: value.ws_path, ...(typeof ticket === "string" ? { ws_ticket: ticket } : {}) };
   }
 
   async killLspSession(id: string): Promise<void> {
