@@ -1,3 +1,8 @@
+## 0.1.23
+
+- Preserve Android WebView text selection in the project information card by reconciling detail rows in place instead of replacing all children on every project status update.
+- Update only the LSP status row during polling, and skip the update entirely when the status has not changed. This prevents the 1.5-second LSP status timer from destroying active long-press selection handles.
+
 ## 0.1.22
 
 - Make the project information card text selectable and add a dedicated **复制项目信息** action with clipboard fallback for Android WebViews.
