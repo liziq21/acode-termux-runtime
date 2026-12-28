@@ -1,5 +1,13 @@
 # Changelogs
 
+## 0.1.10
+
+- Subscribe to Acode EditorManager file, tab, workspace, and update events rather than relying only on 500ms active-editor polling.
+- Attach lifecycle listeners to open EditorFile tabs to record load, focus, blur, close, rename, save, and mode changes.
+- Include active-tab and open-tab snapshots with file identity metadata; never capture document contents.
+- Remove all event listeners when the plugin is unloaded.
+
+
 ## 0.1.9
 
 - Guard native Inlay Hints responses against document/editor switches by filtering stale responses at the existing LSP client request boundary.
