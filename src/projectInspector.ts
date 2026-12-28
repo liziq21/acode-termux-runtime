@@ -47,8 +47,7 @@ function isWithin(path: string, parent: string): boolean {
 function selectActiveProject(activePath: string, projects: ClassifiedProject[]): ClassifiedProject | null {
   const containing = projects.filter(project => isWithin(activePath, project.path));
   containing.sort((a,b)=>b.path.length-a.path.length);
-  const active = containing[0] ?? null;
-  return active ? resolvePubWorkspaceRoot(active, projects) : null;
+  return containing[0] ?? null;
 }
 
 export function startProjectInspector(logs: DebugConsole): () => void {
@@ -85,9 +84,10 @@ export function startProjectInspector(logs: DebugConsole): () => void {
 
     const rootRefs = folders().map(folder=>({path:getTermuxPathForUri(folder.url),uri:folder.url}))
       .filter((root):root is {path:string;uri:string}=>!!root.path);
-    const roots = rootRefs.map(root=>root.path);
     const activeDirectory = activePath.slice(0,activePath.lastIndexOf("/")) || "/";
-    const cacheKey = rootRefs.map(root=>root.path).sort().join("|") || activeDirectory;
+    const activeCoveredByRoot = rootRefs.some(root=>isWithin(activePath,root.path));
+    const cacheKey = rootRefs.map(root=>root.path).sort().join("|") +
+      (activeCoveredByRoot ? "" : "|" + activeDirectory) || activeDirectory;
     let discovered: ProjectFolder[] | null = getCachedProjects(cacheKey);
     if (!discovered) {
       discovered = await discoverProjects(fs, uri, folders(), (message,details)=>logs.info("project",message,details));
@@ -108,6 +108,7 @@ export function startProjectInspector(logs: DebugConsole): () => void {
     const classified = classifiedAll.filter(project =>
       !analysisExclusions.some(exclusion => isWithin(project.path, exclusion)));
     const activeProject = selectActiveProject(activePath, classified);
+    const workspaceRoot = activeProject ? resolvePubWorkspaceRoot(activeProject, classified) : null;
     const workspaceKinds = classifyWorkspace(classified);
     const specialKinds = await detectSpecialWorkspace(fs, rootRefs);
     if (stopped || run!==generation) return;
@@ -126,9 +127,9 @@ export function startProjectInspector(logs: DebugConsole): () => void {
       return;
     }
 
-    const sdkInfo = await discoverProjectSdks(fs, activeProject);
+    const sdkInfo = await discoverProjectSdks(fs, activeProject, workspaceRoot ?? activeProject);
     if (stopped || run!==generation) return;
-    const packageConfigUri = getUriForPathFromRoot(activeProject.uri, activeProject.path, activeProject.path + "/.dart_tool/package_config.json");
+    const packageConfigUri = getUriForPathFromRoot((workspaceRoot ?? activeProject).uri, (workspaceRoot ?? activeProject).path, (workspaceRoot ?? activeProject).path + "/.dart_tool/package_config.json");
     let packageConfigExists = false;
     let packageCount: number|null = null;
     try {
@@ -143,6 +144,7 @@ export function startProjectInspector(logs: DebugConsole): () => void {
     const kind = activeProject.kind === "flutter" ? "Flutter 项目" : "Dart Package";
     const details = [
       `项目根目录：${activeProject.path}`,
+      ...(workspaceRoot && workspaceRoot.path !== activeProject.path ? [`Pub Workspace 根目录：${workspaceRoot.path}`] : []),
       `工作区发现：${classified.length} 个项目（Flutter ${classified.filter(p=>p.kind==="flutter").length} / Dart ${classified.filter(p=>p.kind==="dart").length}）`,
       `工作区类型：${[...workspaceKinds.kinds.map(k=>k==="flutter"?"Flutter":k==="dart"?"Dart":k),...specialKinds].join("、") || "未知"}`,
       ...(activeProject.isWorkspaceRoot ? [
