@@ -92,18 +92,18 @@ export function startTransportDiagnostics(lspApi: unknown, logs: DebugConsole): 
     const originalReceive = client.receiveMessage;
     const pendingRequests = new Map<string, PendingRequest>();
     const wrappedSend = function(this: any, message: unknown, ...args: any[]) {
-      logs.info("lsp-transport", "outgoing LSP message", {
+      if (logs.isVerboseLspEnabled()) logs.debug("lsp-transport", "outgoing LSP message", {
         clientId: record.id, serverId: record.serverId,
         connected: !!client.connected, message: messageSummary(message, "outgoing", pendingRequests),
       });
       return originalSend.call(this, message, ...args);
     };
     const wrappedReceive = function(this: any, message: unknown, ...args: any[]) {
-      logs.info("lsp-transport", "incoming LSP message", {
+      const summary = messageSummary(message, "incoming", pendingRequests);\n      if (logs.isVerboseLspEnabled()) logs.debug("lsp-transport", "incoming LSP message", {
         clientId: record.id, serverId: record.serverId,
-        connected: !!client.connected, message: messageSummary(message, "incoming", pendingRequests),
+        connected: !!client.connected, message: summary,
       });
-      return originalReceive.apply(this, [message, ...args]);
+      if ((summary.error as any)?.message) logs.warn("lsp-transport", "LSP response error", {clientId:record.id,serverId:record.serverId,message:summary});\n      return originalReceive.apply(this, [message, ...args]);
     };
 
     try {
@@ -149,7 +149,7 @@ export function startTransportDiagnostics(lspApi: unknown, logs: DebugConsole): 
         if (!record) {
           record = { id: nextClientId++, serverId: String(state?.server?.id ?? "unknown"), client };
           clients.set(client, record);
-          logs.info("lsp-transport", "client discovered", {
+          logs.debug("lsp-transport", "client discovered", {
             clientId: record.id, serverId: record.serverId,
             constructor: client.constructor?.name ?? null,
             connected: !!client.connected,
@@ -167,7 +167,7 @@ export function startTransportDiagnostics(lspApi: unknown, logs: DebugConsole): 
         });
         if (lastSnapshots.get(client) !== snapshot) {
           lastSnapshots.set(client, snapshot);
-          logs.info("lsp-transport", "client transport snapshot", {
+          logs.debug("lsp-transport", "client transport snapshot", {
             clientId: record.id, serverId: record.serverId, ...JSON.parse(snapshot),
           });
         }
@@ -205,6 +205,6 @@ export function startTransportDiagnostics(lspApi: unknown, logs: DebugConsole): 
     }
     transports.clear();
     clients.clear();
-    logs.info("lsp-transport", "transport diagnostics stopped; original transport methods restored");
+    logs.debug("lsp-transport", "transport diagnostics stopped; original transport methods restored");
   };
 }
