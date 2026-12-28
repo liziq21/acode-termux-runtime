@@ -1,6 +1,6 @@
 import type { DebugConsole } from "./debugConsole";
 import { getTermuxPathForUri } from "./termuxRuntime";
-import { discoverProjects, getCachedProjects, cacheProjects, clearProjectDiscoveryCache, type ProjectFolder } from "./projectDiscovery";
+import { discoverProjects, getCachedProjects, cacheProjects, clearProjectDiscoveryCache, getUriForPathFromRoot, type ProjectFolder } from "./projectDiscovery";
 import { classifyProject, classifyWorkspace, parseAnalysisExclusions, resolvePubWorkspaceRoot, type ClassifiedProject } from "./projectClassifier";
 import { discoverProjectSdks } from "./sdkDiscovery";
 
@@ -28,33 +28,16 @@ function lspStatus(): string {
     return state.client?.connected ? "已连接" : "正在启动 / 未连接";
   } catch { return "状态不可用"; }
 }
-function fileUri(path: string): string {
-  return "file://" + path.split("/").map((part,index)=>index===0?"":encodeURIComponent(part)).join("/");
-}
-function parentPaths(path: string, maxDepth = 8): string[] {
-  const result: string[] = [];
-  let current = path;
-  for (let i=0;i<maxDepth;i++) {
-    result.push(current);
-    const index = current.lastIndexOf("/");
-    const next = index > 0 ? current.slice(0,index) : "/";
-    if (next === current || current === "/") break;
-    current = next;
-  }
-  return result;
-}
 async function exists(fs: FileSystemApi, uri: string): Promise<boolean> {
-  try { return await (await fs(uri)).exists(); } catch { return false; }
+  try { return !!uri && await (await fs(uri)).exists(); } catch { return false; }
 }
-async function detectSpecialWorkspace(fs: FileSystemApi, roots: string[]): Promise<string[]> {
+async function detectSpecialWorkspace(fs: FileSystemApi, roots: Array<{path:string;uri:string}>): Promise<string[]> {
   const kinds = new Set<string>();
   for (const root of roots) {
-    for (const path of parentPaths(root)) {
-      const uri = fileUri(path);
-      if (await exists(fs, uri + "/.jiri_root")) kinds.add("Fuchsia");
-      if (await exists(fs, uri + "/WORKSPACE") || await exists(fs, uri + "/WORKSPACE.bazel")) kinds.add("Bazel");
-      if (await exists(fs, uri + "/README.dart-sdk") && await exists(fs, uri + "/DEPS")) kinds.add("Dart SDK");
-    }
+    const markerUri = (name:string) => getUriForPathFromRoot(root.uri, root.path, root.path + "/" + name);
+    if (await exists(fs, markerUri(".jiri_root"))) kinds.add("Fuchsia");
+    if (await exists(fs, markerUri("WORKSPACE")) || await exists(fs, markerUri("WORKSPACE.bazel"))) kinds.add("Bazel");
+    if (await exists(fs, markerUri("README.dart-sdk")) && await exists(fs, markerUri("DEPS"))) kinds.add("Dart SDK");
   }
   return [...kinds];
 }
@@ -112,7 +95,7 @@ export function startProjectInspector(logs: DebugConsole): () => void {
     const analysisExclusions: string[] = [];
     for (const project of classifiedAll) {
       try {
-        const optionsUri = fileUri(project.path) + "/analysis_options.yaml";
+        const optionsUri = getUriForPathFromRoot(project.uri, project.path, project.path + "/analysis_options.yaml");
         const optionsText = getText(await (await fs(optionsUri)).readFile("utf-8"));
         for (const exclusion of parseAnalysisExclusions(optionsText)) {
           analysisExclusions.push(project.path.replace(/\/$/,"") + "/" + exclusion.replace(/^\//,""));
@@ -123,7 +106,7 @@ export function startProjectInspector(logs: DebugConsole): () => void {
       !analysisExclusions.some(exclusion => isWithin(project.path, exclusion)));
     const activeProject = selectActiveProject(activePath, classified);
     const workspaceKinds = classifyWorkspace(classified);
-    const specialKinds = await detectSpecialWorkspace(fs, roots);
+    const specialKinds = await detectSpecialWorkspace(fs, rootRefs);
     if (stopped || run!==generation) return;
 
     if (!activeProject) {
@@ -142,7 +125,7 @@ export function startProjectInspector(logs: DebugConsole): () => void {
 
     const sdkInfo = await discoverProjectSdks(fs, activeProject);
     if (stopped || run!==generation) return;
-    const packageConfigUri = fileUri(activeProject.path) + "/.dart_tool/package_config.json";
+    const packageConfigUri = getUriForPathFromRoot(activeProject.uri, activeProject.path, activeProject.path + "/.dart_tool/package_config.json");
     let packageConfigExists = false;
     let packageCount: number|null = null;
     try {
