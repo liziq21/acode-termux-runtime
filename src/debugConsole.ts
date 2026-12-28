@@ -81,13 +81,15 @@ export class DebugConsole {
 
     const projectStatus = document.createElement("div");
     projectStatus.className = "scroll";
-    projectStatus.style.cssText = "display:flex;flex:0 1 28%;flex-direction:column;gap:5px;padding:9px;min-height:64px;max-height:28%;overflow-x:hidden;overflow-y:auto;overscroll-behavior:contain;touch-action:pan-y;border:1px solid var(--border-color, #8885);border-radius:6px;box-sizing:border-box;";
+    projectStatus.tabIndex = 0;
+    projectStatus.setAttribute("aria-label","可选择、复制和滚动的项目信息");
+    projectStatus.style.cssText = "user-select:text;-webkit-user-select:text;display:flex;flex:0 1 28%;flex-direction:column;gap:5px;padding:9px;min-height:64px;max-height:28%;overflow-x:hidden;overflow-y:auto;overscroll-behavior:contain;touch-action:pan-y;border:1px solid var(--border-color, #8885);border-radius:6px;box-sizing:border-box;";
     const projectTitle = document.createElement("strong");
     projectTitle.style.cssText = "font-size:14px;overflow-wrap:anywhere;";
     const projectSubtitle = document.createElement("div");
     projectSubtitle.style.cssText = "font-size:12px;opacity:.7;overflow-wrap:anywhere;";
     const projectDetails = document.createElement("div");
-    projectDetails.style.cssText = "display:flex;flex-direction:column;gap:3px;font-size:12px;overflow-wrap:anywhere;";
+    projectDetails.style.cssText = "display:flex;flex-direction:column;gap:3px;font-size:12px;overflow-wrap:anywhere;white-space:pre-wrap;user-select:text;-webkit-user-select:text;";
     projectStatus.append(projectTitle, projectSubtitle, projectDetails);
 
     const filters = document.createElement("div");
@@ -129,6 +131,7 @@ export class DebugConsole {
     verboseText.textContent = "LSP 详细日志";
     verboseLabel.append(verbose,verboseText);
     toolbar.append(count,verboseLabel,
+      makeButton("复制项目信息",()=>void this.copyProjectStatus()),
       makeButton("复制筛选结果",()=>void this.copy()),
       makeButton("清空",()=>this.clear()));
 
@@ -169,7 +172,8 @@ export class DebugConsole {
     title.textContent=this.projectStatus.title;
     subtitle.textContent=this.projectStatus.subtitle;
     details.replaceChildren(...this.projectStatus.details.map(line=>{
-      const row=document.createElement("div"); row.textContent=line; return row;
+      const row=document.createElement("div"); row.textContent=line;
+      row.style.cssText="user-select:text;-webkit-user-select:text;overflow-wrap:anywhere;"; return row;
     }));
   }
 
@@ -247,6 +251,26 @@ export class DebugConsole {
 
   private clear(): void {
     this.entries=[];this.persist();this.render();
+  }
+
+  private async copyProjectStatus(): Promise<void> {
+    const textToCopy=[this.projectStatus.title,this.projectStatus.subtitle,...this.projectStatus.details]
+      .filter(Boolean).join("\n");
+    if(!textToCopy){this.info("project","没有可复制的项目信息");return;}
+    try{
+      await navigator.clipboard.writeText(textToCopy);
+      this.info("project","项目信息已复制");
+    }catch{
+      const area=document.createElement("textarea");
+      area.value=textToCopy;
+      area.setAttribute("readonly","");
+      area.style.cssText="position:fixed;left:-9999px;top:0;opacity:0;";
+      document.body.append(area);
+      area.select();
+      const copied=document.execCommand("copy");
+      area.remove();
+      this.log(copied?"info":"warn","project",copied?"项目信息已复制":"复制项目信息失败");
+    }
   }
 
   private async copy(): Promise<void> {
