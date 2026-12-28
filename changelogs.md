@@ -1,3 +1,10 @@
+## 0.1.26
+
+- Add a loopback-only DSTerm HTTP client with bounded `/status` and `/silent-exec` requests, response-shape validation, timeout handling, and explicit authentication.
+- Add an experimental DSTerm sidebar panel for health checks and a fixed read-only Termux PATH / Dart / Flutter command probe.
+- Keep the DSTerm token in transient UI memory only; require an explicit unsafe-mode acknowledgement before making unauthenticated requests.
+- Do not change the existing wslsp LSP route; authenticated WebSocket compatibility remains a separate gate.
+
 ## 0.1.25
 
 - Record the conditional decision to use DSTerm as the unified Termux-side command, LSP-session, and future PTY backend.
