@@ -4,6 +4,7 @@ import { migrateLegacyInlayHintsSetting } from "./lspSettingsMigration";
 import { startEditorDiagnostics } from "./editorDiagnostics";
 import { startInlayHintsDiagnostics } from "./inlayDiagnostics";
 import { startTransportDiagnostics } from "./transportDiagnostics";
+import { startProjectInspector } from "./projectInspector";
 import { registerTermuxDartServer, setRuntimeUi, unregisterTermuxDartServer } from "./termuxRuntime";
 
 type SidebarAppsApi = {
@@ -18,6 +19,7 @@ class AcodePlugin {
   stopEditorDiagnostics: (() => void) | null = null;
   stopInlayDiagnostics: (() => void) | null = null;
   stopTransportDiagnostics: (() => void) | null = null;
+  stopProjectInspector: (() => void) | null = null;
   debugConsole: ReturnType<typeof createDebugConsole> | null = null;
   sidebarApps: SidebarAppsApi | null = null;
 
@@ -52,6 +54,7 @@ class AcodePlugin {
     this.stopEditorDiagnostics = startEditorDiagnostics(logs);
     this.stopInlayDiagnostics = startInlayHintsDiagnostics(lsp, logs);
     this.stopTransportDiagnostics = startTransportDiagnostics(lsp, logs);
+    this.stopProjectInspector = startProjectInspector(logs);
     toast(`Termux Runtime v${plugin.version} 已加载。请从侧边栏打开 Termux 面板。`, 5000);
     logs.info("plugin", "Dart / Flutter LSP server registered");
   }
@@ -63,6 +66,8 @@ class AcodePlugin {
     this.stopInlayDiagnostics = null;
     this.stopTransportDiagnostics?.();
     this.stopTransportDiagnostics = null;
+    this.stopProjectInspector?.();
+    this.stopProjectInspector = null;
     const lsp = acode.require("lsp");
     unregisterTermuxDartServer(lsp);
     try { this.sidebarApps?.remove(SIDEBAR_APP_ID); }
