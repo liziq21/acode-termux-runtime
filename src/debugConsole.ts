@@ -5,6 +5,7 @@ export type ProjectStatus = { title: string; subtitle: string; details: string[]
 const STORAGE_KEY = "liziq.termux-runtime.debug.v1";
 const MAX_ENTRIES = 500;
 const MAX_STORAGE_CHARS = 180_000;
+const LEVEL_WEIGHT: Record<DebugLevel, number> = { debug: 0, info: 1, warn: 2, error: 3 };
 
 function safeString(value: unknown): string {
   if (typeof value === "string") return value;
@@ -21,14 +22,18 @@ export class DebugConsole {
   private panel: HTMLDivElement | null = null;
   private output: HTMLPreElement | null = null;
   private count: HTMLSpanElement | null = null;
+  private levelFilter: HTMLSelectElement | null = null;
+  private scopeFilter: HTMLSelectElement | null = null;
+  private searchInput: HTMLInputElement | null = null;
+  private verboseLspToggle: HTMLInputElement | null = null;
   private projectStatusElement: HTMLDivElement | null = null;
   private projectStatus: ProjectStatus = {
-    title: "等待项目",
-    subtitle: "打开 Dart / Flutter 文件以识别项目",
+    title: "等待项目", subtitle: "打开 Dart / Flutter 文件以识别项目",
     details: ["项目元数据将在这里显示。"],
   };
   private originalConsole = new Map<DebugLevel, (...args: unknown[]) => void>();
   private persistTimer: ReturnType<typeof setTimeout> | null = null;
+  private verboseLsp = false;
 
   constructor(private version: string) {
     try {
@@ -39,31 +44,32 @@ export class DebugConsole {
 
   start(): void {
     this.captureConsole();
-    this.log("info", "debug", `Debug console started; plugin v${this.version}`);
+    this.info("plugin", `Debug console started; plugin v${this.version}`);
   }
 
   attach(container: HTMLElement): void {
     if (this.container === container && this.panel?.isConnected) return;
     this.container = container;
     container.replaceChildren();
-    container.classList.add("scroll");
     container.style.maxHeight = "100%";
-    container.style.overflowY = "auto";
+    container.style.height = "100%";
+    container.style.minHeight = "0";
+    container.style.overflow = "hidden";
 
     const panel = document.createElement("div");
-    panel.style.cssText = "display:flex;flex-direction:column;gap:8px;padding:10px;min-height:100%;box-sizing:border-box;";
+    panel.style.cssText = "display:flex;flex-direction:column;gap:8px;padding:10px;height:100%;min-height:0;box-sizing:border-box;";
     const heading = document.createElement("div");
-    heading.style.cssText = "display:flex;flex-direction:column;gap:3px;";
+    heading.style.cssText = "display:flex;flex-direction:column;gap:3px;flex:none;";
     const title = document.createElement("strong");
     title.textContent = "Termux Runtime";
     title.style.fontSize = "16px";
     const subtitle = document.createElement("span");
-    subtitle.textContent = `Debug Console · v${this.version}`;
+    subtitle.textContent = `Logs · v${this.version}`;
     subtitle.style.cssText = "font-size:12px;opacity:.7;";
     heading.append(title, subtitle);
 
     const projectStatus = document.createElement("div");
-    projectStatus.style.cssText = "display:flex;flex-direction:column;gap:5px;padding:9px;border:1px solid var(--border-color, #8885);border-radius:6px;";
+    projectStatus.style.cssText = "display:flex;flex-direction:column;gap:5px;padding:9px;flex:none;border:1px solid var(--border-color, #8885);border-radius:6px;max-height:28%;overflow:auto;";
     const projectTitle = document.createElement("strong");
     projectTitle.style.cssText = "font-size:14px;overflow-wrap:anywhere;";
     const projectSubtitle = document.createElement("div");
@@ -72,146 +78,193 @@ export class DebugConsole {
     projectDetails.style.cssText = "display:flex;flex-direction:column;gap:3px;font-size:12px;overflow-wrap:anywhere;";
     projectStatus.append(projectTitle, projectSubtitle, projectDetails);
 
+    const filters = document.createElement("div");
+    filters.style.cssText = "display:flex;gap:6px;align-items:center;flex-wrap:wrap;flex:none;";
+    const makeSelect = (options: Array<[string,string]>) => {
+      const select = document.createElement("select");
+      select.className = "select";
+      select.style.cssText = "max-width:125px;min-width:90px;";
+      for (const [value,label] of options) {
+        const option = document.createElement("option");
+        option.value=value; option.textContent=label; select.append(option);
+      }
+      return select;
+    };
+    const level = makeSelect([["debug","全部级别"],["info","INFO 及以上"],["warn","WARN 及以上"],["error","仅 ERROR"]]);
+    level.value = "info";
+    const scope = makeSelect([["","全部模块"]]);
+    const search = document.createElement("input");
+    search.type = "search"; search.placeholder = "搜索日志";
+    search.className = "input";
+    search.style.cssText = "flex:1;min-width:110px;";
+    filters.append(level,scope,search);
+
     const toolbar = document.createElement("div");
-    toolbar.style.cssText = "display:flex;gap:6px;align-items:center;flex-wrap:wrap;";
+    toolbar.style.cssText = "display:flex;gap:6px;align-items:center;flex-wrap:wrap;flex:none;";
     const makeButton = (label: string, action: () => void) => {
       const button = document.createElement("button");
-      button.type = "button";
-      button.textContent = label;
-      button.className = "btn";
+      button.type = "button"; button.textContent = label; button.className = "btn";
       button.addEventListener("click", action);
       return button;
     };
     const count = document.createElement("span");
     count.style.cssText = "font-size:12px;opacity:.7;margin-right:auto;";
+    const verboseLabel = document.createElement("label");
+    verboseLabel.style.cssText = "display:flex;align-items:center;gap:4px;font-size:12px;";
+    const verbose = document.createElement("input");
+    verbose.type = "checkbox";
+    const verboseText = document.createElement("span");
+    verboseText.textContent = "LSP 详细日志";
+    verboseLabel.append(verbose,verboseText);
+    toolbar.append(count,verboseLabel,
+      makeButton("复制筛选结果",()=>void this.copy()),
+      makeButton("清空",()=>this.clear()));
+
     const output = document.createElement("pre");
-    output.style.cssText = "margin:0;padding:9px;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;font:11px/1.45 monospace;border:1px solid var(--border-color, #8885);border-radius:6px;min-height:180px;flex:1;";
-    toolbar.append(count, makeButton("Copy", () => void this.copy()), makeButton("Clear", () => this.clear()));
-    panel.append(heading, projectStatus, toolbar, output);
-    this.projectStatusElement = projectStatus;
+    output.tabIndex = 0;
+    output.setAttribute("aria-label","可选择和滚动的日志内容");
+    output.style.cssText = "margin:0;padding:9px;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;word-break:break-word;font:11px/1.45 monospace;border:1px solid var(--border-color, #8885);border-radius:6px;min-height:120px;flex:1;min-height:0;user-select:text;-webkit-user-select:text;touch-action:pan-y;";
+
+    level.addEventListener("change",()=>this.render());
+    scope.addEventListener("change",()=>this.render());
+    search.addEventListener("input",()=>this.render());
+    verbose.addEventListener("change",()=>{this.verboseLsp=verbose.checked;});
+    panel.append(heading,projectStatus,filters,toolbar,output);
+    this.projectStatusElement=projectStatus;
     container.append(panel);
-    this.panel = panel;
-    this.output = output;
-    this.count = count;
-    this.render();
-    this.renderProjectStatus();
+    this.panel=panel; this.output=output; this.count=count;
+    this.levelFilter=level; this.scopeFilter=scope; this.searchInput=search; this.verboseLspToggle=verbose;
+    this.render(); this.renderProjectStatus();
   }
 
+  isVerboseLspEnabled(): boolean { return this.verboseLsp; }
+
   setProjectStatus(status: ProjectStatus): void {
-    this.projectStatus = status;
+    this.projectStatus=status;
     this.renderProjectStatus();
   }
 
   setProjectLspStatus(status: string): void {
-    this.projectStatus = {
-      ...this.projectStatus,
-      details: this.projectStatus.details.filter(line => !line.startsWith("LSP：")).concat(`LSP：${status}`),
-    };
+    this.projectStatus={...this.projectStatus,
+      details:this.projectStatus.details.filter(line=>!line.startsWith("LSP：")).concat(`LSP：${status}`)};
     this.renderProjectStatus();
   }
 
   private renderProjectStatus(): void {
     if (!this.projectStatusElement) return;
-    const [title, subtitle, details] = Array.from(this.projectStatusElement.children) as HTMLElement[];
-    title.textContent = this.projectStatus.title;
-    subtitle.textContent = this.projectStatus.subtitle;
-    details.replaceChildren(...this.projectStatus.details.map(line => {
-      const row = document.createElement("div");
-      row.textContent = line;
-      return row;
+    const [title,subtitle,details]=Array.from(this.projectStatusElement.children) as HTMLElement[];
+    title.textContent=this.projectStatus.title;
+    subtitle.textContent=this.projectStatus.subtitle;
+    details.replaceChildren(...this.projectStatus.details.map(line=>{
+      const row=document.createElement("div"); row.textContent=line; return row;
     }));
   }
 
   destroy(): void {
-    for (const [level, original] of this.originalConsole) {
-      try { console[level] = original as never; } catch { /* Ignore read-only console methods. */ }
+    for(const [level,original] of this.originalConsole){
+      try{console[level]=original as never;}catch{/* read-only */}
     }
     this.originalConsole.clear();
-    if (this.persistTimer) clearTimeout(this.persistTimer);
-    this.persistTimer = null;
-    this.container = null;
-    this.panel = null;
-    this.output = null;
-    this.count = null;
-    this.projectStatusElement = null;
+    if(this.persistTimer)clearTimeout(this.persistTimer);
+    this.persistTimer=null;
+    this.container=null;this.panel=null;this.output=null;this.count=null;
+    this.levelFilter=null;this.scopeFilter=null;this.searchInput=null;this.verboseLspToggle=null;
+    this.projectStatusElement=null;
   }
 
   private persist(): void {
-    if (this.persistTimer) clearTimeout(this.persistTimer);
-    this.persistTimer = setTimeout(() => {
-      this.persistTimer = null;
-      try {
-        let data = JSON.stringify(this.entries);
-        while (data.length > MAX_STORAGE_CHARS && this.entries.length > 20) {
-          this.entries.splice(0, Math.ceil(this.entries.length / 5));
-          data = JSON.stringify(this.entries);
+    if(this.persistTimer)clearTimeout(this.persistTimer);
+    this.persistTimer=setTimeout(()=>{
+      this.persistTimer=null;
+      try{
+        let data=JSON.stringify(this.entries);
+        while(data.length>MAX_STORAGE_CHARS&&this.entries.length>20){
+          this.entries.splice(0,Math.ceil(this.entries.length/5));data=JSON.stringify(this.entries);
         }
-        localStorage.setItem(STORAGE_KEY, data);
-      } catch { /* Keep the in-memory ring buffer if storage is full/unavailable. */ }
-    }, 400);
+        localStorage.setItem(STORAGE_KEY,data);
+      }catch{/* bounded in-memory buffer remains */}
+    },400);
   }
 
   private captureConsole(): void {
-    (["debug", "info", "warn", "error"] as DebugLevel[]).forEach((level) => {
-      const original = console[level].bind(console) as (...args: unknown[]) => void;
-      this.originalConsole.set(level, original);
-      console[level] = ((...args: unknown[]) => {
+    (["debug","info","warn","error"] as DebugLevel[]).forEach(level=>{
+      const original=console[level].bind(console) as (...args:unknown[])=>void;
+      this.originalConsole.set(level,original);
+      console[level]=((...args:unknown[])=>{
         original(...args);
-        const first = args[0];
-        if (typeof first === "string" && first.startsWith("[Termux Runtime]")) {
-          this.log(level, "console", ...args);
+        const first=args[0];
+        // Capture only tagged runtime messages; ordinary Acode/WebView chatter is noise.
+        if(typeof first==="string"&&first.startsWith("[Termux Runtime]")&&
+          (level==="warn"||level==="error"||level==="info")){
+          this.log(level,"runtime-console",...args);
         }
       }) as never;
     });
   }
 
+  private filteredEntries(): DebugEntry[] {
+    const minLevel=(this.levelFilter?.value ?? "info") as DebugLevel;
+    const scope=this.scopeFilter?.value ?? "";
+    const query=(this.searchInput?.value ?? "").trim().toLowerCase();
+    return this.entries.filter(entry=>
+      LEVEL_WEIGHT[entry.level]>=LEVEL_WEIGHT[minLevel] &&
+      (!scope||entry.scope===scope) &&
+      (!query||`${entry.time} ${entry.level} ${entry.scope} ${entry.message}`.toLowerCase().includes(query)));
+  }
+
   private render(): void {
-    if (!this.output || !this.count) return;
-    this.count.textContent = `${this.entries.length} entries`;
-    this.output.textContent = this.entries.map((entry) =>
-      `[${entry.time}] [${entry.level.toUpperCase()}] [${entry.scope}] ${entry.message}`
-    ).join("\n");
-    this.output.scrollTop = this.output.scrollHeight;
+    if(!this.output||!this.count)return;
+    const scopes=[...new Set(this.entries.map(entry=>entry.scope))].sort();
+    const selected=this.scopeFilter?.value ?? "";
+    if(this.scopeFilter){
+      const options=[["","全部模块"] as [string,string],...scopes.map(scope=>[scope,scope] as [string,string])];
+      if(this.scopeFilter.options.length!==options.length||
+        options.some(([value],index)=>this.scopeFilter!.options[index]?.value!==value)){
+        this.scopeFilter.replaceChildren(...options.map(([value,label])=>{
+          const option=document.createElement("option");option.value=value;option.textContent=label;return option;
+        }));
+        this.scopeFilter.value=options.some(([value])=>value===selected)?selected:"";
+      }
+    }
+    const visible=this.filteredEntries();
+    this.count.textContent=`${visible.length}/${this.entries.length} 条`;
+    this.output.textContent=visible.map(entry=>
+      `[${entry.time}] [${entry.level.toUpperCase()}] [${entry.scope}] ${entry.message}`).join("\n");
   }
 
   private clear(): void {
-    this.entries = [];
-    this.persist();
-    this.render();
+    this.entries=[];this.persist();this.render();
   }
 
   private async copy(): Promise<void> {
-    const text = this.entries.map((entry) =>
-      `[${entry.time}] [${entry.level.toUpperCase()}] [${entry.scope}] ${entry.message}`
-    ).join("\n");
-    try {
-      await navigator.clipboard.writeText(text);
-      this.info("debug", "Logs copied to clipboard");
-    } catch {
-      const area = document.createElement("textarea");
-      area.value = text;
-      area.style.cssText = "position:fixed;opacity:0;";
-      document.body.append(area);
-      area.select();
-      const copied = document.execCommand("copy");
-      area.remove();
-      this.log(copied ? "info" : "warn", "debug", copied ? "Logs copied using fallback" : "Clipboard copy failed");
+    const selection=window.getSelection()?.toString() ?? "";
+    const selectedText=selection && this.output?.contains(window.getSelection()?.anchorNode ?? null)
+      ? selection : "";
+    const textToCopy=selectedText||this.filteredEntries().map(entry=>
+      `[${entry.time}] [${entry.level.toUpperCase()}] [${entry.scope}] ${entry.message}`).join("\n");
+    if(!textToCopy){this.info("logs","没有可复制的日志");return;}
+    try{
+      await navigator.clipboard.writeText(textToCopy);
+      this.info("logs",selectedText?"已复制选中的日志":"已复制筛选后的日志");
+    }catch{
+      const area=document.createElement("textarea");
+      area.value=textToCopy;area.style.cssText="position:fixed;opacity:0;";
+      document.body.append(area);area.select();
+      const copied=document.execCommand("copy");area.remove();
+      this.log(copied?"info":"warn","logs",copied?"日志已复制":"复制失败");
     }
   }
 
-  log(level: DebugLevel, scope: string, ...values: unknown[]): void {
-    const message = values.map(safeString).join(" ");
-    this.entries.push({ time: new Date().toISOString(), level, scope, message });
-    if (this.entries.length > MAX_ENTRIES) this.entries.splice(0, this.entries.length - MAX_ENTRIES);
-    this.persist();
-    this.render();
+  log(level:DebugLevel,scope:string,...values:unknown[]):void{
+    const message=values.map(safeString).join(" ");
+    this.entries.push({time:new Date().toISOString(),level,scope,message});
+    if(this.entries.length>MAX_ENTRIES)this.entries.splice(0,this.entries.length-MAX_ENTRIES);
+    this.persist();this.render();
   }
-
-  info(scope: string, ...values: unknown[]): void { this.log("info", scope, ...values); }
-  warn(scope: string, ...values: unknown[]): void { this.log("warn", scope, ...values); }
-  error(scope: string, ...values: unknown[]): void { this.log("error", scope, ...values); }
+  debug(scope:string,...values:unknown[]):void{this.log("debug",scope,...values);}
+  info(scope:string,...values:unknown[]):void{this.log("info",scope,...values);}
+  warn(scope:string,...values:unknown[]):void{this.log("warn",scope,...values);}
+  error(scope:string,...values:unknown[]):void{this.log("error",scope,...values);}
 }
 
-export function createDebugConsole(version: string): DebugConsole {
-  return new DebugConsole(version);
-}
+export function createDebugConsole(version:string):DebugConsole{return new DebugConsole(version);}
