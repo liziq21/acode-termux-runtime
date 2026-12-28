@@ -8,7 +8,7 @@ The plugin registers the Dart Analysis Server from Termux for Dart and Flutter p
 
 The plugin includes its own persistent debug console inside an Acode sidebar app named **Termux**. It observes Acode's existing LSP client without opening a second connection, stores bounded logs locally, and provides live viewing, copying, and clearing without a floating overlay.
 
-## Project status (0.1.33)
+## Project status (0.1.35)
 
 Project discovery scans down from Acode workspace folders and also walks upward from the active file (up to 12 ancestors). The second path is important when Acode opens an individual Dart file or does not expose a usable added-folder root. Directory entries are handled whether Acode supplies a `name` field or only a URL/stat object. The scan is bounded (depth 5, 500 directories, 100 project folders) and emits one summary containing the roots used, directories visited/listed, listing and metadata read failures, discovered project paths, and a small number of failure samples.
 
@@ -114,3 +114,10 @@ The first discovery is user-triggered from the sidebar because the plugin intent
 ### 0.1.29 SDK discovery fix
 
 Corrected the mismatch between the SDK probe's shell marker labels and the parser. Dart and Flutter paths and version output are now emitted with consistent uppercase marker names. This fixes false "not found" results when the executables are present in Termux PATH.
+
+
+## DSTerm LSP migration progress (0.1.35)
+
+The DSTerm client now exposes authenticated /lsp/start and /lsp/kill control operations. The sidebar action **验证 DSTerm LSP 会话** starts a temporary Dart Analysis Server process, validates the returned session ID and same-origin WebSocket path, and attempts to terminate that exact session in a finally cleanup path. This verifies only the HTTP control plane; it does not connect Acode to the returned WebSocket or replace the existing wslsp route.
+
+The production migration remains blocked until Acode can authenticate the DSTerm WebSocket upgrade without putting a long-lived token in the URL or disabling authentication. The existing wslsp route remains the active fallback. Connection settings now expand in normal document flow and no longer use an overlay.
