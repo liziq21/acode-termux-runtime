@@ -8,7 +8,7 @@ The plugin registers the Dart Analysis Server from Termux for Dart and Flutter p
 
 The plugin includes its own persistent debug console inside an Acode sidebar app named **Termux**. It observes Acode's existing LSP client without opening a second connection, stores bounded logs locally, and provides live viewing, copying, and clearing without a floating overlay.
 
-## Project status (0.1.25)
+## Project status (0.1.26)
 
 Project discovery scans down from Acode workspace folders and also walks upward from the active file (up to 12 ancestors). The second path is important when Acode opens an individual Dart file or does not expose a usable added-folder root. Directory entries are handled whether Acode supplies a `name` field or only a URL/stat object. The scan is bounded (depth 5, 500 directories, 100 project folders) and emits one summary containing the roots used, directories visited/listed, listing and metadata read failures, discovered project paths, and a small number of failure samples.
 
@@ -95,3 +95,8 @@ For Pub Workspace members, the shared `.dart_tool/package_config.json` is read f
 ## DSTerm runtime architecture decision (0.1.25)
 
 The preferred next-step backend is DSTerm, a unified Termux-side daemon for command execution, LSP process sessions, and later PTY sessions. This is a conditional architecture decision: authenticated WebSocket access from Acode is still an unresolved gate. The plugin must not disable authentication or put a long-lived token in a WebSocket URL to bypass it. See [the architecture decision](docs/TERMUX_RUNTIME_ARCHITECTURE.md) and [the compatibility spike](docs/DSTERM_COMPATIBILITY_SPIKE.md) for the API contract, security constraints, and manual Termux smoke test. The current wslsp path remains in place until DSTerm passes physical-device validation.
+
+
+### Experimental DSTerm connection (0.1.26)
+
+The Termux sidebar now includes a loopback-only DSTerm connection panel. It can check `/status` and run a fixed read-only probe for Termux PATH, Dart, and Flutter using `/silent-exec`. The token is held only in memory; unauthenticated mode requires explicit acknowledgement of its security risk. This is an experimental HTTP-only slice: the current wslsp LSP transport is unchanged, and physical-device validation is still required. See [DSTerm compatibility spike](docs/DSTERM_COMPATIBILITY_SPIKE.md).
