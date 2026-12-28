@@ -1,7 +1,15 @@
 import type { DebugConsole } from "./debugConsole";
 
 type ClientRecord = { id: number; serverId: string; client: any };
-type SocketRecord = { socket: WebSocket; originalSend: WebSocket["send"]; wrappedSend: WebSocket["send"] };
+type SocketRecord = {
+  socket: WebSocket;
+  originalSend: WebSocket["send"];
+  wrappedSend: WebSocket["send"];
+  onMessage: (event: MessageEvent) => void;
+  onOpen: () => void;
+  onClose: (event: CloseEvent) => void;
+  onError: () => void;
+};
 
 function socketSummary(socket: WebSocket): Record<string, unknown> {
   let url: Record<string, unknown> | null = null;
@@ -80,6 +88,7 @@ function discoverSockets(root: unknown): WebSocket[] {
 export function startTransportDiagnostics(lspApi: unknown, logs: DebugConsole): () => void {
   const manager = (lspApi as any)?.clientManager;
   const clients = new Map<object, ClientRecord>();
+  const lastSnapshots = new WeakMap<object, string>();
   const sockets = new Map<WebSocket, SocketRecord>();
   let nextClientId = 1;
   let stopped = false;
@@ -87,7 +96,7 @@ export function startTransportDiagnostics(lspApi: unknown, logs: DebugConsole): 
   const attachSocket = (socket: WebSocket, record: ClientRecord) => {
     if (sockets.has(socket)) return;
     const originalSend = socket.send;
-    const wrappedSend: WebSocket["send"] = function(data: string | ArrayBufferLike | Blob | ArrayBufferView) {
+    const wrappedSend: WebSocket["send"] = function(data: Parameters<WebSocket["send"]>[0]) {
       logs.info("bridge-ws", "outgoing frame", {
         clientId: record.id, serverId: record.serverId,
         socket: socketSummary(socket), message: messageSummary(data),
@@ -112,7 +121,7 @@ export function startTransportDiagnostics(lspApi: unknown, logs: DebugConsole): 
     socket.addEventListener("open", onOpen);
     socket.addEventListener("close", onClose);
     socket.addEventListener("error", onError);
-    sockets.set(socket, { socket, originalSend, wrappedSend });
+    sockets.set(socket, { socket, originalSend, wrappedSend, onMessage, onOpen, onClose, onError });
     logs.info("bridge-ws", "socket discovered and instrumented", {
       clientId: record.id, serverId: record.serverId, socket: socketSummary(socket),
     });
@@ -151,13 +160,18 @@ export function startTransportDiagnostics(lspApi: unknown, logs: DebugConsole): 
           }
         }
         for (const socket of discovered) attachSocket(socket, record);
-        logs.info("lsp-transport", "client transport snapshot", {
-          clientId: record.id, serverId: record.serverId,
+        const snapshot = JSON.stringify({
           connected: !!client.connected,
           state: client.state ?? client._state ?? null,
           socketCount: discovered.length,
           sockets: discovered.map(socketSummary),
         });
+        if (lastSnapshots.get(client) !== snapshot) {
+          lastSnapshots.set(client, snapshot);
+          logs.info("lsp-transport", "client transport snapshot", {
+            clientId: record.id, serverId: record.serverId, ...JSON.parse(snapshot),
+          });
+        }
       }
       for (const [client, record] of clients) {
         if (!active.has(client)) {
@@ -179,8 +193,14 @@ export function startTransportDiagnostics(lspApi: unknown, logs: DebugConsole): 
   return () => {
     stopped = true;
     clearInterval(timer);
-    for (const { socket, originalSend, wrappedSend } of sockets.values()) {
+    for (const { socket, originalSend, wrappedSend, onMessage, onOpen, onClose, onError } of sockets.values()) {
       try { if (socket.send === wrappedSend) socket.send = originalSend; } catch { /* disposed */ }
+      try {
+        socket.removeEventListener("message", onMessage);
+        socket.removeEventListener("open", onOpen);
+        socket.removeEventListener("close", onClose);
+        socket.removeEventListener("error", onError);
+      } catch { /* disposed */ }
     }
     sockets.clear();
     clients.clear();
