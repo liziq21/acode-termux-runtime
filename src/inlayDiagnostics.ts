@@ -1,7 +1,7 @@
 import type { DebugConsole } from "./debugConsole";
 import { isActiveEditorDocumentUri } from "./termuxRuntime";
 
-type WrappedClient = { client: any; original: (...args: any[]) => any; wrapped: (...args: any[]) => any };
+type WrappedClient = { client: any; original: (...args: any[]) => any; wrapped: (...args: any[]) => any; pendingCount: () => number };
 type EditorSnapshot = {
   editorId: number | null;
   fileId: string | null;
@@ -150,7 +150,7 @@ export function startInlayHintsDiagnostics(lspApi: unknown, logs: DebugConsole):
           requestId, serverId, elapsedMs: Date.now() - started,
           documentUri: params?.textDocument?.uri ?? null,
           editor: snapshot(),
-          error: error instanceof Error ? { name: error.name, message: error.message } : String(error),
+          error,
         });
         throw error;
       } finally {
@@ -166,7 +166,7 @@ export function startInlayHintsDiagnostics(lspApi: unknown, logs: DebugConsole):
     try {
       client.request = wrapped;
       if (client.request === wrapped) {
-        wrappedClients.set(client, { client, original, wrapped });
+        wrappedClients.set(client, { client, original, wrapped, pendingCount: () => pendingRequests });
         logs.info("lsp", "instrumented existing client", {
           serverId, connected: !!client.connected,
           inlayHintProvider: client.serverCapabilities?.inlayHintProvider ?? null,
@@ -180,11 +180,13 @@ export function startInlayHintsDiagnostics(lspApi: unknown, logs: DebugConsole):
     try {
       const states = manager.getActiveClients() ?? [];
       const active = new Set<string>();
+      const activeClients = new Set<object>();
       for (const state of states) {
         const id = state?.server?.id ?? "unknown";
         active.add(id);
         instrument(state);
         const client = state?.client;
+        if (client && (typeof client === "object" || typeof client === "function")) activeClients.add(client);
         const stateSnapshot = JSON.stringify({
           clientInstanceId: getClientId(client),
           connected: !!client?.connected,
@@ -196,6 +198,16 @@ export function startInlayHintsDiagnostics(lspApi: unknown, logs: DebugConsole):
           logs.info("lsp", "client state changed", { serverId: id, ...JSON.parse(stateSnapshot) });
         }
       }
+      for (const [client, record] of wrappedClients) {
+        if (!activeClients.has(client)) {
+          try { if (client.request === record.wrapped) client.request = record.original; } catch { /* disposed */ }
+          wrappedClients.delete(client);
+          logs.info("lsp", "detached diagnostics from removed client", {
+            pendingRequests: record.pendingCount(),
+            connected: !!client.connected,
+          });
+        }
+      }
       for (const id of [...lastStates.keys()]) if (!active.has(id)) {
         lastStates.delete(id);
         logs.info("lsp", "client no longer active", id);
@@ -203,9 +215,7 @@ export function startInlayHintsDiagnostics(lspApi: unknown, logs: DebugConsole):
     } catch (error) { logs.error("lsp", "client scan failed", error); }
 
     const current = snapshot();
-    const activeClient = (manager.getActiveClients() ?? []).find((state: any) =>
-      state?.server?.id === "dart-termux"
-    );
+    const activeClient = states.find((state: any) => state?.server?.id === "dart-termux");
     const editorKey = JSON.stringify({
       editorId: current.editorId,
       fileId: current.fileId,
