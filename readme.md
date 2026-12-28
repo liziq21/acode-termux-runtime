@@ -8,7 +8,7 @@ The plugin registers the Dart Analysis Server from Termux for Dart and Flutter p
 
 The plugin includes its own persistent debug console inside an Acode sidebar app named **Termux**. It observes Acode's existing LSP client without opening a second connection, stores bounded logs locally, and provides live viewing, copying, and clearing without a floating overlay.
 
-## Project status (0.1.23)
+## Project status (0.1.25)
 
 Project discovery scans down from Acode workspace folders and also walks upward from the active file (up to 12 ancestors). The second path is important when Acode opens an individual Dart file or does not expose a usable added-folder root. Directory entries are handled whether Acode supplies a `name` field or only a URL/stat object. The scan is bounded (depth 5, 500 directories, 100 project folders) and emits one summary containing the roots used, directories visited/listed, listing and metadata read failures, discovered project paths, and a small number of failure samples.
 
@@ -90,3 +90,8 @@ See [docs/ROADMAP.md](docs/ROADMAP.md) for the staged plan to expand this runtim
 ## Pub Workspace package config (0.1.24)
 
 For Pub Workspace members, the shared `.dart_tool/package_config.json` is read from the resolved workspace root (for example, `bili/.dart_tool/package_config.json`), not expected inside each member such as `bili/app/.dart_tool/`. Lookup follows Dart-Code's ancestor/workspace-root behavior and uses the exact Acode `lsDir()` entry URLs for SAF compatibility.
+
+
+## DSTerm runtime architecture decision (0.1.25)
+
+The preferred next-step backend is DSTerm, a unified Termux-side daemon for command execution, LSP process sessions, and later PTY sessions. This is a conditional architecture decision: authenticated WebSocket access from Acode is still an unresolved gate. The plugin must not disable authentication or put a long-lived token in a WebSocket URL to bypass it. See [the architecture decision](docs/TERMUX_RUNTIME_ARCHITECTURE.md) and [the compatibility spike](docs/DSTERM_COMPATIBILITY_SPIKE.md) for the API contract, security constraints, and manual Termux smoke test. The current wslsp path remains in place until DSTerm passes physical-device validation.
