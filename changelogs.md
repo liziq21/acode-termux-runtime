@@ -1,3 +1,9 @@
+## 0.1.35
+
+- Add typed, authenticated DSTerm /lsp/start and /lsp/kill client operations with strict Session ID, response, and same-origin WebSocket path validation.
+- Add a sidebar control-plane smoke test that starts and always attempts to stop a temporary Dart LSP process, without changing Acode's active LSP route or claiming WebSocket compatibility.
+- Move connection and security settings into normal document flow; remove absolute positioning, overlay stacking, and overlay shadows so expanded settings cannot cover project details or logs.
+
 ## 0.1.34
 
 - Correct malformed newline escapes introduced in the 0.1.33 UI-control styling changes; restore valid TypeScript syntax before running typecheck and build.
