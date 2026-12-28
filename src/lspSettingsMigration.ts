@@ -2,7 +2,7 @@ const DART_SERVER_ID = "dart-termux";
 const MIGRATION_SETTINGS_KEY = "liziq.termux-runtime";
 
 type AcodeSettingsApi = {
-  value: Record<string, unknown>;
+  value: object;
   get: (key: string) => unknown;
   update: (values: Record<string, unknown>, showToast?: boolean) => Promise<void>;
 };
@@ -39,7 +39,7 @@ export async function migrateLegacyInlayHintsSetting(
 
   // Acode Settings.update only updates top-level keys already present in
   // settings.value. Register the plugin-owned marker key before persisting it.
-  settings.value[MIGRATION_SETTINGS_KEY] = {
+  (settings.value as Record<string, unknown>)[MIGRATION_SETTINGS_KEY] = {
     ...state,
     inlayHintsMigrationV1: true,
   };
