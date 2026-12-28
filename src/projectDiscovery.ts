@@ -5,6 +5,7 @@ export type ProjectFolder = {
   uri: string;
   pubspec: string | null;
   hasFlutterCreate: boolean;
+  hasFlutterSdkMarkers: boolean;
   depth: number;
 };
 
@@ -128,24 +129,26 @@ export async function discoverProjects(
       const uri = toFileUri(path);
       const pubspec = await readText(fs, uri + "/pubspec.yaml");
       const hasFlutterCreate = await hasFile(fs, uri, "flutter.create");
+      const hasFlutterSdkMarkers = await hasFile(fs, uri, "bin/flutter") && await hasFile(fs, uri, "bin/cache/dart-sdk");
       let entries: FsEntry[] = [];
       try {
         entries = await (await fs(uri)).lsDir?.() ?? [];
       } catch {
         // A directory may be readable only as a file through Acode's provider.
       }
-      return {path, uri, pubspec, hasFlutterCreate, depth:item.depth, entries};
+      return {path, uri, pubspec, hasFlutterCreate, hasFlutterSdkMarkers, depth:item.depth, entries};
     }));
 
     for (const result of results) {
       if (!result) continue;
       const hasPubspec = result.pubspec !== null;
-      if (hasPubspec || result.hasFlutterCreate) {
+      if (hasPubspec || result.hasFlutterCreate || result.hasFlutterSdkMarkers) {
         projects.push({
           path: result.path,
           uri: result.uri,
           pubspec: result.pubspec,
           hasFlutterCreate: result.hasFlutterCreate,
+          hasFlutterSdkMarkers: result.hasFlutterSdkMarkers,
           depth: result.depth,
         });
       }
