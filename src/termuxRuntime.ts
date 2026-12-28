@@ -295,18 +295,55 @@ export function createTermuxRuntime(): Acode.LspRuntimeProvider {
         const client = new DstermClient(clientOptions);
         const sessionId = createDstermSessionId();
         const session = await client.startLspSession(sessionId, rootPath, command, args);
-        const endpoint = new URL(session.ws_path, client.baseUrl);
-        endpoint.protocol = "ws:";
-        if (session.ws_ticket) endpoint.searchParams.set("ticket", session.ws_ticket);
-        console.info("[Termux Runtime] Connecting to DSTerm LSP", {
-          sessionId: session.id,
-          wsPath: endpoint.pathname,
-          authenticated: client.authenticated,
-          hasOneTimeTicket: !!session.ws_ticket,
-          rootPath,
-        });
-        notify(`正在连接 DSTerm Dart LSP：${rootPath}`, 5000);
-        return { kind: "websocket", providerId: TERMUX_RUNTIME_ID, url: endpoint.toString() };
+        try {
+          const endpoint = new URL(session.ws_path, client.baseUrl);
+          endpoint.protocol = "ws:";
+          if (session.ws_ticket) endpoint.searchParams.set("ticket", session.ws_ticket);
+          console.info("[Termux Runtime] Connecting to DSTerm LSP", {
+            sessionId: session.id,
+            wsPath: endpoint.pathname,
+            authenticated: client.authenticated,
+            hasOneTimeTicket: !!session.ws_ticket,
+            rootPath,
+          });
+          notify(`正在连接 DSTerm Dart LSP：${rootPath}`, 5000);
+
+          // Acode owns the LSP client lifecycle. Its runtime connection dispose
+          // hook must terminate the matching DSTerm process when the client is
+          // replaced, the document/workspace closes, or the plugin is unloaded.
+          let disposed = false;
+          const dispose = async () => {
+            if (disposed) return;
+            disposed = true;
+            try {
+              await client.killLspSession(session.id);
+              console.info("[Termux Runtime] DSTerm LSP session stopped", { sessionId: session.id });
+            } catch (error) {
+              console.error("[Termux Runtime] Could not stop DSTerm LSP session", {
+                sessionId: session.id,
+                error,
+              });
+              throw error;
+            }
+          };
+
+          return {
+            kind: "websocket",
+            providerId: TERMUX_RUNTIME_ID,
+            url: endpoint.toString(),
+            dispose,
+          };
+        } catch (error) {
+          // The server process already exists at this point. If constructing
+          // the connection descriptor fails, do not leak that process.
+          await client.killLspSession(session.id).catch(cleanupError => {
+            console.error("[Termux Runtime] Failed to clean up an unusable DSTerm session", {
+              sessionId: session.id,
+              error: cleanupError,
+            });
+          });
+          throw error;
+        }
       }
 
       // wslsp is used only when the user has explicitly disabled DSTerm.
