@@ -21,7 +21,7 @@ export function createDstermPanel(logs: DstermPanelLogger): { element: HTMLDivEl
   settingsSummary.textContent = "连接与安全设置";
   settingsSummary.style.cssText = "cursor:pointer;opacity:.8;padding:3px 0;";
   const settingsBody = document.createElement("div");
-  settingsBody.style.cssText = "position:absolute;top:26px;left:0;right:0;z-index:30;display:flex;flex-direction:column;gap:6px;padding:8px;min-width:0;max-height:min(55vh,320px);overflow-y:auto;overscroll-behavior:contain;background:var(--popup-background, var(--background-color, inherit));color:var(--text-color, inherit);border:1px solid var(--border-color, #8888);border-radius:6px;box-shadow:0 4px 14px #0005;box-sizing:border-box;";
+  settingsBody.style.cssText = "display:none;position:absolute;top:26px;left:0;right:0;z-index:30;display:flex;flex-direction:column;gap:6px;padding:8px;min-width:0;max-height:min(55vh,320px);overflow-y:auto;overscroll-behavior:contain;background:var(--popup-background, var(--background-color, inherit));color:var(--text-color, inherit);border:1px solid var(--border-color, #8888);border-radius:6px;box-shadow:0 4px 14px #0005;box-sizing:border-box;";
 
   const endpoint = document.createElement("input");
   endpoint.type = "url";
@@ -70,7 +70,7 @@ export function createDstermPanel(logs: DstermPanelLogger): { element: HTMLDivEl
   output.style.cssText = "display:block;max-height:68px;min-height:0;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;font:10px/1.35 monospace;margin:0;padding:5px;border-radius:4px;";
 
   settingsBody.append(endpoint, token, tokenSafeLabel, warning, unsafeLabel);
-  settings.append(settingsSummary, settingsBody);
+  settings.append(settingsSummary, settingsBody);\n  settings.addEventListener("toggle", () => {\n    // Acode WebView may override the native closed-details rule with inline display styles.\n    // Explicitly remove the overlay from hit-testing and layout while collapsed.\n    settingsBody.style.display = settings.open ? "flex" : "none";\n  });
 
   const actions = document.createElement("div");
   actions.style.cssText = "display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:5px;min-width:0;";
@@ -79,7 +79,7 @@ export function createDstermPanel(logs: DstermPanelLogger): { element: HTMLDivEl
     button.type = "button";
     button.className = "btn";
     button.textContent = label;
-    button.style.cssText = "min-width:0;white-space:normal;line-height:1.25;padding:6px 4px;font-size:11px;background:transparent !important;color:inherit !important;border:1px solid var(--border-color, #8888);box-shadow:none;";
+    button.style.cssText = "min-width:0;white-space:normal;line-height:1.25;padding:6px 4px;font-size:11px;background:var(--popup-background, var(--background-color, #252525)) !important;color:var(--text-color, inherit) !important;border:1px solid var(--border-color, #8888);box-shadow:none;";
     button.addEventListener("click", onClick);
     actions.append(button);
     return button;
