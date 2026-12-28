@@ -2,7 +2,7 @@ import type { DebugConsole } from "./debugConsole";
 import { getTermuxPathForUri } from "./termuxRuntime";
 import { discoverProjects, getCachedProjects, cacheProjects, clearProjectDiscoveryCache, getUriForPathFromRoot, type ProjectFolder } from "./projectDiscovery";
 import { classifyProject, classifyWorkspace, parseAnalysisExclusions, resolvePubWorkspaceRoot, type ClassifiedProject } from "./projectClassifier";
-import { discoverProjectSdks } from "./sdkDiscovery";
+import { discoverProjectSdks, getTermuxSdkDiscovery, subscribeTermuxSdkDiscovery } from "./sdkDiscovery";
 import { readWorkspacePackageConfig } from "./packageConfig";
 
 type FileSystemApi = (url: string) => Promise<{
@@ -187,6 +187,16 @@ export function startProjectInspector(logs: DebugConsole): () => void {
       `.dart_tool/package_config.json：${packageConfigExists ? "存在" : "不存在（可能尚未执行 pub get）"}`,
       ...(packageCount===null ? [] : [`解析后的 Package 数量：${packageCount}`]),
       ...sdkInfo.details,
+      ...(() => {
+        const termuxSdk = getTermuxSdkDiscovery();
+        if (!termuxSdk) return ["Termux PATH / SDK：尚未执行 DSTerm SDK 探测。"];
+        return [
+          `Termux PATH：${termuxSdk.path || "未获取"}`,
+          `Termux Dart SDK：${termuxSdk.dart.valid ? termuxSdk.dart.version : termuxSdk.dart.path ? "已定位但版本验证失败" : "未发现"}${termuxSdk.dart.path ? ` · ${termuxSdk.dart.path}` : ""}`,
+          `Termux Flutter SDK：${termuxSdk.flutter.valid ? termuxSdk.flutter.version : termuxSdk.flutter.path ? "已定位但版本验证失败" : "未发现"}${termuxSdk.flutter.path ? ` · ${termuxSdk.flutter.path}` : ""}`,
+          `SDK 检查时间：${termuxSdk.checkedAt}`,
+        ];
+      })(),
       `LSP：${lspStatus()}`,
     ];
     logs.setProjectStatus({title:activeProject.name ? `${activeProject.name} · ${kind}` : kind,
@@ -214,12 +224,14 @@ export function startProjectInspector(logs: DebugConsole): () => void {
     listeners.push({event,listener});
   }
   schedule("plugin-start");
+  const unsubscribeSdkDiscovery=subscribeTermuxSdkDiscovery(()=>schedule("termux-sdk-discovery"));
   const lspTimer=setInterval(()=>{if(!stopped)logs.setProjectLspStatus(lspStatus());},1500);
   logs.debug("project","Workspace discovery started; bounded BFS scans Acode workspace folders");
   return ()=>{
     stopped=true;generation++;
     if(debounce)clearTimeout(debounce);
     clearInterval(lspTimer);
+    unsubscribeSdkDiscovery();
     for(const {event,listener} of listeners){try{manager.off?.(event,listener);}catch{/* unloading */}}
     logs.debug("project","Workspace discovery stopped");
   };
