@@ -8,7 +8,7 @@ The plugin registers the Dart Analysis Server from Termux for Dart and Flutter p
 
 The plugin includes its own persistent debug console inside an Acode sidebar app named **Termux**. It observes Acode's existing LSP client without opening a second connection, stores bounded logs locally, and provides live viewing, copying, and clearing without a floating overlay.
 
-## Project status (0.1.27)
+## Project status (0.1.28)
 
 Project discovery scans down from Acode workspace folders and also walks upward from the active file (up to 12 ancestors). The second path is important when Acode opens an individual Dart file or does not expose a usable added-folder root. Directory entries are handled whether Acode supplies a `name` field or only a URL/stat object. The scan is bounded (depth 5, 500 directories, 100 project folders) and emits one summary containing the roots used, directories visited/listed, listing and metadata read failures, discovered project paths, and a small number of failure samples.
 
@@ -100,3 +100,12 @@ The preferred next-step backend is DSTerm, a unified Termux-side daemon for comm
 ### Experimental DSTerm connection (0.1.26)
 
 The Termux sidebar now includes a loopback-only DSTerm connection panel. It can check `/status` and run a fixed read-only probe for Termux PATH, Dart, and Flutter using `/silent-exec`. The token is held only in memory; sending it also requires explicit confirmation that the running DSTerm build redacts request headers, because the reviewed upstream source currently traces headers. Unauthenticated mode requires explicit acknowledgement of its security risk. This is an experimental HTTP-only slice: the current wslsp LSP transport is unchanged, and physical-device validation is still required. See [DSTerm compatibility spike](docs/DSTERM_COMPATIBILITY_SPIKE.md).
+
+
+## Termux SDK discovery (0.1.28)
+
+The DSTerm sidebar now has a **发现 Termux SDK** action. It uses the existing DSTerm connection and the actual Termux shell environment to read `PATH`, resolve `dart` and `flutter` with `command -v`, and execute their version commands. Dart is validated with `dart --version`; Flutter is validated with `flutter --version --machine`. Merely finding a path or executable file is not enough to mark an SDK valid.
+
+The results show the Termux PATH, executable paths, versions, and validation failures. They are also reflected in the active project's status card, separately from project-local SDK candidates and the SDK constraints declared by `pubspec.yaml`. The probe is a fixed read-only script; it does not accept arbitrary commands, change Termux configuration, install SDKs, or start another LSP connection. The DSTerm credentials remain transient in the sidebar and are not persisted.
+
+The first discovery is user-triggered from the sidebar because the plugin intentionally does not persist the DSTerm token or silently make privileged command requests. Re-run discovery after changing Termux PATH or updating either SDK.
