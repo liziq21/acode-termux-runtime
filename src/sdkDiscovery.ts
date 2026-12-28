@@ -25,13 +25,13 @@ function normalizePath(path: string): string {
   }
   return "/" + parts.join("/");
 }
-async function exists(fs: FileSystem, project: ClassifiedProject, path: string): Promise<boolean> {
+async function exists(fs: FileSystem, anchor: ClassifiedProject, path: string): Promise<boolean> {
   try {
-    const uri = getUriForPathFromRoot(project.uri, project.path, path);
+    const uri = getUriForPathFromRoot(anchor.uri, anchor.path, path);
     return !!uri && await (await fs(uri)).exists();
   } catch { return false; }
 }
-function packageConfigFlutterRoot(config: any, packageConfigUri: string, projectPath: string): string | null {
+function packageConfigFlutterRoot(config: any, packageConfigUri: string): string | null {
   if (typeof config?.flutterRoot === "string") {
     try {
       const uri = new URL(config.flutterRoot, packageConfigUri);
@@ -54,26 +54,30 @@ function packageConfigFlutterRoot(config: any, packageConfigUri: string, project
 }
 
 /**
- * SDK lookup stage 1: validate SDKs explicitly discoverable from project-local
- * metadata. PATH and user-configured SDK commands are deferred until the
- * Termux command bridge exposes a safe environment/command API.
+ * Stage 1 of SDK discovery: validate project/workspace-local SDK candidates.
+ * PATH and configured SDK commands require a safe Termux command channel.
  */
 export async function discoverProjectSdks(
   fs: FileSystem,
   project: ClassifiedProject,
+  workspaceRoot: ClassifiedProject = project,
 ): Promise<ProjectSdkDiscovery> {
   const flutterCandidates = [
+    join(workspaceRoot.path, ".fvm/flutter_sdk"),
+    join(workspaceRoot.path, ".flutter"),
+    join(workspaceRoot.path, "vendor/flutter"),
     join(project.path, ".fvm/flutter_sdk"),
     join(project.path, ".flutter"),
     join(project.path, "vendor/flutter"),
     project.path,
+    workspaceRoot.path,
   ];
-  const packageConfigPath = join(project.path, ".dart_tool/package_config.json");
-  const packageConfigUri = getUriForPathFromRoot(project.uri, project.path, packageConfigPath);
+  const packageConfigPath = join(workspaceRoot.path, ".dart_tool/package_config.json");
+  const packageConfigUri = getUriForPathFromRoot(workspaceRoot.uri, workspaceRoot.path, packageConfigPath);
   try {
     const configText = await (await fs(packageConfigUri)).readFile("utf-8");
     const config = JSON.parse(typeof configText === "string" ? configText : new TextDecoder().decode(configText));
-    const fromPackages = packageConfigFlutterRoot(config, packageConfigUri, project.path);
+    const fromPackages = packageConfigFlutterRoot(config, packageConfigUri);
     if (fromPackages) flutterCandidates.push(fromPackages);
   } catch { /* package config may not exist yet */ }
 
@@ -101,10 +105,5 @@ export async function discoverProjectSdks(
   if (validDart[0]) details.push(`Dart SDK：项目内发现并验证 ${validDart[0]}`);
   else details.push("Dart SDK：项目内未找到独立 SDK；尚未检查 Termux PATH。");
 
-  return {
-    flutterSdk,
-    dartSdk: validDart[0] ?? null,
-    candidates: uniqueFlutterCandidates,
-    details,
-  };
+  return {flutterSdk,dartSdk:validDart[0] ?? null,candidates:uniqueFlutterCandidates,details};
 }
