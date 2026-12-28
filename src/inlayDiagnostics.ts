@@ -53,6 +53,15 @@ export function startInlayHintsDiagnostics(lspApi: unknown, logs: DebugConsole):
   let lastEditorKey = "";
   let stopped = false;
   let requestSequence = 0;
+  const clientIds = new WeakMap<object, number>();
+  let nextClientId = 1;
+
+  const getClientId = (client: any): number | null => {
+    if (!client || (typeof client !== "object" && typeof client !== "function")) return null;
+    let id = clientIds.get(client);
+    if (id === undefined) { id = nextClientId++; clientIds.set(client, id); }
+    return id;
+  };
 
   const nextEditorId = () => nextId++;
   const snapshot = () => getEditorSnapshot(editorIds, nextEditorId);
@@ -177,8 +186,10 @@ export function startInlayHintsDiagnostics(lspApi: unknown, logs: DebugConsole):
         instrument(state);
         const client = state?.client;
         const stateSnapshot = JSON.stringify({
+          clientInstanceId: getClientId(client),
           connected: !!client?.connected,
           provider: client?.serverCapabilities?.inlayHintProvider ?? null,
+          builtinInlayHintsEnabled: state?.server?.clientConfig?.builtinExtensions?.inlayHints === true,
         });
         if (lastStates.get(id) !== stateSnapshot) {
           lastStates.set(id, stateSnapshot);
@@ -192,6 +203,9 @@ export function startInlayHintsDiagnostics(lspApi: unknown, logs: DebugConsole):
     } catch (error) { logs.error("lsp", "client scan failed", error); }
 
     const current = snapshot();
+    const activeClient = (manager.getActiveClients() ?? []).find((state: any) =>
+      state?.server?.id === "dart-termux"
+    );
     const editorKey = JSON.stringify({
       editorId: current.editorId,
       fileId: current.fileId,
@@ -200,7 +214,15 @@ export function startInlayHintsDiagnostics(lspApi: unknown, logs: DebugConsole):
     });
     if (editorKey !== lastEditorKey) {
       lastEditorKey = editorKey;
-      logs.info("editor", "active editor changed", current);
+      logs.info("editor", "active editor changed", {
+        ...current,
+        activeClient: activeClient ? {
+          clientInstanceId: getClientId(activeClient.client),
+          connected: !!activeClient.client?.connected,
+          provider: activeClient.client?.serverCapabilities?.inlayHintProvider ?? null,
+          builtinInlayHintsEnabled: activeClient.server?.clientConfig?.builtinExtensions?.inlayHints === true,
+        } : null,
+      });
     }
   };
 
