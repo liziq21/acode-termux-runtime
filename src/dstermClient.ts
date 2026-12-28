@@ -25,15 +25,35 @@ export type DstermClientOptions = {
 
 export type DstermRuntimeOptions = DstermClientOptions & { enabled: boolean };
 
+const DSTERM_PREFERENCE_KEY = "liziq.termux-runtime.dsterm-enabled.v1";
 let runtimeOptions: DstermRuntimeOptions | null = null;
 
-/** Keep credentials in plugin memory only; never persist them in Acode settings. */
+function readDstermEnabledPreference(): boolean {
+  try { return localStorage.getItem(DSTERM_PREFERENCE_KEY) === "true"; }
+  catch { return false; }
+}
+
+/** Credentials remain memory-only; persist only the user's non-secret route preference. */
 export function setDstermRuntimeOptions(options: DstermRuntimeOptions | null): void {
   runtimeOptions = options ? { ...options } : null;
+  if (options) {
+    try { localStorage.setItem(DSTERM_PREFERENCE_KEY, String(options.enabled)); }
+    catch { /* Acode may disable WebView storage; the in-memory choice still works. */ }
+  }
 }
 
 export function getDstermRuntimeOptions(): DstermRuntimeOptions | null {
-  return runtimeOptions ? { ...runtimeOptions } : null;
+  if (runtimeOptions) return { ...runtimeOptions };
+  if (!readDstermEnabledPreference()) return null;
+  // Do not persist the token. After a plugin/app restart, require the user to
+  // re-enter credentials instead of silently routing back to wslsp.
+  return {
+    enabled: true,
+    baseUrl: "http://127.0.0.1:8767",
+    token: "",
+    allowUnauthenticated: false,
+    allowTokenLoggingRisk: false,
+  };
 }
 
 export function normalizeDstermBaseUrl(value: string): string {
