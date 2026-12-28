@@ -97,10 +97,16 @@ function parentAccessUri(uri:string,path:string):string {
   }catch{return toFileUri(parent);}
 }
 
+function isWithin(path:string,parent:string):boolean {
+  return path===parent||path.startsWith(parent.replace(/\/$/,"")+"/");
+}
 function getRoots(activeUri:string,addedFolders:Array<{url:string}>):Array<{path:string;uri:string}> {
   const roots=new Map<string,{path:string;uri:string}>();
+  const folders=addedFolders.map(folder=>({path:getTermuxPathForUri(folder.url),uri:folder.url}))
+    .filter((item):item is {path:string;uri:string}=>!!item.path);
   const activePath=getTermuxPathForUri(activeUri);
-  if(activePath){
+  const covered=!!activePath&&folders.some(folder=>isWithin(activePath,folder.path));
+  if(activePath&&!covered){
     let path=dirname(activePath);
     let uri=parentAccessUri(activeUri,activePath);
     for(let depth=0;depth<MAX_ACTIVE_ANCESTORS&&uri;depth++){
@@ -111,10 +117,7 @@ function getRoots(activeUri:string,addedFolders:Array<{url:string}>):Array<{path
       path=parent;
     }
   }
-  for(const folder of addedFolders){
-    const path=getTermuxPathForUri(folder.url);
-    if(path)roots.set(normalizePath(path),{path:normalizePath(path),uri:folder.url});
-  }
+  for(const folder of folders)roots.set(normalizePath(folder.path),{path:normalizePath(folder.path),uri:folder.uri});
   return [...roots.values()].filter(root=>!!root.uri);
 }
 
