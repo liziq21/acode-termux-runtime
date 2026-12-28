@@ -99,3 +99,18 @@ This code is ready for a physical-device check, but has not been run on the user
 ## Additional credential logging finding
 
 The reviewed DSTerm `src/terminal/mod.rs` configures `TraceLayer::new_for_http().make_span_with(DefaultMakeSpan::default().include_headers(true))`. This includes request headers in tracing spans. Because `X-Dsterm-Loopback` is the bearer credential, the current upstream configuration may expose it in server logs. Until this is verified/fixed, do not send a long-lived token. The plugin now requires a separate explicit checkbox confirming that the running server build redacts this header before it will attach the token. A preferred server-side mitigation is to disable request-header capture for this TraceLayer (or use a custom make-span implementation that omits/redacts `X-Dsterm-Loopback`). This is a precautionary gate; it does not claim that a patched server is already installed.
+
+
+## Plugin implementation status — 0.1.28 (Termux SDK discovery)
+
+The plugin now uses the already validated DSTerm HTTP channel for a dedicated fixed SDK probe:
+
+- Read the actual Termux shell `PATH` from the same non-interactive command environment used by DSTerm.
+- Resolve `dart` and `flutter` through `command -v`, and verify the resolved path is executable.
+- Execute `dart --version` and `flutter --version --machine`; only a successful command with a parseable version is marked valid.
+- Parse and display the Termux PATH, executable paths, versions, exit state, and validation errors.
+- Publish the in-memory result to the active project inspector, which displays Termux runtime SDKs separately from project-local candidates and pubspec constraints.
+
+The command is fixed in plugin code and contains no user-supplied shell fragments. The client allows up to 60 seconds for the server command and 65 seconds for the HTTP request to accommodate first-run Flutter initialization. It reuses the existing DSTerm client and does not create another connection or alter the wslsp LSP route.
+
+The sidebar action is user-triggered: credentials are deliberately not persisted, so the plugin cannot silently rediscover SDKs after restart. Re-run it after changing PATH or upgrading an SDK. Physical-device validation is still required for the actual DSTerm build's timeout behavior, Flutter first-run behavior, and the exact PATH returned by its command execution environment.
