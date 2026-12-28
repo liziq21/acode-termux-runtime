@@ -57,8 +57,7 @@ function messageSummary(
         summary.error = {
           code: typeof error.code === "number" || typeof error.code === "string"
             ? error.code : null,
-          message: rawMessage.replace(/[\r
-\t]+/g, " ").slice(0, 200),
+          message: rawMessage.replace(/\s+/g, " ").slice(0, 200),
           messageTruncated: rawMessage.length > 200,
         };
       }
