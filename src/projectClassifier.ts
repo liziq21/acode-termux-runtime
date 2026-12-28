@@ -80,7 +80,7 @@ export function parseAnalysisExclusions(content: string): string[] {
   const block = yamlSection(content, "exclude");
   return block.split("\n")
     .map(line => line.match(/^\s*-\s*['"]?([^'"#]+?)['"]?\s*(?:#.*)?$/)?.[1]?.trim())
-    .filter((value): value is string => !!value && !value.includes("*") || !!value && value.endsWith("/**"))
+    .filter((value): value is string => !!value && (!value.includes("*") || (value.endsWith("/**") && !value.slice(0, -3).includes("*"))))
     .map(value => value.endsWith("/**") ? value.slice(0, -3).replace(/\/$/, "") : value);
 }
 
