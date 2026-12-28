@@ -1,3 +1,10 @@
+## 0.1.37
+
+- Explain that changing the experimental DSTerm route does not replace an already-running LSP connection and requires a new LSP start.
+- Log the selected runtime route at each LSP start without exposing credentials or WebSocket tickets.
+- Distinguish an intentionally disabled DSTerm route from an unconfigured route in diagnostics.
+- Bump plugin, package, and lockfile versions together.
+
 ## 0.1.36
 
 - Add an opt-in DSTerm LSP Runtime Provider route while retaining wslsp as the default fallback.
