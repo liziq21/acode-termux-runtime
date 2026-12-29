@@ -16,9 +16,10 @@ type SidebarAppsApi = {
 const SIDEBAR_APP_ID = "termux-runtime";
 const DEFAULT_DSTERM_URL = "http://127.0.0.1:8767";
 type PluginSettingsApi = { value?: Record<string, any>; update(values: Record<string, unknown>, showToast?: boolean): void };
-type DstermPluginSettings = { enabled: boolean; baseUrl: string; allowUnauthenticated: boolean; allowTokenLoggingRisk: boolean };
+type DstermPluginSettings = { enabled: boolean; baseUrl: string; allowUnauthenticated: boolean; allowTokenLoggingRisk: boolean; verboseLsp: boolean };
 let pluginSettingsApi: PluginSettingsApi | null = null;
-let dstermSettings: DstermPluginSettings = { enabled: false, baseUrl: DEFAULT_DSTERM_URL, allowUnauthenticated: false, allowTokenLoggingRisk: false };
+let dstermSettings: DstermPluginSettings = { enabled: false, baseUrl: DEFAULT_DSTERM_URL, allowUnauthenticated: false, allowTokenLoggingRisk: false, verboseLsp: false };
+let debugConsoleInstance: ReturnType<typeof createDebugConsole> | null = null;
 
 function readInitialDstermSettings(settings: PluginSettingsApi): DstermPluginSettings {
   const saved = settings.value?.[plugin.id] ?? {};
@@ -35,6 +36,7 @@ function readInitialDstermSettings(settings: PluginSettingsApi): DstermPluginSet
     baseUrl: typeof saved.baseUrl === "string" ? saved.baseUrl : DEFAULT_DSTERM_URL,
     allowUnauthenticated: saved.allowUnauthenticated === true,
     allowTokenLoggingRisk: typeof saved.allowTokenLoggingRisk === "boolean" ? saved.allowTokenLoggingRisk : legacyAcknowledgement,
+    verboseLsp: saved.verboseLsp === true,
   };
 }
 function persistDstermSettings(): void {
@@ -70,6 +72,12 @@ function handlePluginSettingChange(key: string, value: unknown): void {
     }
     return;
   }
+  if (key === "verboseLsp") {
+    dstermSettings.verboseLsp = value === true;
+    persistDstermSettings();
+    debugConsoleInstance?.setVerboseLspEnabled(dstermSettings.verboseLsp);
+    return;
+  }
   if (key !== "enabled" && key !== "baseUrl" && key !== "allowUnauthenticated" && key !== "allowTokenLoggingRisk") return;
   if (key === "enabled") dstermSettings.enabled = value === true;
   else if (key === "baseUrl" && typeof value === "string") dstermSettings.baseUrl = value;
@@ -91,6 +99,7 @@ function createPluginSettings(settings: PluginSettingsApi) {
       { key: "clearToken", text: "清除已保存的 DSTerm Token", info: "从 Acode 加密 Secret Storage 删除 Token。", checkbox: false, value: false, category: "DSTerm Runtime" },
       { key: "allowTokenLoggingRisk", text: "确认 DSTerm 服务端已脱敏请求 Header", info: "只有确认服务端不会记录 X-Dsterm-Loopback 的值后，才允许发送长期 Token。", checkbox: dstermSettings.allowTokenLoggingRisk, value: dstermSettings.allowTokenLoggingRisk, category: "安全" },
       { key: "allowUnauthenticated", text: "允许无 Token 的本机访问（不安全）", info: "仅在 DSTerm 未启用 Token 时使用；明确接受本机跨应用访问风险。", checkbox: dstermSettings.allowUnauthenticated, value: dstermSettings.allowUnauthenticated, category: "安全" },
+      { key: "verboseLsp", text: "LSP 详细日志", info: "仅在排查 LSP 协议问题时启用；会增加日志量。", checkbox: dstermSettings.verboseLsp, value: dstermSettings.verboseLsp, category: "诊断" },
     ],
     cb: handlePluginSettingChange,
   };
@@ -111,6 +120,8 @@ class AcodePlugin {
     const alert = acode.require("alert") as (title: string, message: string, onhide?: () => void) => void;
     const logs = createDebugConsole(plugin.version);
     this.debugConsole = logs;
+    debugConsoleInstance = logs;
+    logs.setVerboseLspEnabled(dstermSettings.verboseLsp);
     logs.start();
     logs.info("plugin", "initializing", { version: plugin.version });
 
@@ -172,6 +183,7 @@ class AcodePlugin {
     this.debugConsole?.info("plugin", "plugin unmounted");
     this.debugConsole?.destroy();
     this.debugConsole = null;
+    debugConsoleInstance = null;
   }
 }
 
