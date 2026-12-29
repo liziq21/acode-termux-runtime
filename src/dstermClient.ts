@@ -217,7 +217,7 @@ export class DstermClient {
     args: string[] = ["language-server", "--protocol=lsp"],
   ): Promise<DstermLspSession> {
     if (!/^[a-zA-Z0-9._-]{1,80}$/.test(id)) throw new Error("DSTerm LSP Session ID 格式无效。");
-    if (cwd !== undefined && (!cwd.startsWith("/") || cwd.includes("\\") || cwd.includes("\0"))) {
+    if (cwd !== undefined && (!cwd.startsWith("/") || cwd.includes("\") || cwd.includes("\0"))) {
       throw new Error("DSTerm LSP 工作目录必须是有效的绝对路径。");
     }
     const response = await this.request("/lsp/start", {
@@ -321,8 +321,8 @@ export class DstermClient {
     const quoted = "'" + path.replace(/'/g, "'\\''") + "'";
     const command = [
       "file_path=" + quoted,
-      "file_path=$(realpath \\"$file_path\\") || exit 3",
-      "case \\"$file_path\\" in \\"$HOME\\"/*|\\"$PREFIX\\"/*) ;; *) exit 8 ;; esac",
+      "file_path=$(realpath \"$file_path\") || exit 3",
+      "case \"$file_path\" in \"$HOME\"/*|\"$PREFIX\"/*) ;; *) exit 8 ;; esac",
       "if [ ! -f \"$file_path\" ] || [ ! -r \"$file_path\" ]; then echo '__TR_FILE_ERROR__unreadable'; exit 4; fi",
       "file_size=$(wc -c < \"$file_path\") || exit 5",
       "case \"$file_size\" in ''|*[!0-9]*) exit 6 ;; esac",
