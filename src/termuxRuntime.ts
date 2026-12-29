@@ -306,7 +306,8 @@ export function createTermuxRuntime(): Acode.LspRuntimeProvider {
         });
         let transportHandle: ReturnType<typeof createDstermLspTransport> | null = null;
         try {
-          transportHandle = createDstermLspTransport(client, session);
+          const createdTransport = createDstermLspTransport(client, session);
+          transportHandle = createdTransport;
           console.info("[Termux Runtime] Starting reconnectable DSTerm LSP transport", {
             sessionId: session.id,
             authenticated: client.authenticated,
@@ -315,7 +316,7 @@ export function createTermuxRuntime(): Acode.LspRuntimeProvider {
             rootPath,
           });
           notify(`正在连接 DSTerm Dart LSP：${rootPath}`, 5000);
-          await transportHandle.ready;
+          await createdTransport.ready;
           console.info("[Termux Runtime] DSTerm LSP transport ready", {
             sessionId: session.id,
             rootPath,
@@ -329,7 +330,7 @@ export function createTermuxRuntime(): Acode.LspRuntimeProvider {
           const dispose = async (): Promise<void> => {
             if (disposePromise) return disposePromise;
             const disposeStartedAt = performance.now();
-            transportHandle.dispose();
+            createdTransport.dispose();
             const operation = (async () => {
               try {
                 await client.killLspSession(session.id);
@@ -358,7 +359,7 @@ export function createTermuxRuntime(): Acode.LspRuntimeProvider {
           return {
             kind: "transport",
             providerId: TERMUX_RUNTIME_ID,
-            transport: transportHandle,
+            transport: createdTransport,
             dispose,
           };
         } catch (error) {
