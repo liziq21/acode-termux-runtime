@@ -1,3 +1,8 @@
+## 0.1.48
+
+- Add an authenticated `/lsp/reconnect` client helper that requests a fresh session-scoped WebSocket ticket without starting a second Dart Analysis Server process.
+- Keep the existing Acode-owned session disposal behavior; the reconnect helper is exposed for transport reconnection and does not override Acode's lifecycle.
+
 ## 0.1.47
 
 - Record DSTerm LSP process-start and session-disposal durations to establish real startup and lifecycle timings.
