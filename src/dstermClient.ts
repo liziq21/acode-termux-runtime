@@ -128,6 +128,7 @@ export class DstermClient {
   readonly baseUrl: string;
   readonly authenticated: boolean;
   private readonly headers: Record<string, string>;
+  private runtimeHome: string | null | undefined;
 
   constructor(options: DstermClientOptions) {
     this.baseUrl = normalizeDstermBaseUrl(options.baseUrl);
@@ -314,8 +315,8 @@ export class DstermClient {
   /** Read a bounded Termux file through the authenticated command channel. */
   async readRuntimeFile(path: string, maxBytes = 4 * 1024 * 1024): Promise<Uint8Array> {
     if (!path.startsWith("/") || path.includes("\0") || !Number.isSafeInteger(maxBytes) || maxBytes < 1 || maxBytes > 4 * 1024 * 1024) throw new Error("Invalid runtime file read parameters.");
-    const status = await this.getStatus();
-    const roots = [status.home, "/data/data/com.termux/files/usr"].filter((root): root is string => typeof root === "string" && root.startsWith("/"));
+    if (this.runtimeHome === undefined) this.runtimeHome = (await this.getStatus()).home ?? null;
+    const roots = [this.runtimeHome, "/data/data/com.termux/files/usr"].filter((root): root is string => typeof root === "string" && root.startsWith("/"));
     if (!roots.some(root => path === root || path.startsWith(root.replace(/\/$/, "") + "/"))) throw new Error("Icon resource is outside Termux HOME/PREFIX.");
     const quoted = "'" + path.replace(/'/g, "'\\''") + "'";
     const command = [
