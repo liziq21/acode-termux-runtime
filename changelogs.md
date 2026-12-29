@@ -1,3 +1,11 @@
+## 0.1.109
+
+- Request Dart Semantic Tokens immediately when the active editor URI changes; keep a short 100ms debounce for edits instead of the previous 240ms delay.
+- Clear decorations and invalidate pending results on file switches so semantic marks from the previous tab cannot remain visible or be applied to the new document.
+- Validate and decode token data in one pass, reuse mark decorations for repeated token type/modifier combinations, and skip decoration rebuilds when the same document receives identical token data.
+- Keep full-token requests serialized per editor and preserve stale-response guards; no cross-file cache or document mutation is introduced.
+- Bump plugin, package, and lockfile versions together.
+
 ## 0.1.108
 
 - Reintroduce Dart Analysis Server Semantic Tokens as an additive CodeMirror decoration layer while keeping Acode's native Dart language mode intact.
