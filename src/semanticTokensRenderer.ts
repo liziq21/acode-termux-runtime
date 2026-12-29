@@ -120,7 +120,9 @@ export function createTermuxSemanticTokensExtension(options: SemanticRendererOpt
       requestId = 0;
       revision = 0;
       destroyed = false;
-      retryDelay = 900;
+      retryDelay = 1000;
+      requestInFlight = false;
+      refreshAfterRequest = false;
       lastStatus = "";
       hasLoggedProvider = false;
       hasLoggedFirstResponse = false;
@@ -165,6 +167,10 @@ export function createTermuxSemanticTokensExtension(options: SemanticRendererOpt
 
       schedule(delay = 220): void {
         if (this.destroyed) return;
+        if (this.requestInFlight) {
+          this.refreshAfterRequest = true;
+          return;
+        }
         if (this.timer) clearTimeout(this.timer);
         this.timer = setTimeout(() => {
           this.timer = null;
@@ -245,9 +251,18 @@ export function createTermuxSemanticTokensExtension(options: SemanticRendererOpt
           });
         }
 
+        // Acode's request timeout is relatively long. Do not let rapid edits
+        // queue multiple full-document requests behind one another.
+        if (this.requestInFlight) {
+          this.refreshAfterRequest = true;
+          return;
+        }
+        this.requestInFlight = true;
+        this.refreshAfterRequest = false;
         const requestId = ++this.requestId;
         const snapshotDoc = this.editor.state.doc;
         const snapshotRevision = this.revision;
+        let shouldRetry = false;
         try {
           client.sync();
           const response = await client.request("textDocument/semanticTokens/full", {
@@ -270,22 +285,57 @@ export function createTermuxSemanticTokensExtension(options: SemanticRendererOpt
 
           const result = buildDecorations(snapshotDoc, response.data, legend);
           this.editor.dispatch({ effects: setSemanticDecorations.of(result.decorations) });
-          this.retryDelay = 900;
+          this.retryDelay = 1000;
           if (!this.hasLoggedFirstResponse) {
             this.hasLoggedFirstResponse = true;
-            console.info("[Termux Runtime] Semantic-token response rendered", {
+            console.info("[Termux Runtime] Semantic-token response applied to CodeMirror", {
               tokenCount: response.data.length / 5,
               decorationCount: result.count,
               documentLength: snapshotDoc.length,
               documentLines: snapshotDoc.lines,
             });
+            // Verify that CodeMirror actually emitted the decorated spans and
+            // that the browser computed a visible foreground color.
+            setTimeout(() => {
+              if (this.destroyed) return;
+              try {
+                const element = this.editor.dom?.querySelector?.(".cm-dart-semantic-token");
+                const style = element && typeof getComputedStyle === "function"
+                  ? getComputedStyle(element)
+                  : null;
+                console.info("[Termux Runtime] Semantic-token DOM visibility probe", {
+                  spanFound: !!element,
+                  classNames: element?.className?.toString?.().slice(0, 240) ?? null,
+                  computedColor: style?.color ?? null,
+                  computedOpacity: style?.opacity ?? null,
+                  editorThemeClasses: this.editor.dom?.className?.toString?.().slice(0, 160) ?? null,
+                });
+              } catch (error) {
+                console.warn("[Termux Runtime] Semantic-token DOM visibility probe failed", {
+                  error: error instanceof Error ? error.message.slice(0, 160) : String(error).slice(0, 160),
+                });
+              }
+            }, 0);
           }
           this.lastStatus = "response-rendered";
         } catch (error) {
+          shouldRetry = true;
           const message = error instanceof Error ? error.message : String(error);
           this.reportStatus("request-error:" + message, "Dart semantic-token request failed", {
             error: message.slice(0, 240),
+            retryInMs: this.retryDelay,
           });
+        } finally {
+          this.requestInFlight = false;
+          if (this.destroyed) return;
+          if (this.refreshAfterRequest || snapshotRevision !== this.revision) {
+            this.refreshAfterRequest = false;
+            this.schedule(0);
+          } else if (shouldRetry) {
+            const delay = this.retryDelay;
+            this.retryDelay = Math.min(this.retryDelay * 2, 8000);
+            this.schedule(delay);
+          }
         }
       }
 
@@ -299,18 +349,20 @@ export function createTermuxSemanticTokensExtension(options: SemanticRendererOpt
 
     EditorView.baseTheme({
       ".cm-dart-semantic-token": { fontWeight: "inherit" },
-      "&light .cm-dart-semantic-class, &light .cm-dart-semantic-type, &light .cm-dart-semantic-interface, &light .cm-dart-semantic-enum, &light .cm-dart-semantic-struct": { color: "#267f99" },
-      "&light .cm-dart-semantic-function, &light .cm-dart-semantic-method": { color: "#795e26" },
-      "&light .cm-dart-semantic-parameter": { color: "#001080" },
-      "&light .cm-dart-semantic-property, &light .cm-dart-semantic-variable": { color: "#001080" },
-      "&light .cm-dart-semantic-enum-member, &light .cm-dart-semantic-namespace": { color: "#267f99" },
+      // A generic semantic color guarantees Dart-specific token types
+      // unknown to this renderer's named palette remain visibly distinguished.
+      "&light .cm-dart-semantic-token": { color: "#356ac3" },
+      "&dark .cm-dart-semantic-token": { color: "#82b1ff" },
+      "&light .cm-dart-semantic-class, &light .cm-dart-semantic-type, &light .cm-dart-semantic-interface, &light .cm-dart-semantic-enum, &light .cm-dart-semantic-struct, &light .cm-dart-semantic-mixin, &light .cm-dart-semantic-extension, &light .cm-dart-semantic-type-alias, &light .cm-dart-semantic-type-parameter": { color: "#267f99" },
+      "&light .cm-dart-semantic-function, &light .cm-dart-semantic-method, &light .cm-dart-semantic-constructor, &light .cm-dart-semantic-static-method": { color: "#795e26" },
+      "&light .cm-dart-semantic-parameter, &light .cm-dart-semantic-property, &light .cm-dart-semantic-variable, &light .cm-dart-semantic-field, &light .cm-dart-semantic-local-variable, &light .cm-dart-semantic-top-level-variable, &light .cm-dart-semantic-static-field": { color: "#001080" },
+      "&light .cm-dart-semantic-enum-member, &light .cm-dart-semantic-enum-constant, &light .cm-dart-semantic-namespace, &light .cm-dart-semantic-annotation": { color: "#267f99" },
       "&light .cm-dart-semantic-mod-readonly": { fontStyle: "italic" },
       "&light .cm-dart-semantic-mod-deprecated": { textDecoration: "line-through" },
-      "&dark .cm-dart-semantic-class, &dark .cm-dart-semantic-type, &dark .cm-dart-semantic-interface, &dark .cm-dart-semantic-enum, &dark .cm-dart-semantic-struct": { color: "#4ec9b0" },
-      "&dark .cm-dart-semantic-function, &dark .cm-dart-semantic-method": { color: "#dcdcaa" },
-      "&dark .cm-dart-semantic-parameter": { color: "#9cdcfe" },
-      "&dark .cm-dart-semantic-property, &dark .cm-dart-semantic-variable": { color: "#9cdcfe" },
-      "&dark .cm-dart-semantic-enum-member, &dark .cm-dart-semantic-namespace": { color: "#4ec9b0" },
+      "&dark .cm-dart-semantic-class, &dark .cm-dart-semantic-type, &dark .cm-dart-semantic-interface, &dark .cm-dart-semantic-enum, &dark .cm-dart-semantic-struct, &dark .cm-dart-semantic-mixin, &dark .cm-dart-semantic-extension, &dark .cm-dart-semantic-type-alias, &dark .cm-dart-semantic-type-parameter": { color: "#4ec9b0" },
+      "&dark .cm-dart-semantic-function, &dark .cm-dart-semantic-method, &dark .cm-dart-semantic-constructor, &dark .cm-dart-semantic-static-method": { color: "#dcdcaa" },
+      "&dark .cm-dart-semantic-parameter, &dark .cm-dart-semantic-property, &dark .cm-dart-semantic-variable, &dark .cm-dart-semantic-field, &dark .cm-dart-semantic-local-variable, &dark .cm-dart-semantic-top-level-variable, &dark .cm-dart-semantic-static-field": { color: "#9cdcfe" },
+      "&dark .cm-dart-semantic-enum-member, &dark .cm-dart-semantic-enum-constant, &dark .cm-dart-semantic-namespace, &dark .cm-dart-semantic-annotation": { color: "#4ec9b0" },
       "&dark .cm-dart-semantic-mod-readonly": { fontStyle: "italic" },
       "&dark .cm-dart-semantic-mod-deprecated": { textDecoration: "line-through" },
     }),

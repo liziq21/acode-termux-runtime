@@ -497,6 +497,13 @@
 
 # Changelogs
 
+## 0.1.99
+- Serialize full-document Semantic Tokens requests per editor and coalesce document changes while a request is pending.
+- Retry failed semantic-token requests with bounded exponential backoff, preserving existing decorations while recovering.
+- Expand light/dark semantic-token styles to cover Dart Analysis Server token categories and provide a visible fallback style.
+- Verify the first successful response at the CodeMirror DOM/computed-style layer so protocol success is not mistaken for visible highlighting.
+
+
 ## 0.1.15
 
 - Trace active CodeMirror view identity and observe `EditorView.setState()` calls to identify EditorState restore/reset boundaries during tab switches.
