@@ -5,7 +5,7 @@ import { startEditorDiagnostics } from "./editorDiagnostics";
 import { startInlayHintsDiagnostics } from "./inlayDiagnostics";
 import { startTransportDiagnostics } from "./transportDiagnostics";
 import { startProjectInspector } from "./projectInspector";
-import { registerTermuxDartServer, restartTermuxDartLspWhenReady, setRuntimeUi, unregisterTermuxDartServer } from "./termuxRuntime";
+import { registerTermuxDartServer, restartTermuxDartLsp, restartTermuxDartLspWhenReady, setRuntimeUi, unregisterTermuxDartServer } from "./termuxRuntime";
 import { initializeDstermSecretStorage, setDstermRuntimeOptions } from "./dstermClient";
 
 type SidebarAppsApi = {
