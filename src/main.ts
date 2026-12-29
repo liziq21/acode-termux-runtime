@@ -28,8 +28,6 @@ function readInitialDstermSettings(settings: PluginSettingsApi): DstermPluginSet
   try {
     legacyEnabled = localStorage.getItem("liziq.termux-runtime.dsterm-enabled.v1") === "true";
     legacyAcknowledgement = localStorage.getItem("liziq.termux-runtime.dsterm-header-redaction-ack.v1") === "true";
-    localStorage.removeItem("liziq.termux-runtime.dsterm-enabled.v1");
-    localStorage.removeItem("liziq.termux-runtime.dsterm-header-redaction-ack.v1");
   } catch { /* Safe defaults apply when storage is unavailable. */ }
   return {
     enabled: typeof saved.enabled === "boolean" ? saved.enabled : legacyEnabled,
@@ -40,7 +38,16 @@ function readInitialDstermSettings(settings: PluginSettingsApi): DstermPluginSet
   };
 }
 function persistDstermSettings(): void {
-  pluginSettingsApi?.update({ [plugin.id]: { ...dstermSettings } }, false);
+  if (!pluginSettingsApi) return;
+  try {
+    pluginSettingsApi.update({ [plugin.id]: { ...dstermSettings } }, false);
+    try {
+      localStorage.removeItem("liziq.termux-runtime.dsterm-enabled.v1");
+      localStorage.removeItem("liziq.termux-runtime.dsterm-header-redaction-ack.v1");
+    } catch { /* Legacy keys are harmless once the Acode settings copy succeeds. */ }
+  } catch (error) {
+    console.error("[Termux Runtime] Could not persist DSTerm plugin settings", error);
+  }
 }
 function applyDstermSettings(): void {
   const token = getDstermStoredToken();
