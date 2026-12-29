@@ -277,21 +277,25 @@ export function startInlayHintsDiagnostics(lspApi: unknown, logs: DebugConsole):
       const activeClients = new Set<any>();
       for (const state of states) {
         const id = state?.server?.id ?? "unknown";
-        active.add(id);
         instrument(state);
         const client = state?.client;
         if (client && (typeof client === "object" || typeof client === "function")) activeClients.add(client);
+        const clientInstanceId = getClientId(client);
+        const dstermSessionId = state?.transport?.dstermSessionId ?? null;
+        const stateKey = `${id}::${state?.rootUri ?? ""}::${clientInstanceId ?? "unknown"}`;
+        active.add(stateKey);
         const stateSnapshot = JSON.stringify({
-          clientInstanceId: getClientId(client),
+          clientInstanceId,
+          rootUri: state?.rootUri ?? null,
           connected: !!client?.connected,
           provider: client?.serverCapabilities?.inlayHintProvider ?? null,
-          dstermSessionId: state?.transport?.dstermSessionId ?? null,
-          transportKind: state?.transport?.dstermSessionId ? "dsterm" : "unknown",
+          dstermSessionId,
+          transportKind: dstermSessionId ? "dsterm" : "unknown",
           builtinInlayHintsEnabled: state?.server?.clientConfig?.builtinExtensions?.inlayHints === true,
         });
-        if (lastStates.get(id) !== stateSnapshot) {
-          lastStates.set(id, stateSnapshot);
-          logs.info("lsp", "client state changed", { serverId: id, ...JSON.parse(stateSnapshot) });
+        if (lastStates.get(stateKey) !== stateSnapshot) {
+          lastStates.set(stateKey, stateSnapshot);
+          logs.info("lsp", "client state changed", { serverId: id, stateKey, ...JSON.parse(stateSnapshot) });
         }
       }
       for (const [client, record] of wrappedClients) {
@@ -305,14 +309,24 @@ export function startInlayHintsDiagnostics(lspApi: unknown, logs: DebugConsole):
           });
         }
       }
-      for (const id of [...lastStates.keys()]) if (!active.has(id)) {
-        lastStates.delete(id);
-        logs.info("lsp", "client no longer active", id);
+      for (const stateKey of [...lastStates.keys()]) if (!active.has(stateKey)) {
+        lastStates.delete(stateKey);
+        logs.info("lsp", "client no longer active", stateKey);
       }
     } catch (error) { logs.error("lsp", "client scan failed", error); }
 
     const current = snapshot();
-    const activeClient = states.find((state: any) => state?.server?.id === "dart-termux");
+    const activeDartClients = states
+      .filter((state: any) => state?.server?.id === "dart-termux")
+      .map((state: any) => ({
+        clientInstanceId: getClientId(state.client),
+        rootUri: state.rootUri ?? null,
+        connected: !!state.client?.connected,
+        provider: state.client?.serverCapabilities?.inlayHintProvider ?? null,
+        dstermSessionId: state.transport?.dstermSessionId ?? null,
+        transportKind: state.transport?.dstermSessionId ? "dsterm" : "unknown",
+        builtinInlayHintsEnabled: state.server?.clientConfig?.builtinExtensions?.inlayHints === true,
+      }));
     const editorKey = JSON.stringify({
       editorId: current.editorId,
       fileId: current.fileId,
@@ -323,14 +337,7 @@ export function startInlayHintsDiagnostics(lspApi: unknown, logs: DebugConsole):
       lastEditorKey = editorKey;
       logs.info("editor", "active editor changed", {
         ...current,
-        activeClient: activeClient ? {
-          clientInstanceId: getClientId(activeClient.client),
-          connected: !!activeClient.client?.connected,
-          provider: activeClient.client?.serverCapabilities?.inlayHintProvider ?? null,
-          dstermSessionId: activeClient.transport?.dstermSessionId ?? null,
-          transportKind: activeClient.transport?.dstermSessionId ? "dsterm" : "unknown",
-          builtinInlayHintsEnabled: activeClient.server?.clientConfig?.builtinExtensions?.inlayHints === true,
-        } : null,
+        activeDartClients,
       });
     }
   };
