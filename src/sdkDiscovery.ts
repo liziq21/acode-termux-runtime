@@ -10,7 +10,6 @@ type FileSystem = (url: string) => Promise<{
 export type ProjectSdkDiscovery = {
   flutterSdk: string | null;
   dartSdk: string | null;
-  candidates: string[];
   details: string[];
 };
 
@@ -116,7 +115,7 @@ export async function discoverProjectSdks(
   if (validDart[0]) details.push(`Dart SDK：项目内发现并验证 ${validDart[0]}`);
   else details.push("Dart SDK：项目内未找到独立 SDK；尚未检查 Termux PATH。");
 
-  return {flutterSdk,dartSdk:validDart[0] ?? null,candidates:uniqueFlutterCandidates,details};
+  return {flutterSdk,dartSdk:validDart[0] ?? null,details};
 }
 
 
