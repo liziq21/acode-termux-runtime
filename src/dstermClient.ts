@@ -1,5 +1,3 @@
-export type DstermStatus = Record<string, unknown>;
-
 export type SilentExecResult = {
   type: "silent_exec_result";
   id: string;
