@@ -300,14 +300,38 @@ export function createTermuxSemanticTokensExtension(options: SemanticRendererOpt
               if (this.destroyed) return;
               try {
                 const element = this.editor.dom?.querySelector?.(".cm-dart-semantic-token");
+                const walker = element?.ownerDocument?.createTreeWalker?.(element, 4);
+                const textNode = walker?.nextNode?.() as Text | null;
+                const textElement = textNode?.parentElement ?? null;
+                const ancestorStyles: Array<{ tag: string; classes: string; color: string }> = [];
+                let current = textElement;
+                while (current && element?.contains(current) && ancestorStyles.length < 6) {
+                  const currentStyle = typeof getComputedStyle === "function"
+                    ? getComputedStyle(current)
+                    : null;
+                  ancestorStyles.push({
+                    tag: current.tagName.toLowerCase(),
+                    classes: current.className?.toString?.().slice(0, 180) ?? "",
+                    color: currentStyle?.color ?? "",
+                  });
+                  if (current === element) break;
+                  current = current.parentElement;
+                }
                 const style = element && typeof getComputedStyle === "function"
                   ? getComputedStyle(element)
+                  : null;
+                const textStyle = textElement && typeof getComputedStyle === "function"
+                  ? getComputedStyle(textElement)
                   : null;
                 console.info("[Termux Runtime] Semantic-token DOM visibility probe", {
                   spanFound: !!element,
                   classNames: element?.className?.toString?.().slice(0, 240) ?? null,
                   computedColor: style?.color ?? null,
-                  computedOpacity: style?.opacity ?? null,
+                  textElementFound: !!textElement,
+                  textElementClasses: textElement?.className?.toString?.().slice(0, 180) ?? null,
+                  textComputedColor: textStyle?.color ?? null,
+                  ancestorStyles,
+                  computedOpacity: textStyle?.opacity ?? style?.opacity ?? null,
                   editorThemeClasses: this.editor.dom?.className?.toString?.().slice(0, 160) ?? null,
                 });
               } catch (error) {
@@ -365,6 +389,11 @@ export function createTermuxSemanticTokensExtension(options: SemanticRendererOpt
       "&dark .cm-dart-semantic-enum-member, &dark .cm-dart-semantic-enum-constant, &dark .cm-dart-semantic-namespace, &dark .cm-dart-semantic-annotation": { color: "#4ec9b0" },
       "&dark .cm-dart-semantic-mod-readonly": { fontStyle: "italic" },
       "&dark .cm-dart-semantic-mod-deprecated": { textDecoration: "line-through" },
+      // Syntax highlighting may create nested spans inside our mark. Force
+      // those inner spans to inherit the semantic token's foreground color;
+      // otherwise their more-specific syntax color hides the LSP color.
+      "&light .cm-dart-semantic-token *": { color: "inherit" },
+      "&dark .cm-dart-semantic-token *": { color: "inherit" },
     }),
   ];
 

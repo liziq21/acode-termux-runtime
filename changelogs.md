@@ -497,6 +497,11 @@
 
 # Changelogs
 
+## 0.1.100
+- Ensure semantic-token foreground colors remain visible when CodeMirror syntax highlighting creates nested spans inside semantic marks.
+- Extend the DOM probe to report the actual text-bearing descendant's computed color and its bounded ancestor style chain.
+- Keep source text and token contents out of diagnostics.
+
 ## 0.1.99
 - Serialize full-document Semantic Tokens requests per editor and coalesce document changes while a request is pending.
 - Retry failed semantic-token requests with bounded exponential backoff, preserving existing decorations while recovering.
