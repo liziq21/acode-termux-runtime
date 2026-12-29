@@ -93,9 +93,8 @@ export function startInlayHintsDiagnostics(lspApi: unknown, logs: DebugConsole):
     let pendingRequests = 0;
     const queues = new Map<string, InlayRequestQueue>();
 
-    const execute = async (thisArg: any, args: any[]): Promise<any> => {
-      const [method, params] = args;
-      const requestId = ++requestSequence;
+    const execute = async (thisArg: any, args: any[], requestId: number): Promise<any> => {
+      const [, params] = args;
       const started = Date.now();
       const before = snapshot();
       pendingRequests++;
@@ -191,7 +190,7 @@ export function startInlayHintsDiagnostics(lspApi: unknown, logs: DebugConsole):
     const runNext = (uri: string, queue: InlayRequestQueue, item: PendingInlayRequest): void => {
       void (async () => {
         try {
-          item.resolve(await execute(item.thisArg, item.args));
+          item.resolve(await execute(item.thisArg, item.args, item.requestId));
         } catch (error) {
           item.reject(error);
         } finally {
