@@ -166,8 +166,17 @@ export function createDstermLspTransport(
       invalidateSession("Dart Analysis Server rejected the initialize request", rpc?.error);
     } else if (rpc?.error?.code === -32002) {
       invalidateSession("Dart Analysis Server reported a request before initialize completed", rpc.error);
-    } else if (initializeSucceeded && socket?.readyState === WebSocket.OPEN) {
-      flushOutbound(socket);
+    } else if (initializeSucceeded) {
+      // Let Acode's initialize-response continuation send the mandatory
+      // "initialized" notification before any pre-initialize messages held
+      // in the queue are released.
+      queueMicrotask(() => {
+        const activeSocket = socket;
+        if (!disposed && !sessionLost && initializeCompleted &&
+            activeSocket?.readyState === WebSocket.OPEN) {
+          flushOutbound(activeSocket);
+        }
+      });
     }
   };
 
