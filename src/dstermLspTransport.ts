@@ -13,6 +13,7 @@ export type DstermLspTransportHandle = {
 };
 
 const MAX_QUEUED_MESSAGES = 512;
+const MAX_QUEUED_MESSAGE_BYTES = 16 * 1024 * 1024;
 const CONNECT_ATTEMPT_TIMEOUT_MS = 5000;
 const RECONNECT_WINDOW_MS = 25_000;
 
@@ -38,6 +39,7 @@ export function createDstermLspTransport(
 ): DstermLspTransportHandle {
   const listeners = new Set<(message: string) => void>();
   const outbound: string[] = [];
+  let outboundBytes = 0;
   let socket: WebSocket | null = null;
   let disposed = false;
   let reconnecting = false;
@@ -56,6 +58,7 @@ export function createDstermLspTransport(
       const message = outbound.shift()!;
       try {
         activeSocket.send(message);
+        outboundBytes -= message.length * 2;
       } catch (error) {
         outbound.unshift(message);
         console.error("[DSTerm LSP] Failed to flush queued editor message", error);
@@ -129,6 +132,7 @@ export function createDstermLspTransport(
         sessionId: session.id,
         connectionCount,
         queuedMessages: outbound.length,
+        queuedMessageBytes: outboundBytes,
       });
       flushOutbound(candidate);
       if (!settled) {
@@ -160,6 +164,7 @@ export function createDstermLspTransport(
           code: event.code,
           reason: event.reason,
           queuedMessages: outbound.length,
+          queuedMessageBytes: outboundBytes,
         });
         setTimeout(() => void reconnectLoop(false), 0);
       }
@@ -221,12 +226,21 @@ export function createDstermLspTransport(
           console.warn("[DSTerm LSP] Send failed; queuing message for reconnect", error);
         }
       }
-      if (outbound.length >= MAX_QUEUED_MESSAGES) {
+      const messageBytes = message.length * 2;
+      if (outbound.length >= MAX_QUEUED_MESSAGES ||
+          outboundBytes + messageBytes > MAX_QUEUED_MESSAGE_BYTES) {
         const error = new Error("DSTerm LSP reconnect queue is full; refusing to silently drop an LSP message.");
-        console.error("[DSTerm LSP]", error, { sessionId: initialSession.id, queueCapacity: MAX_QUEUED_MESSAGES });
+        console.error("[DSTerm LSP]", error, {
+          sessionId: initialSession.id,
+          queueCapacity: MAX_QUEUED_MESSAGES,
+          queuedMessages: outbound.length,
+          queuedMessageBytes: outboundBytes,
+          queueByteLimit: MAX_QUEUED_MESSAGE_BYTES,
+        });
         throw error;
       }
       outbound.push(message);
+      outboundBytes += messageBytes;
     },
     subscribe(handler): void {
       listeners.add(handler);
@@ -250,6 +264,7 @@ export function createDstermLspTransport(
         activeSocket.close(1000, "Acode LSP transport disposed");
       }
       outbound.length = 0;
+      outboundBytes = 0;
       listeners.clear();
       if (!readySettled) {
         readySettled = true;
