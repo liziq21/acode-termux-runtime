@@ -1,3 +1,9 @@
+## 0.1.86
+
+- Remove all Inlay Hints request interception and the ClientManager extension-fetch hook; diagnostics now observe editor/client state and hint DOM mutations passively without changing LSP request timing or response values.
+- Reduce passive client polling to 500ms and retain editor lifecycle snapshots.
+- Bump plugin, package, and lockfile versions together.
+
 ## 0.1.85
 
 - Remove per-document Inlay Hints request serialization and queued-request coalescing; forward each request directly to the existing LSP client while retaining diagnostics and stale-response checks.
