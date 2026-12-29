@@ -1,0 +1,260 @@
+import { DstermClient, DstermLspSession } from "./dstermClient";
+
+export type DstermLspMessageTransport = {
+  send(message: string): void;
+  subscribe(handler: (message: string) => void): void;
+  unsubscribe(handler: (message: string) => void): void;
+};
+
+export type DstermLspTransportHandle = {
+  transport: DstermLspMessageTransport;
+  ready: Promise<void>;
+  dispose(): void;
+};
+
+const MAX_QUEUED_MESSAGES = 512;
+const CONNECT_ATTEMPT_TIMEOUT_MS = 5000;
+const RECONNECT_WINDOW_MS = 25_000;
+
+function sleep(ms: number): Promise<void> {
+  return new Promise(resolve => setTimeout(resolve, ms));
+}
+
+function websocketUrl(client: DstermClient, session: DstermLspSession): string {
+  const endpoint = new URL(session.ws_path, client.baseUrl);
+  endpoint.protocol = endpoint.protocol === "https:" ? "wss:" : "ws:";
+  if (session.ws_ticket) endpoint.searchParams.set("ticket", session.ws_ticket);
+  return endpoint.toString();
+}
+
+/**
+ * Acode's transport handle owns the editor-facing message stream while the
+ * DSTerm WebSocket is replaceable. On disconnect, ask DSTerm for a fresh
+ * one-time ticket and reconnect to the same server-side process session.
+ */
+export function createDstermLspTransport(
+  client: DstermClient,
+  initialSession: DstermLspSession,
+): DstermLspTransportHandle {
+  const listeners = new Set<(message: string) => void>();
+  const outbound: string[] = [];
+  let socket: WebSocket | null = null;
+  let disposed = false;
+  let reconnecting = false;
+  let connectionCount = 0;
+  let readySettled = false;
+  let resolveReady!: () => void;
+  let rejectReady!: (error: Error) => void;
+
+  const ready = new Promise<void>((resolve, reject) => {
+    resolveReady = resolve;
+    rejectReady = reject;
+  });
+
+  const flushOutbound = (activeSocket: WebSocket): void => {
+    while (outbound.length > 0 && activeSocket.readyState === WebSocket.OPEN) {
+      const message = outbound.shift()!;
+      try {
+        activeSocket.send(message);
+      } catch (error) {
+        outbound.unshift(message);
+        console.error("[DSTerm LSP] Failed to flush queued editor message", error);
+        activeSocket.close();
+        return;
+      }
+    }
+  };
+
+  const deliver = (data: unknown): void => {
+    let message: string | null = null;
+    if (typeof data === "string") {
+      message = data;
+    } else if (data instanceof ArrayBuffer) {
+      message = new TextDecoder().decode(data);
+    } else if (ArrayBuffer.isView(data)) {
+      message = new TextDecoder().decode(data);
+    }
+    if (message === null) {
+      console.warn("[DSTerm LSP] Ignored an unsupported WebSocket message payload", {
+        payloadType: Object.prototype.toString.call(data),
+      });
+      return;
+    }
+    for (const listener of listeners) {
+      try { listener(message); }
+      catch (error) { console.error("[DSTerm LSP] Message subscriber failed", error); }
+    }
+  };
+
+  const connectOnce = (session: DstermLspSession): Promise<boolean> => new Promise(resolve => {
+    if (disposed) {
+      resolve(false);
+      return;
+    }
+
+    let candidate: WebSocket;
+    try {
+      candidate = new WebSocket(websocketUrl(client, session));
+    } catch (error) {
+      console.warn("[DSTerm LSP] Could not construct WebSocket", error);
+      resolve(false);
+      return;
+    }
+
+    let opened = false;
+    let settled = false;
+    const timeout = setTimeout(() => {
+      if (!opened) {
+        settled = true;
+        try { candidate.close(); } catch { /* already closed */ }
+        resolve(false);
+      }
+    }, CONNECT_ATTEMPT_TIMEOUT_MS);
+
+    candidate.onmessage = event => deliver(event.data);
+    candidate.onopen = () => {
+      opened = true;
+      clearTimeout(timeout);
+      if (disposed) {
+        candidate.close(1000, "transport disposed");
+        if (!settled) {
+          settled = true;
+          resolve(false);
+        }
+        return;
+      }
+      socket = candidate;
+      connectionCount += 1;
+      console.info("[DSTerm LSP] WebSocket connected", {
+        sessionId: session.id,
+        connectionCount,
+        queuedMessages: outbound.length,
+      });
+      flushOutbound(candidate);
+      if (!settled) {
+        settled = true;
+        resolve(true);
+      }
+    };
+    candidate.onerror = event => {
+      console.warn("[DSTerm LSP] WebSocket transport error", {
+        sessionId: session.id,
+        connectionCount,
+        event,
+      });
+      if (!opened) {
+        try { candidate.close(); } catch { /* close event will settle */ }
+      }
+    };
+    candidate.onclose = event => {
+      clearTimeout(timeout);
+      const wasCurrent = socket === candidate;
+      if (wasCurrent) socket = null;
+      if (!opened && !settled) {
+        settled = true;
+        resolve(false);
+      }
+      if (wasCurrent && !disposed) {
+        console.warn("[DSTerm LSP] WebSocket disconnected; reconnecting the existing server session", {
+          sessionId: session.id,
+          code: event.code,
+          reason: event.reason,
+          queuedMessages: outbound.length,
+        });
+        void reconnectLoop(false);
+      }
+    };
+  });
+
+  const reconnectLoop = async (useInitialSession: boolean): Promise<void> => {
+    if (reconnecting || disposed) return;
+    reconnecting = true;
+    const deadline = Date.now() + RECONNECT_WINDOW_MS;
+    let attempt = 0;
+    let first = useInitialSession;
+    try {
+      while (!disposed && Date.now() < deadline) {
+        let session = initialSession;
+        try {
+          if (!first) session = await client.reconnectLspSession(initialSession.id);
+          if (await connectOnce(session)) {
+            if (!readySettled) {
+              readySettled = true;
+              resolveReady();
+            }
+            return;
+          }
+        } catch (error) {
+          console.warn("[DSTerm LSP] Reconnect attempt failed", {
+            sessionId: initialSession.id,
+            attempt: attempt + 1,
+            error,
+          });
+        }
+        first = false;
+        attempt += 1;
+        await sleep(Math.min(250 * (2 ** Math.min(attempt, 3)), 2000));
+      }
+      if (!disposed && !readySettled) {
+        readySettled = true;
+        rejectReady(new Error("DSTerm LSP WebSocket did not become ready within the reconnect window."));
+      } else if (!disposed) {
+        console.error("[DSTerm LSP] Reconnect window expired; the server session may have been reaped", {
+          sessionId: initialSession.id,
+          reconnectWindowMs: RECONNECT_WINDOW_MS,
+          attempts: attempt,
+        });
+      }
+    } finally {
+      reconnecting = false;
+    }
+  };
+
+  const transport: DstermLspMessageTransport = {
+    send(message: string): void {
+      if (disposed) throw new Error("DSTerm LSP transport is disposed.");
+      if (socket?.readyState === WebSocket.OPEN) {
+        try {
+          socket.send(message);
+          return;
+        } catch (error) {
+          console.warn("[DSTerm LSP] Send failed; queuing message for reconnect", error);
+        }
+      }
+      if (outbound.length >= MAX_QUEUED_MESSAGES) {
+        const error = new Error("DSTerm LSP reconnect queue is full; refusing to silently drop an LSP message.");
+        console.error("[DSTerm LSP]", error, { sessionId: initialSession.id, queueCapacity: MAX_QUEUED_MESSAGES });
+        throw error;
+      }
+      outbound.push(message);
+    },
+    subscribe(handler): void {
+      listeners.add(handler);
+    },
+    unsubscribe(handler): void {
+      listeners.delete(handler);
+    },
+  };
+
+  void reconnectLoop(true);
+
+  return {
+    transport,
+    ready,
+    dispose(): void {
+      if (disposed) return;
+      disposed = true;
+      const activeSocket = socket;
+      socket = null;
+      if (activeSocket && activeSocket.readyState < WebSocket.CLOSING) {
+        activeSocket.close(1000, "Acode LSP transport disposed");
+      }
+      outbound.length = 0;
+      listeners.clear();
+      if (!readySettled) {
+        readySettled = true;
+        rejectReady(new Error("DSTerm LSP transport was disposed before becoming ready."));
+      }
+    },
+  };
+}
