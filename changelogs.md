@@ -1,3 +1,9 @@
+## 0.1.77
+
+- Improve inline previews for both Flutter `Icons.*` and `Symbols.*` references with a compact, theme-neutral glyph chip and richer accessible hover details (font family and Unicode code point).
+- Recognize Material Symbols font families using either single- or double-quoted declarations and preserve the Outlined, Rounded, and Sharp variants.
+- Ignore Dart line comments, nested block comments, and quoted/raw/triple-quoted strings when detecting icon references, preventing false previews in non-code text.
+
 ## 0.1.76
 
 - Stop treating shell `test -r` as the file-read authority; attempt the bounded Base64 read directly so actual read errors are returned by the command.
