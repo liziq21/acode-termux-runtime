@@ -1,3 +1,9 @@
+## 0.1.70
+
+- Fix icon metadata and font discovery on Android SAF by traversing directories with the exact child document URIs returned by Acode's `lsDir()`; never synthesize inaccessible sibling document URIs or fall back to Termux-private `file://` paths.
+- Cache resolved SAF document URIs for the active workspace and expose actionable directory traversal / file read diagnostics.
+- Bump plugin, package, manifest, and lockfile versions together.
+
 ## 0.1.69
 
 - Add opt-in inline previews for Flutter `Icons.*` and `material_symbols_icons` `Symbols.*` references in Dart source using CodeMirror decorations; source text is never modified.
