@@ -169,6 +169,39 @@ export class DstermClient {
     }
   }
 
+  /** Read a Termux-owned file through DSTerm's authenticated, path-restricted API. */
+  async readRuntimeFile(path: string): Promise<string | ArrayBuffer> {
+    if (!path.startsWith("/") || path.includes("\\") || path.includes("\0")) {
+      throw new Error("DSTerm runtime file path must be an absolute Termux path.");
+    }
+    const response = await this.request(
+      "/runtime/read-file?path=" + encodeURIComponent(path),
+      { method: "GET" },
+      10000,
+    );
+    const body = await response.text();
+    if (!response.ok) {
+      throw new Error(`DSTerm /runtime/read-file returned HTTP ${response.status}: ${body.slice(0, 300)}`);
+    }
+    let parsed: unknown;
+    try { parsed = JSON.parse(body); }
+    catch { throw new Error("DSTerm runtime file response was not valid JSON."); }
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+      throw new Error("DSTerm runtime file response has an invalid shape.");
+    }
+    const value = parsed as Record<string, unknown>;
+    if (value.encoding === "utf-8" && typeof value.content === "string") {
+      return value.content;
+    }
+    if (value.encoding === "base64" && typeof value.content === "string") {
+      const binary = atob(value.content);
+      const bytes = new Uint8Array(binary.length);
+      for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+      return bytes.buffer;
+    }
+    throw new Error("DSTerm runtime file response has an unsupported encoding.");
+  }
+
   async startLspSession(
     id: string,
     cwd?: string,
