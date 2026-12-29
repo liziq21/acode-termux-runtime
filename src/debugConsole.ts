@@ -1,3 +1,5 @@
+import { DstermClient, getDstermRuntimeOptions } from "./dstermClient";
+import { parseTermuxSdkProbe, setTermuxSdkDiscovery } from "./sdkDiscovery";
 export type DebugLevel = "debug" | "info" | "warn" | "error";
 export type DebugEntry = { time: string; level: DebugLevel; scope: string; message: string };
 export type ProjectStatus = { title: string; subtitle: string; details: string[] };
@@ -158,6 +160,7 @@ export class DebugConsole {
     verboseText.textContent = "LSP 详细日志";
     verboseLabel.append(verbose,verboseText);
     toolbar.append(count,verboseLabel,
+      makeButton("发现 Termux SDK",()=>void this.discoverTermuxSdk()),
       makeButton("复制项目信息",()=>void this.copyProjectStatus()),
       makeButton("复制关键日志",()=>void this.copyKeyLogs()),
       makeButton("复制筛选结果",()=>void this.copy()),
@@ -306,6 +309,28 @@ export class DebugConsole {
     this.entries=[];this.persist();this.render();
   }
 
+  private async discoverTermuxSdk(): Promise<void> {
+    const options = getDstermRuntimeOptions();
+    if (!options) {
+      this.warn("sdk", "请先在 Acode 插件设置中配置 DSTerm。");
+      return;
+    }
+    try {
+      const { enabled: _enabled, ...clientOptions } = options;
+      const result = await new DstermClient(clientOptions).executeSdkDiscoveryProbe();
+      const discovery = parseTermuxSdkProbe(result);
+      setTermuxSdkDiscovery(discovery);
+      this.info("sdk", "Termux SDK discovery completed", {
+        dartValid: discovery.dart.valid,
+        flutterValid: discovery.flutter.valid,
+        dartPath: discovery.dart.path,
+        flutterPath: discovery.flutter.path,
+        timedOut: discovery.timedOut,
+      });
+    } catch (error) {
+      this.error("sdk", "Termux SDK discovery failed", error);
+    }
+  }
   private async copyProjectStatus(): Promise<void> {
     const textToCopy=[this.projectStatus.title,this.projectStatus.subtitle,...this.projectStatus.details]
       .filter(Boolean).join("\n");
