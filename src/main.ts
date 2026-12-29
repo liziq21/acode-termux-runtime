@@ -70,7 +70,7 @@ class AcodePlugin {
     this.stopProjectInspector?.();
     this.stopProjectInspector = null;
     const lsp = acode.require("lsp");
-    unregisterTermuxDartServer(lsp);
+    await unregisterTermuxDartServer(lsp);
     setDstermRuntimeOptions(null);
     try { this.sidebarApps?.remove(SIDEBAR_APP_ID); }
     catch (error) { this.debugConsole?.warn("ui", "could not remove Termux sidebar app", error); }
