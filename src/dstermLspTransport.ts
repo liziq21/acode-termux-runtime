@@ -273,7 +273,7 @@ export function createDstermLspTransport(
               activeSession = await client.reconnectLspSession(activeSession.id);
             } catch (error) {
               const message = error instanceof Error ? error.message : String(error);
-              if (/HTTP 404\\b/.test(message)) {
+              if (/HTTP 404\b/.test(message)) {
                 invalidateSession("the server-side process session no longer exists", error);
                 return;
               }
