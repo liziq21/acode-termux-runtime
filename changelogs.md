@@ -1,3 +1,8 @@
+## 0.1.78
+
+- Remove the decorative box around inline Flutter icon previews so the editor shows only one unobtrusive glyph beside each `Icons.*` or `Symbols.*` reference.
+- Replace the text-only native hover title with a visual tooltip containing a larger preview glyph, the full reference, font family, and Unicode code point.
+
 ## 0.1.77
 
 - Improve inline previews for both Flutter `Icons.*` and `Symbols.*` references with a compact, theme-neutral glyph chip and richer accessible hover details (font family and Unicode code point).
