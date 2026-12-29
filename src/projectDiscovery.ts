@@ -100,7 +100,7 @@ function parentAccessUri(uri:string,path:string):string {
 function isWithin(path:string,parent:string):boolean {
   return path===parent||path.startsWith(parent.replace(/\/$/,"")+"/");
 }
-function getRoots(activeUri:string,addedFolders:Array<{url:string}>):Array<{path:string;uri:string}> {
+export function getAccessibleTermuxRoots(activeUri:string,addedFolders:Array<{url:string}>):Array<{path:string;uri:string}> {
   const roots=new Map<string,{path:string;uri:string}>();
   const folders=addedFolders.map(folder=>({path:getTermuxPathForUri(folder.url),uri:folder.url}))
     .filter((item):item is {path:string;uri:string}=>!!item.path);
@@ -177,7 +177,7 @@ export async function discoverProjects(
   addedFolders:Array<{url:string}>,
   log:(message:string,details?:Record<string,unknown>)=>void,
 ):Promise<ProjectFolder[]>{
-  const roots=getRoots(activeUri,addedFolders);
+  const roots=getAccessibleTermuxRoots(activeUri,addedFolders);
   // Use the exact child URLs returned by Acode for file metadata reads. Do not
   // synthesize sibling document URIs from a SAF tree URI.
   const queue=roots.map(root=>({...root,depth:1}));
