@@ -1,3 +1,9 @@
+## 0.1.74
+
+- Read Flutter icon metadata and font assets from Termux HOME/PREFIX through the existing authenticated DSTerm command channel when Acode SAF cannot access Termux-private files.
+- Restrict reads to canonical files under HOME/PREFIX and 4 MiB per file; keep Acode-granted SAF as a fallback for accessible files.
+- Keep package, plugin manifest, and lockfile versions synchronized.
+
 ## 0.1.73
 
 - Verify the DSTerm wire-protocol compatibility range and advertised LSP capability before starting a Dart LSP session; fail with an actionable message instead of using an incompatible daemon.
