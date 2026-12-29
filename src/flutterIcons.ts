@@ -1,6 +1,6 @@
 import type { DebugConsole } from "./debugConsole";
 import { getTermuxPathForUri } from "./termuxRuntime";
-import { getAccessibleTermuxRoots, getEntryName, getEntryUrl, isDirectoryEntry } from "./projectDiscovery";
+import { getAccessibleTermuxRoots, getEntryName, getEntryUrl } from "./projectDiscovery";
 
 type Fs = (url: string) => Promise<{ readFile(encoding?: string): Promise<string | ArrayBuffer>; lsDir?(): Promise<any[]> }>;
 type Ref = { from: number; to: number; family: string; codepoint: number; name: string };
