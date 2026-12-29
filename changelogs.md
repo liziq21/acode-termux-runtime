@@ -1,3 +1,11 @@
+## 0.1.97
+
+- Actually attach the semantic-token CodeMirror extension to Acode's active Dart editor with the supported `StateEffect.appendConfig` mechanism; Acode's LSP client manager does not automatically install server-provided `editorExtension` values.
+- Re-attach safely after Dart file switches and editor-state restoration, using a state marker to prevent duplicate installation.
+- Add low-noise lifecycle diagnostics for renderer attachment, Dart client discovery, semantic-token capability/legend, request failures, and the first rendered response; do not log source text or LSP payloads.
+- Keep semantic-token client capability negotiation separate from editor-extension installation.
+- Bump plugin, package, and lockfile versions together.
+
 ## 0.1.96
 
 - Add Dart LSP semantic-token highlighting using the active Acode Dart client and Dart Analysis Server's full semantic-token response.

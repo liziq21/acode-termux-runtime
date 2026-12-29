@@ -36,7 +36,7 @@ function tokenClassName(value: string): string {
 function isSemanticTokensResponse(value: unknown): value is { data: number[] } {
   if (!value || typeof value !== "object") return false;
   const data = (value as { data?: unknown }).data;
-  return Array.isArray(data) && data.every(item =>
+  return Array.isArray(data) && data.length % 5 === 0 && data.every(item =>
     Number.isInteger(item) && item >= 0 && item <= 0xffffffff);
 }
 
@@ -44,19 +44,27 @@ export function createTermuxSemanticTokensExtension(options: SemanticRendererOpt
   const acodeApi = (globalThis as any).acode;
   const state = acodeApi?.require?.("@codemirror/state");
   const view = acodeApi?.require?.("@codemirror/view");
-  if (!state?.StateEffect || !state?.RangeSet || !state?.MapMode ||
+  if (!state?.StateEffect || !state?.StateField || !state?.RangeSet ||
       !view?.Decoration || !view?.ViewPlugin || !view?.EditorView) {
     throw new Error("Acode shared CodeMirror modules are unavailable; cannot install Dart semantic highlighting.");
   }
 
-  const { StateEffect, RangeSet, MapMode } = state;
+  const { StateEffect, StateField, RangeSet } = state;
   const { Decoration, EditorView, ViewPlugin } = view;
   const setSemanticDecorations = StateEffect.define();
+  const installedMarker = StateField.define({
+    create: () => true,
+    update: (value: boolean) => value,
+  });
 
-  function buildDecorations(doc: any, data: number[], legend: SemanticTokenLegend): any {
+  function buildDecorations(
+    doc: any,
+    data: number[],
+    legend: SemanticTokenLegend,
+  ): { decorations: any; count: number } {
     if (!data.length || data.length % 5 !== 0 ||
         !Array.isArray(legend.tokenTypes) || !Array.isArray(legend.tokenModifiers)) {
-      return Decoration.none;
+      return { decorations: Decoration.none, count: 0 };
     }
 
     const ranges: any[] = [];
@@ -99,7 +107,10 @@ export function createTermuxSemanticTokensExtension(options: SemanticRendererOpt
       ranges.push(Decoration.mark({ class: classes.join(" ") }).range(from, to));
     }
 
-    return ranges.length ? RangeSet.of(ranges, true) : Decoration.none;
+    return {
+      decorations: ranges.length ? RangeSet.of(ranges, true) : Decoration.none,
+      count: ranges.length,
+    };
   }
 
   const editorExtension = [
@@ -110,9 +121,21 @@ export function createTermuxSemanticTokensExtension(options: SemanticRendererOpt
       revision = 0;
       destroyed = false;
       retryDelay = 900;
+      lastStatus = "";
+      hasLoggedFirstResponse = false;
 
       constructor(readonly editor: any) {
+        console.info("[Termux Runtime] Semantic-token renderer started", {
+          documentLength: editor.state.doc.length,
+          documentLines: editor.state.doc.lines,
+        });
         this.schedule(0);
+      }
+
+      reportStatus(key: string, message: string, details: Record<string, unknown> = {}): void {
+        if (this.lastStatus === key) return;
+        this.lastStatus = key;
+        console.info("[Termux Runtime] " + message, details);
       }
 
       update(update: any): void {
@@ -172,6 +195,22 @@ export function createTermuxSemanticTokensExtension(options: SemanticRendererOpt
 
         const client = this.findClient(uri);
         if (!client) {
+          const states = options.getActiveClients() ?? [];
+          const ownState = states.find((candidate: any) =>
+            candidate?.server?.id === (options.serverId ?? "dart-termux")
+          );
+          const provider = ownState?.client?.serverCapabilities?.semanticTokensProvider;
+          const reason = !ownState ? "client-not-created"
+            : !ownState.client?.connected ? "client-not-connected"
+            : !provider ? "provider-not-advertised"
+            : "client-not-attached-to-editor";
+          this.reportStatus(reason, "Semantic-token renderer is waiting for a usable Dart LSP client", {
+            activeClientCount: states.length,
+            matchingClient: !!ownState,
+            connected: !!ownState?.client?.connected,
+            providerAdvertised: !!provider,
+            documentUri: uri,
+          });
           // The editor extension can be created before LSP initialization has
           // completed. Retry without blocking typing or creating another client.
           this.schedule(this.retryDelay);
@@ -180,7 +219,27 @@ export function createTermuxSemanticTokensExtension(options: SemanticRendererOpt
 
         const provider = client.serverCapabilities.semanticTokensProvider;
         const full = provider?.full;
-        if (!full) return;
+        const legend = provider?.legend as SemanticTokenLegend | undefined;
+        if (!full) {
+          this.reportStatus("full-request-unsupported", "Dart LSP does not advertise full semantic-token requests", {
+            providerType: typeof provider,
+            fullRequest: full ?? null,
+            rangeRequest: provider?.range ?? null,
+          });
+          return;
+        }
+        if (!legend?.tokenTypes?.length || !Array.isArray(legend.tokenModifiers)) {
+          this.reportStatus("legend-invalid", "Dart LSP semantic-token legend is missing or invalid", {
+            tokenTypeCount: legend?.tokenTypes?.length ?? 0,
+            tokenModifierCount: legend?.tokenModifiers?.length ?? 0,
+          });
+          return;
+        }
+        this.reportStatus("provider-ready", "Dart LSP semantic-token capability detected", {
+          fullRequest: typeof full === "object" ? ("delta" in full ? "delta" : "full") : full,
+          tokenTypeCount: legend.tokenTypes.length,
+          tokenModifierCount: legend.tokenModifiers.length,
+        });
 
         const requestId = ++this.requestId;
         const snapshotDoc = this.editor.state.doc;
@@ -199,19 +258,30 @@ export function createTermuxSemanticTokensExtension(options: SemanticRendererOpt
           }
 
           if (!isSemanticTokensResponse(response)) {
-            // Empty data is a valid response; malformed payloads are ignored.
+            this.reportStatus("malformed-response", "Dart LSP returned an invalid semantic-token response", {
+              responseType: response === null ? "null" : typeof response,
+            });
             return;
           }
 
-          const legend = provider.legend as SemanticTokenLegend | undefined;
-          if (!legend?.tokenTypes?.length || !Array.isArray(legend.tokenModifiers)) return;
-
-          const decorations = buildDecorations(snapshotDoc, response.data, legend);
-          this.editor.dispatch({ effects: setSemanticDecorations.of(decorations) });
+          const result = buildDecorations(snapshotDoc, response.data, legend);
+          this.editor.dispatch({ effects: setSemanticDecorations.of(result.decorations) });
           this.retryDelay = 900;
-        } catch {
-          // Semantic highlighting is optional; a failed request must never
-          // interrupt editing, completion, diagnostics, or the normal grammar.
+          if (!this.hasLoggedFirstResponse) {
+            this.hasLoggedFirstResponse = true;
+            console.info("[Termux Runtime] Semantic-token response rendered", {
+              tokenCount: response.data.length / 5,
+              decorationCount: result.count,
+              documentLength: snapshotDoc.length,
+              documentLines: snapshotDoc.lines,
+            });
+          }
+          this.lastStatus = "response-rendered";
+        } catch (error) {
+          const message = error instanceof Error ? error.message : String(error);
+          this.reportStatus("request-error:" + message, "Dart semantic-token request failed", {
+            error: message.slice(0, 240),
+          });
         }
       }
 
@@ -242,7 +312,25 @@ export function createTermuxSemanticTokensExtension(options: SemanticRendererOpt
     }),
   ];
 
+  const attachToEditor = (editor: any): boolean => {
+    if (!editor?.state || typeof editor.dispatch !== "function") return false;
+    try {
+      if (editor.state.field(installedMarker, false)) return false;
+      editor.dispatch({
+        effects: StateEffect.appendConfig.of([installedMarker, editorExtension]),
+      });
+      return true;
+    } catch (error) {
+      console.error("[Termux Runtime] Could not attach semantic-token editor extension", {
+        error: error instanceof Error ? error.message : String(error),
+      });
+      return false;
+    }
+  };
+
   return {
+    attachToEditor,
+    getDocumentUri: options.getDocumentUri,
     clientCapabilities: {
       textDocument: {
         semanticTokens: {
@@ -258,5 +346,59 @@ export function createTermuxSemanticTokensExtension(options: SemanticRendererOpt
       },
     },
     editorExtension,
+  };
+}
+
+
+/**
+ * Install the CodeMirror renderer on Acode's active Dart editor.
+ *
+ * Acode's LspClientManager consumes clientCapabilities from server extensions,
+ * but does not forward a server extension's editorExtension into the editor
+ * state. Attach it through CodeMirror's supported appendConfig effect instead.
+ * Re-check after file switches and editor state restoration because Acode
+ * replaces EditorState when changing tabs.
+ */
+export function startTermuxSemanticTokensEditorExtension(extension: {
+  attachToEditor: (editor: any) => boolean;
+  getDocumentUri: (editor: any) => string | null;
+}): () => void {
+  const manager = (globalThis as any).editorManager;
+  if (!manager) {
+    console.error("[Termux Runtime] Cannot install semantic-token renderer: editorManager is unavailable");
+    return () => {};
+  }
+
+  let disposed = false;
+  const attach = (): void => {
+    if (disposed) return;
+    const editor = manager.editor;
+    if (!editor || !extension.getDocumentUri(editor)) return;
+    const attached = extension.attachToEditor(editor);
+    if (attached) {
+      console.info("[Termux Runtime] Semantic-token editor extension attached", {
+        documentUri: extension.getDocumentUri(editor),
+        documentLength: editor.state.doc.length,
+      });
+    }
+  };
+  const scheduleAttach = (): void => {
+    setTimeout(attach, 0);
+    setTimeout(attach, 120);
+  };
+
+  manager.on?.("switch-file", scheduleAttach);
+  manager.on?.("file-loaded", scheduleAttach);
+  // Acode may restore a cached EditorState without emitting a second
+  // file-loaded event. The marker field makes these checks inexpensive:
+  // appendConfig is dispatched only when the current state lacks the renderer.
+  const timer = setInterval(attach, 900);
+  scheduleAttach();
+
+  return () => {
+    disposed = true;
+    clearInterval(timer);
+    manager.off?.("switch-file", scheduleAttach);
+    manager.off?.("file-loaded", scheduleAttach);
   };
 }
