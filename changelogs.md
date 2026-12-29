@@ -1,3 +1,10 @@
+## 0.1.64
+
+- Add a one-tap **复制关键日志** action that copies a compact, bounded diagnostic summary with lifecycle, LSP, Inlay, cancellation, warning, and error records while excluding source text and protocol payloads.
+- Keep JSON-RPC request metadata briefly after completion so delayed responses can still be correlated with their original method; label unmatched responses explicitly.
+- Classify expected LSP request cancellation and document-change responses (-32800 / -32801) as informational events instead of warnings.
+- Bump plugin, package, and lockfile versions together.
+
 ## 0.1.63
 
 - Wait for Acode to finish restoring the active Dart file and attach its EditorView before restarting LSP during plugin startup; avoid the silent no-op when `restartLsp()` runs while the file is still loading.
