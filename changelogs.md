@@ -1,3 +1,9 @@
+## 0.1.71
+
+- Prefer DSTerm's authenticated `/runtime/read-file` bridge for Flutter icon metadata and font assets, with Acode SAF as a fallback.
+- Add binary-safe runtime file reads restricted to canonical files inside Termux HOME or PREFIX; the endpoint requires a configured loopback token and enforces the existing read-size limit.
+- Fix malformed path-separator regular expressions that prevented TypeScript typechecking in 0.1.70.
+
 ## 0.1.70
 
 - Fix icon metadata and font discovery on Android SAF by traversing directories with the exact child document URIs returned by Acode's `lsDir()`; never synthesize inaccessible sibling document URIs or fall back to Termux-private `file://` paths.
