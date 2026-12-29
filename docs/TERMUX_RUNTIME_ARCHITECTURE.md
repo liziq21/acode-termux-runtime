@@ -1,0 +1,69 @@
+# Termux Runtime Architecture Decision
+**Status:** DSTerm is the only plugin LSP backend; authenticated session-ticket transport is implemented. Continue physical-device regression validation.  
+**Decision date:** 2026-12-29  
+**Target:** Acode on Android + independently installed Termux.
+## Decision
+Use **DSTerm as the preferred unified Termux-side runtime daemon**. The server issues and consumes short-lived, session-bound WebSocket tickets for authenticated LSP sessions, and the plugin uses DSTerm as its sole native Runtime Provider path. Keep Acode's native LSP client. Do not make the plugin spawn commands through Acode Alpine or introduce a second LSP bridge.
+DSTerm is a candidate backend, not yet an approved secure deployment. Do not silently start it without the user's consent, expose it to the LAN, or disable authentication merely to make the WebSocket connect.
+## Target topology
+```text
+Acode plugin
+  ├─ Acode native LSP Runtime Provider
+  ├─ DstermHttpClient
+  │    ├─ health/status
+  │    ├─ bounded command execution
+  │    ├─ LSP session start/kill
+  │    └─ terminal session lifecycle (later)
+  └─ TermuxProcessManager
+          │ HTTP + WebSocket, loopback only
+          ▼
+      DSTerm daemon (Termux, default port 8767)
+        ├─ /status
+        ├─ /silent-exec
+        ├─ /lsp/start, /lsp/{id}, /lsp/kill
+        └─ /terminals, /terminals/{pid}, resize, terminate
+          │
+          ▼
+      Termux PATH / Dart / Flutter / project processes
+```
+The plugin should have one transport/client layer and one process/session manager. Feature modules must not construct ad-hoc HTTP or WebSocket requests independently.
+## Responsibilities
+- **DstermHttpClient:** base URL, request timeout, JSON validation, HTTP error normalization, auth handling, and health checks.
+- **TermuxProcessManager:** stable session IDs, start/stop/reconnect, ownership, cleanup, and process state.
+- **SDK discovery:** query the actual Termux shell environment through the shared DSTerm client; resolve `flutter` and `dart` using `command -v`; validate with real version commands, parseable version output, and exit codes. Keep runtime SDK results separate from project-local SDK candidates and pubspec constraints.
+- **LSP Runtime Provider:** keep Acode's native LSP client. On provider start, request an LSP session from DSTerm and return the corresponding WebSocket endpoint; do not spawn a second LSP client.
+- **Project inspector:** display discovered SDK information separately from project-declared SDK constraints and project-local SDK candidates.
+- **Terminal UI:** defer until command execution and LSP session lifecycle are stable.
+## Why DSTerm
+This gives the plugin one authenticated control plane for commands and process sessions, rather than maintaining a separate LSP-only bridge.
+Acode's documented Executor runs in Acode's Android/Alpine environment; it does not automatically execute inside the separate Termux app. Acode's documented System/Intent APIs do not expose a general direct call to Termux's RUN_COMMAND service from plugin JavaScript. A native Android bridge would be a separate project and is not the selected first implementation.
+## Security and transport gate
+DSTerm authenticates control-plane requests with `X-Dsterm-Loopback`. Its HTTP trace span records only method and path; it does not capture request headers or query strings. Authenticated `POST /lsp/start` returns a 30-second, single-use ticket bound to that exact session. The merged authentication middleware consumes the ticket only for the matching `GET /lsp/{id}` WebSocket upgrade. The long-lived token is never placed in the WebSocket URL. The plugin validates the returned path and ticket, and never logs the ticket-bearing URL.
+The server-side ticket and redacted-tracing path is implemented, and the plugin uses DSTerm as its only LSP transport. Continue physical-device regression checks to ensure Acode's native Runtime Provider establishes the socket and initialize, completion, diagnostics, and Inlay Hints remain functional with the installed Termux DSTerm build. Failures must be surfaced directly; there is no secondary transport fallback.
+Loopback binding is necessary but not sufficient: other local Android apps may be able to reach a loopback listener. DSTerm's unauthenticated mode explicitly exposes command/process/file surfaces to any process that can reach the port. Do not describe unauthenticated loopback mode as fully isolated or secure. Never use `-i` / LAN binding for this integration.
+## Migration policy
+- Keep DSTerm as the only LSP transport; surface connection failures rather than silently switching runtimes.
+- Do not run both bridges for the same Acode LSP session.
+- Do not change Termux configuration, install DSTerm, or start a daemon without explicit user approval.
+- Bind only to `127.0.0.1`; never expose the command API to LAN.
+- Treat every command as privileged user-level execution. Prefer fixed executable + argument arrays where possible; use a narrowly scoped command allowlist if shell execution is enabled.
+## Implementation sequence
+1. **Compatibility spike:** verify DSTerm health, authenticated HTTP command execution, LSP start/kill contract, WebSocket auth behavior, and Acode transport constraints. No production plugin routing changes.
+2. **HTTP client:** implement health/status and bounded command calls with typed response validation.
+3. **SDK discovery:** read actual Termux PATH, resolve executables, run version probes, and surface precise failure states.
+4. **LSP migration:** start one DSTerm LSP session per Acode client lifecycle and connect the native LSP transport only after the authentication gate is closed.
+5. **Session management:** add reconnect/cleanup and later PTY support.
+6. **Maintain DSTerm-only operation:** keep authenticated session lifecycle, reconnect, and cleanup covered by CI and physical-device regression checks.
+## Acceptance criteria
+- Acode can authenticate to HTTP endpoints without storing credentials in logs.
+- Acode can connect to the matching LSP WebSocket session with authentication enabled.
+- LSP initialize, completion, diagnostics, and Inlay Hints work on a physical Android device.
+- Multiple session IDs remain isolated; closing/restarting a client cleans up only its own process.
+- SDK discovery reports the real Termux PATH and validates both executables using exit status and output.
+- No LAN listener, unauthenticated fallback, or silent Alpine fallback is introduced.
+## SDK discovery implementation — 0.1.28
+The first SDK discovery slice is implemented through the existing DSTerm HTTP client. It reads the real Termux command environment's PATH, resolves Dart and Flutter, and runs their version commands. A located executable is not considered valid unless its version command exits successfully and returns a recognizable version. Results are held in memory and reflected in the active project status card. The operation is user-triggered because the plugin does not persist the DSTerm credential; it uses a fixed read-only command and does not accept arbitrary shell input.
+The implementation does not change the LSP transport, install SDKs, or mutate Termux configuration. The 60-second server command timeout and 65-second client timeout require confirmation against the installed DSTerm build on the user's device.
+## Plugin progress — 0.1.36
+The plugin's native Runtime Provider uses DSTerm exclusively. It sends an authenticated `POST /lsp/start`, includes the Termux project root as `cwd`, validates the returned session and one-time ticket, and returns the ticket-bearing WebSocket URL to Acode without logging it. The long-lived token remains in encrypted plugin Secret Storage and runtime memory only.
+The remaining work is ongoing device regression validation of initialize, completion, diagnostics, and Inlay Hints on physical Android hardware.

@@ -1,0 +1,738 @@
+import { DstermClient, getDstermRuntimeOptions } from "./dstermClient";
+import { createDstermLspTransport } from "./dstermLspTransport";
+
+const TERMUX_RUNTIME_ID = "termux";
+const DART_SERVER_ID = "dart-termux";
+
+function createDstermSessionId(): string {
+  const bytes = new Uint8Array(16);
+  if (!globalThis.crypto?.getRandomValues) {
+    throw new Error("当前 WebView 不支持安全随机数，无法创建 DSTerm LSP 会话。");
+  }
+  globalThis.crypto.getRandomValues(bytes);
+  return "acode-" + Array.from(bytes, value => value.toString(16).padStart(2, "0")).join("");
+}
+
+type LspApi = Acode.LspApi;
+
+type RuntimeUi = {
+  toast: (message: string, duration?: number) => void;
+  alert: (title: string, message: string, onhide?: () => void) => void;
+};
+
+let runtimeUi: RuntimeUi | null = null;
+let selectionNotified = false;
+
+type PendingEditorRestart = { manager: any; listener: () => void };
+const pendingEditorRestarts = new Set<PendingEditorRestart>();
+
+function clearPendingEditorRestarts(): void {
+  for (const pending of pendingEditorRestarts) {
+    try {
+      pending.manager.off?.("switch-file", pending.listener);
+      pending.manager.off?.("file-loaded", pending.listener);
+    } catch { /* editor manager may already be disposed */ }
+  }
+  pendingEditorRestarts.clear();
+}
+
+export function setRuntimeUi(ui: RuntimeUi): void {
+  runtimeUi = ui;
+}
+
+function notify(message: string, duration = 4000): void {
+  try {
+    runtimeUi?.toast(message, duration);
+  } catch (error) {
+    console.warn("[Termux Runtime] Could not show Acode toast", error);
+  }
+}
+
+function showDiagnostic(title: string, details: Record<string, unknown>): void {
+  const message = Object.entries(details)
+    .map(([key, value]) => `${key}: ${value == null ? "(null)" : String(value)}`)
+    .join("\n");
+  console.error("[Termux Runtime]", title, details);
+  try {
+    if (runtimeUi) {
+      runtimeUi.alert(title, message);
+      return;
+    }
+  } catch (error) {
+    console.warn("[Termux Runtime] Could not show Acode alert", error);
+  }
+  notify(`${title}。请检查 Acode 插件状态。`, 7000);
+}
+
+function isSharedStorageUri(uri: string | null | undefined): boolean {
+  return !!uri && (
+    uri.startsWith("file:///storage/emulated/0/") ||
+    uri === "file:///storage/emulated/0" ||
+    uri.startsWith("file:///sdcard/") ||
+    uri === "file:///sdcard"
+  );
+}
+
+function normalizeAbsolutePath(path: string): string | null {
+  if (!path.startsWith("/") || path.includes("\\") || path.includes("\0")) return null;
+  const segments: string[] = [];
+  for (const segment of path.split("/")) {
+    if (!segment || segment === ".") continue;
+    if (segment === "..") {
+      if (segments.length === 0) return null;
+      segments.pop();
+    } else {
+      segments.push(segment);
+    }
+  }
+  return "/" + segments.join("/");
+}
+
+function isInsidePath(path: string, parent: string): boolean {
+  return path === parent || path.startsWith(parent.endsWith("/") ? parent : parent + "/");
+}
+
+/**
+ * TermuxDocumentsProvider uses the absolute filesystem path as its document ID.
+ * Acode's SAF URI shape observed on-device is:
+ * content://com.termux.documents/tree/<encoded-root>::<absolute-document-path>
+ * Root URIs omit the "::document-path" suffix.
+ */
+function termuxSafUriToPath(uri: string | null | undefined): string | null {
+  if (!uri) return null;
+  try {
+    const parsed = new URL(uri);
+    if (parsed.protocol !== "content:" || parsed.host !== "com.termux.documents") return null;
+    const treePrefix = "/tree/";
+    if (!parsed.pathname.startsWith(treePrefix)) return null;
+
+    const treeAndDocument = parsed.pathname.slice(treePrefix.length);
+    const separator = treeAndDocument.indexOf("::");
+    const encodedRootPath = separator >= 0
+      ? treeAndDocument.slice(0, separator)
+      : treeAndDocument;
+    const encodedDocumentPath = separator >= 0
+      ? treeAndDocument.slice(separator + 2)
+      : encodedRootPath;
+
+    const rootPath = normalizeAbsolutePath(decodeURIComponent(encodedRootPath));
+    const documentPath = normalizeAbsolutePath(decodeURIComponent(encodedDocumentPath));
+    const termuxHome = "/data/data/com.termux/files/home";
+
+    if (!rootPath || !documentPath ||
+        !isInsidePath(rootPath, termuxHome) ||
+        !isInsidePath(documentPath, rootPath)) {
+      return null;
+    }
+    return documentPath;
+  } catch {
+    return null;
+  }
+}
+
+function pathToFileUri(path: string): string {
+  return "file://" + path.split("/").map((part, index) =>
+    index === 0 ? "" : encodeURIComponent(part)
+  ).join("/");
+}
+
+export function getTermuxDocumentUri(uri: string | null | undefined): string | null {
+  if (!uri) return null;
+  const safPath = termuxSafUriToPath(uri);
+  if (safPath) return pathToFileUri(safPath);
+
+  if (uri.startsWith("file:///storage/emulated/0/") ||
+      uri === "file:///storage/emulated/0") {
+    return uri.replace("file:///storage/emulated/0",
+      "file:///data/data/com.termux/files/home/storage/shared");
+  }
+  if (uri.startsWith("file:///sdcard/") || uri === "file:///sdcard") {
+    return uri.replace("file:///sdcard",
+      "file:///data/data/com.termux/files/home/storage/shared");
+  }
+  if (uri.startsWith("file:///data/data/com.termux/files/home/") ||
+      uri === "file:///data/data/com.termux/files/home") {
+    return uri;
+  }
+  return null;
+}
+
+export function getTermuxPathForUri(uri: string): string | null {
+  const mapped = getTermuxDocumentUri(uri);
+  return mapped ? uriToPath(mapped) : null;
+}
+
+function uriToPath(uri: string): string | null {
+  try {
+    const parsed = new URL(uri);
+    return parsed.protocol === "file:" ? decodeURIComponent(parsed.pathname) : null;
+  } catch {
+    return null;
+  }
+}
+
+function directoryOf(path: string): string {
+  const index = path.lastIndexOf("/");
+  return index > 0 ? path.slice(0, index) : "/";
+}
+
+function getCacheFile(context: Acode.LspRuntimeContext): string | null {
+  const cacheFile = (context.file as { cacheFile?: unknown } | undefined)?.cacheFile;
+  return typeof cacheFile === "string" ? cacheFile : null;
+}
+
+function getDocumentUri(context: Acode.LspRuntimeContext): string | null {
+  return context.originalDocumentUri || context.documentUri || context.uri || null;
+}
+
+function getRootUri(context: Acode.LspRuntimeContext): string | null {
+  return context.originalRootUri || context.rootUri || null;
+}
+
+function getContextDetails(context: Acode.LspRuntimeContext): Record<string, unknown> {
+  return {
+    serverId: context.serverId,
+    workspaceKind: context.workspaceKind,
+    uri: context.uri,
+    rootUri: context.rootUri,
+    originalRootUri: context.originalRootUri,
+    documentUri: context.documentUri,
+    originalDocumentUri: context.originalDocumentUri,
+    normalizedDocumentUri: (context as Acode.LspRuntimeContext & { normalizedDocumentUri?: string }).normalizedDocumentUri,
+    normalizedRootUri: (context as Acode.LspRuntimeContext & { normalizedRootUri?: string }).normalizedRootUri,
+    fileUri: context.file?.uri,
+    cacheFile: getCacheFile(context),
+  };
+}
+
+export function createTermuxRuntime(lsp: LspApi): Acode.LspRuntimeProvider {
+  return {
+    id: TERMUX_RUNTIME_ID,
+    label: "Termux",
+    priority: 20,
+
+    canHandle(server, context) {
+      const documentUri = getDocumentUri(context);
+      const rootUri = getRootUri(context);
+      const isTermuxWorkspace =
+        context.workspaceKind === "termux-saf" ||
+        /termux/i.test([documentUri, rootUri, context.file?.uri].filter(Boolean).join(" "));
+      // This provider is the sole runtime for the plugin-owned Dart server.
+      // Only claim supported Termux SAF and Android shared-storage workspaces.
+      const accepted = server.id === DART_SERVER_ID &&
+        !!server.runtimes?.includes(TERMUX_RUNTIME_ID) &&
+        (isTermuxWorkspace || isSharedStorageUri(documentUri) || isSharedStorageUri(rootUri));
+
+      const details = {
+        serverId: server.id,
+        workspaceKind: context.workspaceKind,
+        uri: context.uri,
+        rootUri,
+        documentUri,
+        fileUri: context.file?.uri,
+        decision: accepted,
+      };
+      if (server.id === DART_SERVER_ID) {
+        console.info("[Termux Runtime] canHandle decision", details);
+      }
+
+      if (accepted && !selectionNotified) {
+        selectionNotified = true;
+        notify("Termux Runtime 已被 Acode 选中，正在解析项目路径。", 5000);
+      }
+      return accepted;
+    },
+
+    resolveUris(_server, context) {
+      const originalDocument = getDocumentUri(context);
+      const originalRoot = getRootUri(context);
+      const documentUri = getTermuxDocumentUri(originalDocument);
+      const rootUri = getTermuxDocumentUri(originalRoot);
+
+      // Resolve Termux SAF document IDs using TermuxDocumentsProvider's path-based IDs.
+      if (!documentUri) {
+        showDiagnostic("Termux Runtime：SAF 路径映射失败", {
+          ...getContextDetails(context),
+          reason: "无法安全解析此 URI。仅接受 com.termux.documents 下位于 Termux HOME 内、且文档属于所选 tree 的绝对路径。",
+        });
+        throw new Error("Termux Runtime 无法将当前文档 URI 安全映射到 Termux 文件系统。");
+      }
+
+      const result = {
+        documentUri,
+        rootUri,
+        scope: rootUri ? "workspace" as const : "document" as const,
+      };
+      console.debug("[Termux Runtime] resolveUris result", result);
+      return result;
+    },
+
+    async start(server, context) {
+      console.info("[Termux Runtime] Runtime Provider start invoked", {
+        serverId: server.id,
+        languageId: context.languageId,
+        workspaceKind: context.workspaceKind,
+        documentUri: getDocumentUri(context),
+        rootUri: getRootUri(context),
+        originalDocumentUri: context.originalDocumentUri,
+        originalRootUri: context.originalRootUri,
+      });
+      const command = server.transport?.command || "dart";
+      const args = server.transport?.args || ["language-server", "--protocol=lsp"];
+      const originalRoot = getRootUri(context);
+      const originalDocument = getDocumentUri(context);
+      const termuxRoot = getTermuxDocumentUri(originalRoot);
+      const termuxDocument = getTermuxDocumentUri(originalDocument);
+      const documentPath = termuxDocument ? uriToPath(termuxDocument) : null;
+      const rootPath = (termuxRoot ? uriToPath(termuxRoot) : null) ||
+        (documentPath ? directoryOf(documentPath) : null);
+
+      if (!rootPath) {
+        showDiagnostic("Termux Runtime：无法确定 Termux 项目路径", {
+          ...getContextDetails(context),
+          reason: "没有获得可转换为 Termux 文件系统路径的 root/document URI。",
+        });
+        throw new Error("Termux Runtime cannot determine the Termux workspace path.");
+      }
+
+      const runtimeOptions = getDstermRuntimeOptions();
+      if (!runtimeOptions) {
+        throw new Error("DSTerm 连接设置尚未初始化。请重新加载 Termux Runtime 插件。");
+      }
+      console.info("[Termux Runtime] LSP route selected", {
+        serverId: server.id,
+        route: "dsterm",
+        authenticated: !!runtimeOptions.token?.trim(),
+        workspaceKind: context.workspaceKind,
+        rootPath,
+      });
+      const client = new DstermClient(runtimeOptions);
+      // Do not spawn a language server until the daemon proves that it speaks
+      // a compatible control-plane protocol and advertises the LSP capability.
+      const status = await client.assertCompatible(["lsp"]);
+      console.info("[Termux Runtime] DSTerm compatibility verified", {
+        dstermVersion: status.version,
+        protocolVersion: status.protocol_version,
+        minimumClientProtocol: status.min_client_protocol,
+        capabilities: status.capabilities,
+      });
+      const sessionId = createDstermSessionId();
+        const sessionStartRequestedAt = performance.now();
+        const session = await client.startLspSession(sessionId, rootPath, command, args).catch(async error => {
+          await client.killLspSession(sessionId).catch(cleanupError => {
+            console.error("[Termux Runtime] Failed to clean up a Session after an ambiguous start response", {
+              sessionId,
+              error: cleanupError,
+            });
+          });
+          throw error;
+        });
+        const processStartElapsedMs = Math.round(performance.now() - sessionStartRequestedAt);
+        console.info("[Termux Runtime] DSTerm LSP process started", {
+          sessionId: session.id,
+          processStartElapsedMs,
+          rootPath,
+          command,
+        });
+        let transportHandle: ReturnType<typeof createDstermLspTransport> | null = null;
+        try {
+          let sessionRestartRequested = false;
+          const createdTransport = createDstermLspTransport(
+            client,
+            session,
+            (lostSessionId, sessionError) => {
+              if (sessionRestartRequested) return;
+              sessionRestartRequested = true;
+              const activeDocumentMatches = termuxDocument
+                ? isActiveEditorDocumentUri(termuxDocument)
+                : null;
+              const editorManager = (globalThis as any).editorManager;
+              console.error("[Termux Runtime] DSTerm session expired; requesting a full Acode LSP client restart", {
+                sessionId: lostSessionId,
+                rootPath,
+                activeDocumentMatches,
+                error: sessionError,
+              });
+              const restartWhenActive = (): boolean => {
+                if ((!termuxDocument ||
+                    isActiveEditorDocumentUri(termuxDocument) !== true) &&
+                    !isActiveDartEditorDocument()) {
+                  return false;
+                }
+                if (typeof editorManager?.restartLsp !== "function") {
+                  console.error("[Termux Runtime] Acode editorManager.restartLsp() is unavailable");
+                  return false;
+                }
+                // Use only Acode's public ClientManager API. The documented
+                // surface exposes getActiveClients(); disposeServer() is an
+                // internal method and is not available in production builds.
+                setTimeout(() => {
+                  void restartTermuxDartLsp(lsp).catch((restartError: unknown) => {
+                    console.error("[Termux Runtime] Acode LSP restart failed after DSTerm session loss", {
+                      sessionId: lostSessionId,
+                      error: restartError,
+                    });
+                    notify("DSTerm LSP 会话恢复失败，请检查日志。", 8000);
+                  });
+                }, 0);
+                return true;
+              };
+
+              if (!restartWhenActive()) {
+                if (typeof editorManager?.on === "function" &&
+                    typeof editorManager?.off === "function" && termuxDocument) {
+                  const pending: PendingEditorRestart = {
+                    manager: editorManager,
+                    listener: () => {
+                      if (!restartWhenActive()) return;
+                      editorManager.off("switch-file", pending.listener);
+                      editorManager.off("file-loaded", pending.listener);
+                      pendingEditorRestarts.delete(pending);
+                    },
+                  };
+                  pendingEditorRestarts.add(pending);
+                  editorManager.on("switch-file", pending.listener);
+                  editorManager.on("file-loaded", pending.listener);
+                  notify("DSTerm LSP 会话已失效。切回对应 Dart 文件时将自动重建 LSP 会话。", 8000);
+                } else {
+                  notify("DSTerm LSP 会话已失效。请重新打开对应 Dart 文件以重建 LSP 会话。", 8000);
+                }
+              }
+            },
+            () => {
+              const replacementSessionId = createDstermSessionId();
+              return client.startLspSession(replacementSessionId, rootPath, command, args).catch(async error => {
+                await client.killLspSession(replacementSessionId).catch(cleanupError => {
+                  console.error("[Termux Runtime] Failed to clean up a replacement Session after an ambiguous start response", {
+                    sessionId: replacementSessionId,
+                    error: cleanupError,
+                  });
+                });
+                throw error;
+              });
+            },
+          );
+          transportHandle = createdTransport;
+          console.info("[Termux Runtime] Starting reconnectable DSTerm LSP transport", {
+            sessionId: session.id,
+            authenticated: client.authenticated,
+            hasOneTimeTicket: !!session.ws_ticket,
+            reconnectGraceMs: 30000,
+            rootPath,
+          });
+          notify(`正在连接 DSTerm Dart LSP：${rootPath}`, 5000);
+          await createdTransport.ready;
+          console.info("[Termux Runtime] DSTerm LSP transport ready", {
+            sessionId: createdTransport.getSessionId(),
+            rootPath,
+          });
+
+          // Acode owns the LSP client lifecycle. The transport reconnects to
+          // the same server-side session after transient WebSocket loss; this
+          // dispose hook still terminates the process when Acode replaces the
+          // client, closes the workspace, or unloads the plugin.
+          let disposePromise: Promise<void> | null = null;
+          const dispose = async (): Promise<void> => {
+            if (disposePromise) return disposePromise;
+            const disposeStartedAt = performance.now();
+            createdTransport.dispose();
+            const operation = (async () => {
+              try {
+                await client.killLspSession(createdTransport.getSessionId());
+                console.info("[Termux Runtime] DSTerm LSP session stopped", {
+                  sessionId: createdTransport.getSessionId(),
+                  disposeElapsedMs: Math.round(performance.now() - disposeStartedAt),
+                });
+              } catch (error) {
+                console.error("[Termux Runtime] Could not stop DSTerm LSP session", {
+                  sessionId: createdTransport.getSessionId(),
+                  disposeElapsedMs: Math.round(performance.now() - disposeStartedAt),
+                  error,
+                });
+                throw error;
+              }
+            })();
+            disposePromise = operation;
+            try {
+              await operation;
+            } catch (error) {
+              if (disposePromise === operation) disposePromise = null;
+              throw error;
+            }
+          };
+
+          return {
+            kind: "transport",
+            providerId: TERMUX_RUNTIME_ID,
+            transport: createdTransport,
+            dispose,
+          };
+        } catch (error) {
+          // Stop reconnect retries before terminating the server-side process.
+          transportHandle?.dispose();
+          // The server process already exists at this point. If constructing
+          // the connection descriptor fails, do not leak that process.
+          await client.killLspSession(session.id).catch(cleanupError => {
+            console.error("[Termux Runtime] Failed to clean up an unusable DSTerm session", {
+              sessionId: session.id,
+              error: cleanupError,
+            });
+          });
+          throw error;
+        }
+
+    },
+  };
+}
+
+export function registerTermuxDartServer(lsp: LspApi): void {
+  selectionNotified = false;
+  lsp.unregisterRuntimeProvider(TERMUX_RUNTIME_ID);
+  lsp.registerRuntimeProvider(createTermuxRuntime(lsp));
+  console.info("[Termux Runtime] Runtime Provider registered", { providerId: TERMUX_RUNTIME_ID });
+  lsp.upsert(lsp.defineServer({
+    id: DART_SERVER_ID,
+    label: "Dart / Flutter (Termux)",
+    languages: ["dart"],
+    runtimes: [TERMUX_RUNTIME_ID],
+    enabled: true,
+    useWorkspaceFolders: true,
+    transport: {
+      kind: "stdio",
+      command: "dart",
+      args: ["language-server", "--protocol=lsp"],
+    },
+    // Acode's native Inlay Hints extension advertises dynamicRegistration=true,
+    // but its WebSocket transport currently auto-acknowledges
+    // client/registerCapability without forwarding the registration to the
+    // LSP client. Override that one capability so Dart advertises the static
+    // inlayHintProvider in its initialize response instead.
+    clientConfig: {
+      builtinExtensions: {
+        inlayHints: true,
+      },
+      extensions: [{
+        clientCapabilities: {
+          textDocument: {
+            inlayHint: {
+              dynamicRegistration: false,
+            },
+          },
+        },
+      }],
+    },
+    startupTimeout: 30000,
+  }));
+
+  // Snapshot the complete Dart server/runtime registry. This reveals whether
+  // another enabled Dart server
+  // is winning before our runtime provider is ever consulted.
+  try {
+    const servers = (lsp as any).servers?.listForLanguage?.("dart", { includeDisabled: true }) ?? [];
+    const runtimes = (lsp as any).runtimes?.list?.() ?? [];
+    console.info("[Termux Runtime] Dart LSP registry snapshot", {
+      servers: servers.map((server: any) => ({
+        id: server.id,
+        label: server.label,
+        enabled: server.enabled,
+        runtimes: server.runtimes ?? null,
+        transport: server.transport?.kind ?? null,
+      })),
+      runtimes: runtimes.map((runtime: any) => ({
+        id: runtime.id,
+        label: runtime.label,
+        priority: runtime.priority ?? 0,
+      })),
+    });
+  } catch (error) {
+    console.error("[Termux Runtime] Could not inspect Dart LSP registry", error);
+  }
+}
+
+async function disposeActiveDartClients(lsp: LspApi): Promise<number> {
+  const clientManager = (lsp as any)?.clientManager;
+  if (typeof clientManager?.getActiveClients !== "function") {
+    throw new Error("Acode clientManager.getActiveClients() is unavailable.");
+  }
+  const states = clientManager.getActiveClients().filter((state: any) =>
+    String(state?.server?.id ?? "").toLowerCase() === DART_SERVER_ID.toLowerCase()
+  );
+  const results = await Promise.allSettled(states.map(async (state: any) => {
+    if (typeof state?.dispose !== "function") {
+      throw new Error("Acode returned a Dart ClientState without its dispose() method.");
+    }
+    await state.dispose();
+  }));
+  const failures = results.filter(result => result.status === "rejected");
+  if (failures.length) {
+    throw new Error(`Failed to dispose ${failures.length} of ${states.length} active Dart LSP clients.`);
+  }
+  console.info("[Termux Runtime] Disposed active Dart LSP clients using getActiveClients()", {
+    count: states.length,
+  });
+  return states.length;
+}
+
+export async function unregisterTermuxDartServer(lsp: LspApi): Promise<void> {
+  cancelPendingStartupDartLspRestart();
+  clearPendingEditorRestarts();
+  try {
+    await disposeActiveDartClients(lsp);
+  } catch (error) {
+    console.error("[Termux Runtime] Failed to dispose active Dart LSP clients during plugin shutdown", error);
+  }
+  lsp.servers.unregister(DART_SERVER_ID);
+  lsp.unregisterRuntimeProvider(TERMUX_RUNTIME_ID);
+}
+
+/**
+ * Dispose active ClientState objects through Acode's documented
+ * getActiveClients() API, then recreate the active file's LSP extensions.
+ * Do not assume the private clientManager.disposeServer() method exists.
+ */
+export async function restartTermuxDartLsp(lsp: LspApi): Promise<void> {
+  if (!isActiveDartEditorDocument()) {
+    throw new Error("Cannot restart the Termux Dart LSP because the active editor is not a Dart document.");
+  }
+  const editorManager = (globalThis as any).editorManager;
+  const activeFile = editorManager?.activeFile;
+  if (activeFile?.type !== "editor" || activeFile.loaded !== true ||
+      activeFile.loading === true || !editorManager?.editor) {
+    throw new Error("Cannot restart the Termux Dart LSP before Acode finishes loading the active Dart editor.");
+  }
+  if (typeof editorManager?.restartLsp !== "function") {
+    throw new Error("Acode editorManager.restartLsp() is unavailable.");
+  }
+  const clientManager = (lsp as any)?.clientManager;
+  if (typeof clientManager?.getActiveClients !== "function") {
+    throw new Error("Acode clientManager.getActiveClients() is unavailable.");
+  }
+  const previousStates = new Set(clientManager.getActiveClients().filter((state: any) =>
+    String(state?.server?.id ?? "").toLowerCase() === DART_SERVER_ID.toLowerCase()
+  ));
+  await disposeActiveDartClients(lsp);
+  console.info("[Termux Runtime] Requesting Acode to recreate the active Dart LSP client");
+  editorManager.restartLsp();
+
+  // restartLsp() returns void; wait until the replacement ClientState exists
+  // so the caller can distinguish a real restart from a no-op.
+  const deadline = Date.now() + 45000;
+  while (Date.now() < deadline) {
+    const active = clientManager.getActiveClients().find((state: any) =>
+      String(state?.server?.id ?? "").toLowerCase() === DART_SERVER_ID.toLowerCase() &&
+      !previousStates.has(state)
+    );
+    if (active) {
+      console.info("[Termux Runtime] Acode created a fresh Dart LSP ClientState", {
+        serverId: active.server?.id,
+        dstermSessionId: active.transport?.getDstermSessionId?.() ??
+          active.transport?.dstermSessionId ?? null,
+      });
+      return;
+    }
+    await new Promise(resolve => setTimeout(resolve, 100));
+  }
+  throw new Error("Timed out waiting for Acode to create a fresh Dart LSP ClientState after restartLsp().");
+}
+
+
+/** Returns whether the active editor is a Dart document. */
+export function isActiveDartEditorDocument(): boolean {
+  const activeFile = (globalThis as any).editorManager?.activeFile;
+  if (!activeFile) return false;
+  const mode = String(activeFile.mode ?? activeFile.currentMode ?? activeFile.languageId ?? "").toLowerCase();
+  if (mode === "dart") return true;
+  const names = [activeFile.name, activeFile.filename, activeFile.uri, activeFile.file?.uri]
+    .filter((value): value is string => typeof value === "string");
+  return names.some(value => /\\.dart(?:$|[?#])/i.test(value));
+}
+
+let startupRestartGeneration = 0;
+
+/**
+ * Wait for Acode to finish restoring its active editor before asking it to
+ * configure LSP. On cold app starts, the active EditorFile can exist before
+ * it is loaded and attached to an EditorView; restartLsp() silently returns
+ * in that state.
+ *
+ * Returns false only when the plugin is unloaded while waiting.
+ */
+export async function restartTermuxDartLspWhenReady(
+  lsp: LspApi,
+  timeoutMs = 90000,
+): Promise<boolean> {
+  const generation = ++startupRestartGeneration;
+  const startedAt = Date.now();
+  const deadline = startedAt + timeoutMs;
+  let lastState = "";
+
+  console.info("[Termux Runtime] Waiting for Acode to restore the active Dart editor", {
+    timeoutMs,
+  });
+
+  while (generation === startupRestartGeneration && Date.now() < deadline) {
+    const manager = (globalThis as any).editorManager;
+    const file = manager?.activeFile;
+    const ready = isActiveDartEditorDocument() &&
+      file?.type === "editor" &&
+      file.loaded === true &&
+      file.loading !== true &&
+      !!manager?.editor;
+
+    const state = {
+      isDart: isActiveDartEditorDocument(),
+      fileType: file?.type ?? null,
+      loaded: file?.loaded ?? null,
+      loading: file?.loading ?? null,
+      hasEditorView: !!manager?.editor,
+      fileUri: file?.uri ?? null,
+    };
+    const signature = JSON.stringify(state);
+    if (signature !== lastState) {
+      lastState = signature;
+      console.info("[Termux Runtime] Startup editor readiness", state);
+    }
+
+    if (ready) {
+      console.info("[Termux Runtime] Restored Dart editor is ready; starting LSP recovery", {
+        waitElapsedMs: Date.now() - startedAt,
+        fileUri: file.uri,
+      });
+      if (generation !== startupRestartGeneration) return false;
+      await restartTermuxDartLsp(lsp);
+      return true;
+    }
+
+    await new Promise(resolve => setTimeout(resolve, 200));
+  }
+
+  if (generation !== startupRestartGeneration) return false;
+  throw new Error(`Timed out after ${timeoutMs}ms waiting for Acode to finish restoring the active Dart editor.`);
+}
+
+/** Cancel a pending startup recovery when the plugin is unloaded. */
+export function cancelPendingStartupDartLspRestart(): void {
+  startupRestartGeneration++;
+}
+
+/**
+ * Returns whether the active Acode document maps to the URI used by the
+ * existing LSP client. null means Acode does not expose enough identity
+ * information to make a safe decision.
+ */
+export function isActiveEditorDocumentUri(documentUri: string): boolean | null {
+  const manager = (globalThis as any).editorManager;
+  const activeFile = manager?.activeFile;
+  if (!activeFile) return null;
+
+  const candidates = [
+    activeFile.uri,
+    activeFile.file?.uri,
+    activeFile.fileUri,
+  ].filter((value): value is string => typeof value === "string" && value.length > 0);
+
+  if (!candidates.length) return null;
+
+  const mapped = candidates.map((uri) => getTermuxDocumentUri(uri) ?? uri);
+  return mapped.includes(documentUri);
+}
