@@ -316,21 +316,28 @@ export class DstermClient {
   async readRuntimeFile(path: string, maxBytes = 4 * 1024 * 1024): Promise<Uint8Array> {
     if (!path.startsWith("/") || path.includes("\0") || !Number.isSafeInteger(maxBytes) || maxBytes < 1 || maxBytes > 4 * 1024 * 1024) throw new Error("Invalid runtime file read parameters.");
     if (this.runtimeHome === undefined) this.runtimeHome = (await this.getStatus()).home ?? null;
-    const roots = [this.runtimeHome, "/data/data/com.termux/files/usr"].filter((root): root is string => typeof root === "string" && root.startsWith("/"));
+    if (!this.runtimeHome || !this.runtimeHome.startsWith("/")) {
+      throw new Error("DSTerm /status did not provide a valid Termux HOME.");
+    }
+    const roots = [this.runtimeHome, "/data/data/com.termux/files/usr"];
     if (!roots.some(root => path === root || path.startsWith(root.replace(/\/$/, "") + "/"))) throw new Error("Icon resource is outside Termux HOME/PREFIX.");
     const quoted = "'" + path.replace(/'/g, "'\\''") + "'";
+    const homeRoot = "'" + this.runtimeHome.replace(/'/g, "'\\''") + "'";
+    const prefixRoot = "'/data/data/com.termux/files/usr'";
     const command = [
+      "home_root=$(realpath " + homeRoot + ") || exit 9",
+      "prefix_root=$(realpath " + prefixRoot + ") || exit 10",
       "file_path=" + quoted,
       "file_path=$(realpath \"$file_path\") || exit 3",
-      "case \"$file_path\" in \"$HOME\"/*|\"$PREFIX\"/*) ;; *) exit 8 ;; esac",
-      "if [ ! -f \"$file_path\" ] || [ ! -r \"$file_path\" ]; then echo '__TR_FILE_ERROR__unreadable'; exit 4; fi",
+      "case \"$file_path\" in \"$home_root\"/*|\"$prefix_root\"/*) ;; *) printf '__TR_FILE_ERROR__outside_allowed_roots\\n'; exit 8 ;; esac",
+      "if [ ! -f \"$file_path\" ] || [ ! -r \"$file_path\" ]; then printf '__TR_FILE_ERROR__unreadable\\n'; exit 4; fi",
       "file_size=$(wc -c < \"$file_path\") || exit 5",
       "case \"$file_size\" in ''|*[!0-9]*) exit 6 ;; esac",
-      "if [ \"$file_size\" -gt " + maxBytes + " ]; then echo '__TR_FILE_ERROR__too_large'; exit 7; fi",
-      "printf '__TR_FILE_SIZE__%s\n' \"$file_size\"",
-      "base64 \"$file_path\" | tr -d '\r\n'",
-      "printf '\n__TR_FILE_END__\n'",
-    ].join("\n");
+      "if [ \"$file_size\" -gt " + maxBytes + " ]; then printf '__TR_FILE_ERROR__too_large\\n'; exit 7; fi",
+      "printf '__TR_FILE_SIZE__%s\\n' \"$file_size\"",
+      "base64 \"$file_path\" | tr -d '\\r\\n'",
+      "printf '\\n__TR_FILE_END__\\n'",
+    ].join("\\n");
     const id = "acode-icon-file-" + Date.now().toString(36);
     const response = await this.request("/silent-exec", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ type: "silent_exec", id, command, timeout_ms: 30000 }) }, 35000);
     const body = await response.text();
@@ -339,7 +346,17 @@ export class DstermClient {
     try { parsed = JSON.parse(body); } catch { throw new Error("Invalid DSTerm file-read JSON response."); }
     if (!parsed || typeof parsed !== "object") throw new Error("Invalid DSTerm file-read response.");
     const result = parsed as Record<string, unknown>;
-    if (result.id !== id || result.type !== "silent_exec_result" || result.success !== true || typeof result.stdout !== "string") throw new Error("DSTerm file read failed: " + String(result.stderr ?? "invalid response").slice(0, 240));
+    if (result.id !== id || result.type !== "silent_exec_result" ||
+        typeof result.success !== "boolean" || typeof result.exit_code !== "number" ||
+        typeof result.stdout !== "string" || typeof result.stderr !== "string" ||
+        typeof result.timed_out !== "boolean") {
+      throw new Error("Invalid DSTerm file-read result fields.");
+    }
+    if (!result.success) {
+      const detail = [result.stderr, result.stdout].filter(value => value.trim()).join(" | ").slice(0, 240);
+      const reason = result.timed_out ? "command timed out" : "command exited " + result.exit_code;
+      throw new Error("DSTerm file read failed (" + reason + ")" + (detail ? ": " + detail : "."));
+    }
     const match = /^__TR_FILE_SIZE__(\d+)\n([A-Za-z0-9+/=\r\n]+)\n__TR_FILE_END__\s*$/.exec(result.stdout);
     if (!match) throw new Error("DSTerm file-read markers are missing.");
     const size = Number(match[1]);

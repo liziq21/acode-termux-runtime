@@ -1,3 +1,10 @@
+## 0.1.75
+
+- Fix authenticated Termux file reads by validating canonical paths against the HOME reported by DSTerm and the canonical Termux PREFIX, rather than relying on shell HOME/PREFIX variables.
+- Include silent-exec exit codes, timeout state, and bounded stdout/stderr details in file-read failures so command failures are diagnosable.
+- Treat missing ancestor .dart_tool candidates as normal Pub Workspace lookup misses instead of repeatedly logging them as warnings.
+- Keep package, plugin manifest, and lockfile versions synchronized.
+
 ## 0.1.74
 
 - Read Flutter icon metadata and font assets from Termux HOME/PREFIX through the existing authenticated DSTerm command channel when Acode SAF cannot access Termux-private files.

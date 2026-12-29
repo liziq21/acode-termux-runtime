@@ -117,9 +117,14 @@ async function readPath(path: string, encoding?: string): Promise<string | Array
       if (encoding) return new TextDecoder().decode(bytes);
       return bytes.slice().buffer as ArrayBuffer;
     } catch (error) {
-      logs.warn("flutter-icons", "Could not read Termux file through authenticated DSTerm runtime", {
-        path, error: describeError(error),
-      });
+      const message = describeError(error);
+      // Missing ancestor .dart_tool candidates are expected while walking up
+      // from a Pub Workspace member; keep the console focused on real failures.
+      if (!message.includes("No such file or directory") && !message.includes("command exited 3")) {
+        logs.warn("flutter-icons", "Could not read Termux file through authenticated DSTerm runtime", {
+          path, error: message,
+        });
+      }
     }
   }
   // Keep Acode-granted SAF as a fallback for accessible shared-storage files.
