@@ -6,7 +6,7 @@ import { startInlayHintsDiagnostics } from "./inlayDiagnostics";
 import { startTransportDiagnostics } from "./transportDiagnostics";
 import { startProjectInspector } from "./projectInspector";
 import { registerTermuxDartServer, restartTermuxDartLsp, restartTermuxDartLspWhenReady, setRuntimeUi, unregisterTermuxDartServer } from "./termuxRuntime";
-import { initializeDstermSecretStorage, setDstermRuntimeOptions } from "./dstermClient";
+import { getDstermRuntimeOptions, initializeDstermSecretStorage, setDstermRuntimeOptions } from "./dstermClient";
 
 type SidebarAppsApi = {
   add(icon: string, id: string, title: string, initFunction: (container: HTMLElement) => void, prepend: boolean, onSelected: (container: HTMLElement) => void): void;
@@ -14,6 +14,85 @@ type SidebarAppsApi = {
 };
 
 const SIDEBAR_APP_ID = "termux-runtime";
+const DEFAULT_DSTERM_URL = "http://127.0.0.1:8767";
+type PluginSettingsApi = { value?: Record<string, any>; update(values: Record<string, unknown>, showToast?: boolean): void };
+type DstermPluginSettings = { enabled: boolean; baseUrl: string; allowUnauthenticated: boolean; allowTokenLoggingRisk: boolean };
+let pluginSettingsApi: PluginSettingsApi | null = null;
+let dstermSettings: DstermPluginSettings = { enabled: false, baseUrl: DEFAULT_DSTERM_URL, allowUnauthenticated: false, allowTokenLoggingRisk: false };
+
+function readInitialDstermSettings(settings: PluginSettingsApi): DstermPluginSettings {
+  const saved = settings.value?.[plugin.id] ?? {};
+  let legacyEnabled = false;
+  let legacyAcknowledgement = false;
+  try {
+    legacyEnabled = localStorage.getItem("liziq.termux-runtime.dsterm-enabled.v1") === "true";
+    legacyAcknowledgement = localStorage.getItem("liziq.termux-runtime.dsterm-header-redaction-ack.v1") === "true";
+  } catch { /* Safe defaults apply when storage is unavailable. */ }
+  return {
+    enabled: typeof saved.enabled === "boolean" ? saved.enabled : legacyEnabled,
+    baseUrl: typeof saved.baseUrl === "string" ? saved.baseUrl : DEFAULT_DSTERM_URL,
+    allowUnauthenticated: saved.allowUnauthenticated === true,
+    allowTokenLoggingRisk: typeof saved.allowTokenLoggingRisk === "boolean" ? saved.allowTokenLoggingRisk : legacyAcknowledgement,
+  };
+}
+function persistDstermSettings(): void {
+  pluginSettingsApi?.update({ [plugin.id]: { ...dstermSettings } }, false);
+}
+function applyDstermSettings(): void {
+  const token = getDstermRuntimeOptions()?.token ?? "";
+  setDstermRuntimeOptions({ ...dstermSettings, token });
+}
+function restartActiveDartLspAfterSettingsChange(): void {
+  if (!isActiveDartEditorDocument()) {
+    console.info("[Termux Runtime] DSTerm settings saved; they will apply to the next Dart LSP connection");
+    return;
+  }
+  void restartTermuxDartLsp(acode.require("lsp")).catch(error => {
+    console.error("[Termux Runtime] Could not apply changed plugin settings to the active Dart LSP", error);
+  });
+}
+function handlePluginSettingChange(key: string, value: unknown): void {
+  if (key === "token") {
+    const token = typeof value === "string" ? value.trim() : "";
+    if (!token) return;
+    setDstermRuntimeOptions({ ...dstermSettings, token });
+    console.info("[Termux Runtime] DSTerm token updated in encrypted plugin storage");
+    restartActiveDartLspAfterSettingsChange();
+    return;
+  }
+  if (key === "clearToken") {
+    if (value === true) {
+      setDstermRuntimeOptions({ ...dstermSettings, token: "" });
+      console.info("[Termux Runtime] DSTerm token cleared from encrypted plugin storage");
+      restartActiveDartLspAfterSettingsChange();
+    }
+    return;
+  }
+  if (key !== "enabled" && key !== "baseUrl" && key !== "allowUnauthenticated" && key !== "allowTokenLoggingRisk") return;
+  if (key === "enabled") dstermSettings.enabled = value === true;
+  else if (key === "baseUrl" && typeof value === "string") dstermSettings.baseUrl = value;
+  else if (key === "allowUnauthenticated") dstermSettings.allowUnauthenticated = value === true;
+  else if (key === "allowTokenLoggingRisk") dstermSettings.allowTokenLoggingRisk = value === true;
+  persistDstermSettings();
+  applyDstermSettings();
+  restartActiveDartLspAfterSettingsChange();
+}
+function createPluginSettings(settings: PluginSettingsApi) {
+  pluginSettingsApi = settings;
+  dstermSettings = readInitialDstermSettings(settings);
+  persistDstermSettings();
+  return {
+    list: [
+      { key: "enabled", text: "使用 DSTerm 承载 Dart LSP", info: "关闭时使用 Acode 原有的 wslsp Runtime。启用后不会静默回退。", checkbox: true, value: dstermSettings.enabled, category: "DSTerm Runtime" },
+      { key: "baseUrl", text: "DSTerm 地址", info: "仅允许本机 loopback，例如 http://127.0.0.1:8767。", prompt: "DSTerm loopback 地址", promptType: "url", value: dstermSettings.baseUrl, category: "DSTerm Runtime" },
+      { key: "token", text: "设置 DSTerm Token", info: "输入新 Token 后使用 Acode 加密 Secret Storage 保存；已保存 Token 不会回显。", prompt: "DSTerm Token", promptType: "password", value: "", category: "DSTerm Runtime" },
+      { key: "clearToken", text: "清除已保存的 DSTerm Token", info: "从 Acode 加密 Secret Storage 删除 Token。", checkbox: true, value: false, category: "DSTerm Runtime" },
+      { key: "allowTokenLoggingRisk", text: "确认 DSTerm 服务端已脱敏请求 Header", info: "只有确认服务端不会记录 X-Dsterm-Loopback 的值后，才允许发送长期 Token。", checkbox: true, value: dstermSettings.allowTokenLoggingRisk, category: "安全" },
+      { key: "allowUnauthenticated", text: "允许无 Token 的本机访问（不安全）", info: "仅在 DSTerm 未启用 Token 时使用；明确接受本机跨应用访问风险。", checkbox: true, value: dstermSettings.allowUnauthenticated, category: "安全" },
+    ],
+    cb: handlePluginSettingChange,
+  };
+}
 
 class AcodePlugin {
   baseUrl = "";
@@ -28,7 +107,7 @@ class AcodePlugin {
     const lsp = acode.require("lsp");
     const toast = acode.require("toast") as (message: string, duration?: number) => void;
     const alert = acode.require("alert") as (title: string, message: string, onhide?: () => void) => void;
-    const logs = createDebugConsole(plugin.version, () => restartTermuxDartLsp(lsp));
+    const logs = createDebugConsole(plugin.version);
     this.debugConsole = logs;
     logs.start();
     logs.info("plugin", "initializing", { version: plugin.version });
@@ -51,6 +130,7 @@ class AcodePlugin {
     } catch (error) {
       logs.error("settings", "could not migrate the saved Inlay Hints setting; manifest default remains enabled", error);
     }
+    applyDstermSettings();
     registerTermuxDartServer(lsp);
     this.stopEditorDiagnostics = startEditorDiagnostics(logs);
     this.stopInlayDiagnostics = startInlayHintsDiagnostics(lsp, logs);
@@ -95,11 +175,14 @@ class AcodePlugin {
 
 if (window.acode) {
   const acodePlugin = new AcodePlugin();
+  const settingsApi = acode.require("settings") as PluginSettingsApi;
+  const pluginSettings = createPluginSettings(settingsApi);
   acode.setPluginInit(plugin.id, async (baseUrl, $page, { cacheFileUrl, cacheFile, ctx }) => {
     // Load the encrypted token before the sidebar constructs its settings UI.
     await initializeDstermSecretStorage(ctx);
+    applyDstermSettings();
     acodePlugin.baseUrl = baseUrl.endsWith("/") ? baseUrl : `${baseUrl}/`;
     await acodePlugin.init($page, cacheFile, cacheFileUrl);
-  });
+  }, pluginSettings);
   acode.setPluginUnmount(plugin.id, () => { void acodePlugin.destroy(); });
 }
