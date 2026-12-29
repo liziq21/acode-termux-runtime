@@ -13,7 +13,7 @@ This roadmap uses the official Dart-Code / Flutter VS Code extensions as a capab
 
 ## Termux process-channel architecture decision (0.1.25)
 
-DSTerm is the preferred unified Termux-side backend candidate for command execution, LSP process sessions, and later PTY sessions. This selection is conditional: Acode's documented WebSocket Runtime Provider does not expose custom headers, while DSTerm's `--token` authentication protects WebSocket upgrades with `X-Dsterm-Loopback`. Do not disable authentication or send a long-lived token in a query string to work around this. Resolve the WebSocket credential handoff (prefer a short-lived, single-use, session-bound ticket) before migrating the LSP transport. Keep wslsp as a fallback until authenticated device validation passes. The full decision and compatibility checklist are in [TERMUX_RUNTIME_ARCHITECTURE.md](TERMUX_RUNTIME_ARCHITECTURE.md) and [DSTERM_COMPATIBILITY_SPIKE.md](DSTERM_COMPATIBILITY_SPIKE.md).
+DSTerm is the selected unified Termux-side backend for command execution, LSP process sessions, and later PTY sessions. Acode's native Runtime Provider uses a short-lived, single-use, session-bound WebSocket ticket returned by authenticated HTTP control requests. The long-lived token is never placed in a WebSocket URL. Do not disable authentication to work around connection failures. The current topology and security boundaries are documented in [TERMUX_RUNTIME_ARCHITECTURE.md](TERMUX_RUNTIME_ARCHITECTURE.md); [DSTERM_COMPATIBILITY_SPIKE.md](DSTERM_COMPATIBILITY_SPIKE.md) remains as historical implementation evidence.
 
 ## Stage 1A — DSTerm connection spike (0.1.26)
 
@@ -25,7 +25,7 @@ Implemented an experimental sidebar panel with a loopback-only DSTerm HTTP clien
 
 - Acode Runtime Provider selects Termux for supported Termux SAF and shared-storage workspaces.
 - SAF document URIs are validated and mapped to Termux file URIs.
-- Dart Analysis Server connects through the existing `wslsp` WebSocket bridge.
+- Dart Analysis Server connects through the authenticated DSTerm LSP session transport.
 - Acode's static Inlay Hints capability workaround is enabled for the Termux Dart client.
 - A persistent, bounded debug console is available in the Acode **Termux** sidebar app.
 
@@ -47,7 +47,7 @@ Implemented an experimental sidebar panel with a loopback-only DSTerm HTTP clien
 
 Implemented a fixed, read-only DSTerm probe that reads the actual Termux shell `PATH`, resolves `dart` and `flutter` with `command -v`, and validates each resolved executable by running its version command. The sidebar displays the resolved paths, versions, and precise validation failures; the active project card shows these runtime SDKs separately from project-local SDK candidates and declared SDK constraints.
 
-The probe reuses the existing DSTerm HTTP client and its current authentication acknowledgement. It does not persist credentials, accept arbitrary shell commands, install or configure SDKs, or alter the existing wslsp LSP route. Discovery is explicitly user-triggered so the plugin does not store a long-lived token or silently execute privileged Termux commands.
+The probe reuses the existing DSTerm HTTP client and its current authentication acknowledgement. It does not persist credentials, accept arbitrary shell commands, install or configure SDKs, or bypass the DSTerm authenticated LSP route. Discovery is explicitly user-triggered so the plugin does not store a long-lived token or silently execute privileged Termux commands.
 
 **Manual acceptance:** install the 0.1.28 artifact, open the Termux sidebar, retain the same DSTerm connection settings, and select **发现 Termux SDK**. Confirm the PATH matches a Termux shell, both executable paths are resolved correctly, and the reported versions match `dart --version` and `flutter --version --machine` in Termux. Also confirm the active project card updates without switching files.
 
@@ -56,7 +56,7 @@ The probe reuses the existing DSTerm HTTP client and its current authentication 
 - Provide Flutter actions such as Doctor, Pub Get, Analyze, Format, Test, and project creation.
 - Show command output, exit code, duration, cancellation, and progress in the sidebar.
 - Detect dependency changes and offer or schedule `pub get` with explicit user control.
-- Implement a dedicated Termux command-execution channel. The existing `wslsp` LSP WebSocket endpoint is for language-server traffic; it must not be assumed to be a general shell/CLI API.
+- Implement a dedicated Termux command-execution channel. The DSTerm LSP WebSocket endpoint is for language-server traffic; it must not be assumed to be a general shell/CLI API.
 
 **Acceptance:** commands execute in the correct Termux project directory, stream output, can be cancelled, and never silently fall back to Acode's Alpine environment.
 
@@ -145,4 +145,4 @@ Fixed the SDK probe/parser marker casing mismatch discovered during on-device te
 
 This track is separate from the six-stage Flutter capability roadmap above. Its phases are: (1) DSTerm service connection — Acode detects service state and executes a simple command; (2) Termux SDK auto-discovery — read the real Termux PATH and validate Flutter/Dart versions; (3) LSP migration — DSTerm starts Dart LSP and Acode native completion, diagnostics, and Inlay Hints work; (4) process-session management — multiple independent sessions support output, input, and termination.
 
-**Phase 3 progress (0.1.35):** authenticated HTTP LSP start/kill operations and a temporary-session control-plane smoke test are implemented. The Acode Runtime Provider has not yet migrated from wslsp. The phase remains blocked by authenticated WebSocket handoff: the plugin must not place a long-lived DSTerm token in the WebSocket URL or disable server authentication. Completion, diagnostics, and Inlay Hints over DSTerm have not been device-verified.
+**Phase 3 progress (0.1.35):** authenticated HTTP LSP start/kill operations and a temporary-session control-plane smoke test are implemented. The Acode Runtime Provider now uses DSTerm directly. The session-bound one-time WebSocket ticket closes the authentication handoff without exposing the long-lived token. Continue physical-device validation of initialize, completion, diagnostics, and Inlay Hints.
