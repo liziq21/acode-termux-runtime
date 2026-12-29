@@ -4,6 +4,7 @@
 - Gate outbound LSP traffic until the initialize response is received, preserve ordered bounded queuing, and fail closed when initialization is rejected, the server reports -32002, or the socket drops during an ambiguous initialize handshake.
 - Serialize in-flight Inlay Hints requests per document and coalesce superseded queued requests, preventing viewport churn from piling up concurrent analysis requests.
 - Restart the active Acode LSP client through editorManager.restartLsp() after a session becomes invalid, and log Runtime Provider start lifecycle context.
+- Permit a replacement Session only when the old one expires before Acode has sent initialize; after initialization begins, require a full Client restart.
 - Expose the active DSTerm Session ID in client and Inlay diagnostics so logs distinguish a real DSTerm transport from a stale or differently routed Dart client.
 - Track multiple Dart clients independently in diagnostics and defer session recovery until the affected editor becomes active, then restart it automatically.
 - Bump plugin, package, and lockfile versions together.
