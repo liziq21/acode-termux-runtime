@@ -139,3 +139,8 @@ Corrected the mismatch between the SDK probe's shell marker labels and the parse
 The DSTerm client now exposes authenticated /lsp/start and /lsp/kill control operations. The sidebar action **验证 DSTerm LSP 会话** starts a temporary Dart Analysis Server process, validates the returned session ID and same-origin WebSocket path, and attempts to terminate that exact session in a finally cleanup path. This verifies only the HTTP control plane; it does not connect Acode to the returned WebSocket; the production Runtime Provider now uses that authenticated DSTerm session.
 
 The production migration was completed after DSTerm added the session-bound one-time WebSocket ticket. DSTerm is now the only Runtime Provider transport. Connection settings now live in Acode's native plugin settings page.
+
+## Flutter icon previews (0.1.80)
+
+When **Inline Flutter icon previews** is enabled, recognized `Icons.name` and `Symbols.name` references receive a small glyph immediately after the reference. Hovering the glyph with a mouse or pen displays a larger preview together with its reference name, font family, and Unicode code point. The editor decoration does not replace or alter the Dart source text.
+

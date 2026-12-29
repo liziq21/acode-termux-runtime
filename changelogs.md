@@ -1,3 +1,9 @@
+## 0.1.80
+
+- Keep the proven inline-flex icon preview rendering while adding a visual hover card with a larger glyph, full `Icons.*` / `Symbols.*` reference, font family, and Unicode code point.
+- Position the hover card against the preview glyph and keep it inside the viewport; retain the accessible aria-label and avoid creating tooltip DOM for touch pointer events.
+- Keep package, plugin, and lockfile versions synchronized.
+
 ## 0.1.79
 
 - Restore the reliable inline-flex layout for Flutter icon glyphs while removing the decorative border/background that made previews look like duplicate boxed icons.

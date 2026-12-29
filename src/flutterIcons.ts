@@ -336,8 +336,59 @@ function makeExtension(): any {
           span.style.padding = "0 0.08em";
           span.style.cursor = "help";
           const codepoint = "U+" + ref.codepoint.toString(16).toUpperCase().padStart(4, "0");
-          span.title = ref.kind + "." + ref.name + " · " + ref.family + " · " + codepoint;
-          span.setAttribute("aria-label", ref.kind + "." + ref.name + ", " + ref.family + ", " + codepoint);
+          const reference = ref.kind + "." + ref.name;
+          span.setAttribute("aria-label", reference + ", " + ref.family + ", " + codepoint);
+
+          // Keep the proven inline-flex glyph in the editor, but show a visual
+          // preview on hover. Build the tooltip with DOM APIs (never source HTML).
+          let tooltip: HTMLElement | null = null;
+          const hideTooltip = () => {
+            tooltip?.remove();
+            tooltip = null;
+          };
+          const showTooltip = (event?: PointerEvent) => {
+            if (event?.pointerType === "touch" || !document.body) return;
+            hideTooltip();
+            const panel = document.createElement("div");
+            panel.className = "tr-flutter-icon-tooltip";
+            panel.setAttribute("role", "tooltip");
+            panel.style.cssText = [
+              "position:fixed", "z-index:2147483647", "display:flex",
+              "align-items:center", "gap:12px", "max-width:min(320px,calc(100vw - 16px))",
+              "padding:10px 12px", "border:1px solid rgba(127,127,127,.45)",
+              "border-radius:10px", "background:var(--popup-background,#252525)",
+              "color:var(--popup-foreground,#fff)", "box-shadow:0 4px 18px rgba(0,0,0,.32)",
+              "font:12px/1.4 system-ui,sans-serif", "pointer-events:none",
+            ].join(";");
+            const preview = document.createElement("span");
+            preview.textContent = String.fromCodePoint(ref.codepoint);
+            preview.style.cssText = "display:inline-flex;align-items:center;justify-content:center;flex:none;min-width:42px;height:42px;font-family:" +
+              JSON.stringify(ref.family) + ";font-size:30px;line-height:1";
+            const details = document.createElement("span");
+            details.style.cssText = "display:flex;flex-direction:column;min-width:0;overflow-wrap:anywhere";
+            const label = document.createElement("strong");
+            label.textContent = reference;
+            label.style.cssText = "font-size:13px;font-weight:600";
+            const metadata = document.createElement("span");
+            metadata.textContent = ref.family + " · " + codepoint;
+            metadata.style.cssText = "opacity:.78";
+            details.append(label, metadata);
+            panel.append(preview, details);
+            document.body.append(panel);
+            tooltip = panel;
+            const rect = span.getBoundingClientRect();
+            const bounds = panel.getBoundingClientRect();
+            const margin = 8;
+            let left = rect.left + (rect.width - bounds.width) / 2;
+            left = Math.max(margin, Math.min(left, window.innerWidth - bounds.width - margin));
+            let top = rect.top - bounds.height - margin;
+            if (top < margin) top = Math.min(window.innerHeight - bounds.height - margin, rect.bottom + margin);
+            panel.style.left = Math.round(left) + "px";
+            panel.style.top = Math.round(Math.max(margin, top)) + "px";
+          };
+          span.addEventListener("pointerenter", event => showTooltip(event as PointerEvent));
+          span.addEventListener("pointerleave", hideTooltip);
+          span.addEventListener("blur", hideTooltip);
           return span;
         }
         eq(other: any): boolean {
