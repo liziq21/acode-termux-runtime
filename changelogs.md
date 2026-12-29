@@ -1,3 +1,8 @@
+## 0.1.59
+
+- Reconfigure an already-open Dart editor when the plugin registers its Runtime Provider, preventing a pre-existing ClientState from continuing on the old runtime until the file is reopened.
+- Bump plugin, package, and lockfile versions together.
+
 ## 0.1.58
 
 - Only restart the active editor after disposing Dart clients when a Dart file is actually active; do not disturb unrelated language servers during settings changes.
