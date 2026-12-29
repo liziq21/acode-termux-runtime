@@ -136,7 +136,7 @@ export function createTermuxSemanticTokensExtension(options: SemanticRendererOpt
         }
 
         if (update.docChanged) this.revision++;
-        if (update.docChanged || update.viewportChanged) this.schedule();
+        if (update.docChanged) this.schedule();
       }
 
       schedule(delay = 220): void {
