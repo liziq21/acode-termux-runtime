@@ -588,6 +588,19 @@ export async function unregisterTermuxDartServer(lsp: LspApi): Promise<void> {
   lsp.unregisterRuntimeProvider(TERMUX_RUNTIME_ID);
 }
 
+/** Dispose stale Dart clients before asking Acode to resolve the active file again. */
+export async function restartTermuxDartLsp(lsp: LspApi): Promise<void> {
+  const clientManager = (lsp as any)?.clientManager;
+  if (typeof clientManager?.disposeServer !== "function") {
+    throw new Error("Acode clientManager.disposeServer() is unavailable; refusing to reuse a possibly stale Dart client.");
+  }
+  await clientManager.disposeServer(DART_SERVER_ID);
+  const editorManager = (globalThis as any).editorManager;
+  if (typeof editorManager?.restartLsp === "function") {
+    editorManager.restartLsp();
+  }
+}
+
 
 /**
  * Returns whether the active Acode document maps to the URI used by the
