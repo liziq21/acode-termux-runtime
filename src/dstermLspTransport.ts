@@ -270,14 +270,35 @@ export function createDstermLspTransport(
     let attempt = 0;
     let first = useInitialSession;
     let recoveryAttempted = false;
+    let consecutiveSessionConflicts = 0;
     try {
       while (!disposed && !sessionLost) {
         try {
           if (!first) {
             try {
               activeSession = await client.reconnectLspSession(activeSession.id);
+              consecutiveSessionConflicts = 0;
             } catch (error) {
               const message = error instanceof Error ? error.message : String(error);
+              if (/HTTP 409\b/.test(message)) {
+                consecutiveSessionConflicts++;
+                console.warn("[DSTerm LSP] Server still considers the previous WebSocket active", {
+                  sessionId: activeSession.id,
+                  consecutiveConflicts: consecutiveSessionConflicts,
+                  maxConflicts: 5,
+                });
+                if (consecutiveSessionConflicts >= 5) {
+                  await client.killLspSession(activeSession.id).catch(killError => {
+                    console.error("[DSTerm LSP] Could not terminate a stale server-side WebSocket session", {
+                      sessionId: activeSession.id,
+                      error: killError,
+                    });
+                  });
+                  invalidateSession("the server repeatedly reported an active WebSocket after the client had disconnected", error);
+                  return;
+                }
+                throw error;
+              }
               if (/HTTP 404\b/.test(message)) {
                 // Acode waits for RuntimeProvider.start() and transport.ready
                 // before constructing/connecting its LSPClient. Replacing a
