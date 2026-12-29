@@ -82,6 +82,18 @@ export function startInlayHintsDiagnostics(lspApi: unknown, logs: DebugConsole):
     return id;
   };
 
+  const getDstermSessionId = (state: any): string | null => {
+    const transport = state?.transport;
+    try {
+      if (typeof transport?.getDstermSessionId === "function") {
+        return String(transport.getDstermSessionId());
+      }
+    } catch { /* transport may already be disposed */ }
+    return typeof transport?.dstermSessionId === "string"
+      ? transport.dstermSessionId
+      : null;
+  };
+
   const nextEditorId = () => nextId++;
   const snapshot = () => getEditorSnapshot(editorIds, nextEditorId);
 
@@ -93,7 +105,7 @@ export function startInlayHintsDiagnostics(lspApi: unknown, logs: DebugConsole):
   const instrument = (state: any) => {
     const client = state?.client;
     const serverId = state?.server?.id ?? "unknown";
-    const dstermSessionId = state?.transport?.dstermSessionId ?? null;
+    const dstermSessionId = getDstermSessionId(state);
     if (!client || typeof client.request !== "function" || wrappedClients.has(client)) return;
     const original = client.request;
     let pendingRequests = 0;
@@ -334,7 +346,7 @@ export function startInlayHintsDiagnostics(lspApi: unknown, logs: DebugConsole):
         rootUri: state.rootUri ?? null,
         connected: !!state.client?.connected,
         provider: state.client?.serverCapabilities?.inlayHintProvider ?? null,
-        dstermSessionId: state.transport?.dstermSessionId ?? null,
+        dstermSessionId: getDstermSessionId(state),
         transportKind: state.transport?.dstermSessionId ? "dsterm" : "unknown",
         builtinInlayHintsEnabled: state.server?.clientConfig?.builtinExtensions?.inlayHints === true,
       }));
