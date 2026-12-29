@@ -54,7 +54,6 @@ function applyDstermSettings(): void {
   const token = getDstermStoredToken();
   setDstermRuntimeOptions({ ...dstermSettings, token });
   setFormatOnSaveEnabled(dstermSettings.formatOnSave);
-  setFlutterIconsInlineEnabled(dstermSettings.flutterIconInline);
 }
 function restartActiveDartLspAfterSettingsChange(): void {
   if (!isActiveDartEditorDocument()) {
@@ -99,7 +98,6 @@ function handlePluginSettingChange(key: string, value: unknown): void {
   if (key === "flutterIconInline") {
     dstermSettings.flutterIconInline = value === true;
     persistDstermSettings();
-    setFlutterIconsInlineEnabled(dstermSettings.flutterIconInline);
     return;
   }
   if (key === "verboseLsp") {
