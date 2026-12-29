@@ -58,7 +58,10 @@ export class DebugConsole {
   private persistTimer: ReturnType<typeof setTimeout> | null = null;
   private verboseLsp = false;
 
-  constructor(private version: string) {
+  constructor(
+    private version: string,
+    private onRuntimeSettingsChanged?: () => Promise<void> | void,
+  ) {
     try {
       const saved = localStorage.getItem(STORAGE_KEY);
       if (saved) this.entries = (JSON.parse(saved) as DebugEntry[])
@@ -174,7 +177,7 @@ export class DebugConsole {
     scope.addEventListener("change",()=>{ this.selectedScopes = new Set(Array.from(scope.selectedOptions).map(option=>option.value).filter(Boolean)); this.render(); });
     search.addEventListener("input",()=>this.render());
     verbose.addEventListener("change",()=>{this.verboseLsp=verbose.checked;if(verbose.checked&&this.levelFilter)this.levelFilter.value="debug";this.render();});
-    const dstermPanel = createDstermPanel(this);
+    const dstermPanel = createDstermPanel(this, this.onRuntimeSettingsChanged);
     this.destroyDstermPanel?.();
     this.destroyDstermPanel = dstermPanel.destroy;
     panel.append(heading,dstermPanel.element,projectStatus,filters,toolbar,output);
@@ -363,4 +366,9 @@ export class DebugConsole {
   error(scope:string,...values:unknown[]):void{this.log("error",scope,...values);}
 }
 
-export function createDebugConsole(version:string):DebugConsole{return new DebugConsole(version);}
+export function createDebugConsole(
+  version: string,
+  onRuntimeSettingsChanged?: () => Promise<void> | void,
+): DebugConsole {
+  return new DebugConsole(version, onRuntimeSettingsChanged);
+}
