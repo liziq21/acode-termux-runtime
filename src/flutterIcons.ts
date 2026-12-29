@@ -225,10 +225,18 @@ export function startFlutterIcons(l: DebugConsole): () => void {
   logs = l; manager = (globalThis as any).editorManager;
   stopped = false;
   try {
-    const api = (globalThis as any).acode.require("codemirror");
-    cm = api as CM;
-    if (!cm?.StateField || !cm?.Decoration || !cm?.StateEffect || !cm?.EditorView || !api.WidgetType) throw new Error("Acode CodeMirror 6 widget API is incomplete");
-    (cm as any).WidgetType = api.WidgetType;
+    const state = (globalThis as any).acode.require("@codemirror/state");
+    const view = (globalThis as any).acode.require("@codemirror/view");
+    cm = {
+      StateField: state?.StateField,
+      StateEffect: state?.StateEffect,
+      Decoration: view?.Decoration,
+      EditorView: view?.EditorView,
+      WidgetType: view?.WidgetType,
+    } as CM;
+    if (!cm.StateField || !cm.StateEffect || !cm.Decoration || !cm.EditorView || !(cm as any).WidgetType) {
+      throw new Error("Acode CodeMirror 6 state/view modules are incomplete");
+    }
   } catch (error) {
     logs.warn("flutter-icons", "Acode CodeMirror widget API unavailable; icon previews are disabled", error);
     return () => {};
