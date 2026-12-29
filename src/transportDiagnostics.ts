@@ -9,6 +9,7 @@ type TransportRecord = {
   originalReceive: (...args: any[]) => any;
   wrappedReceive: (...args: any[]) => any;
   pendingRequests: Map<string, PendingRequest>;
+  recentRequests: Map<string, PendingRequest>;
 };
 
 type PendingRequest = { method: string; startedAt: number };
@@ -18,6 +19,7 @@ function messageSummary(
   value: unknown,
   direction: "outgoing" | "incoming",
   pending: Map<string, PendingRequest>,
+  recent: Map<string, PendingRequest>,
 ): Record<string, unknown> {
   if (typeof value !== "string") return { type: typeof value };
   try {
@@ -35,7 +37,9 @@ function messageSummary(
       };
 
       if (direction === "outgoing" && hasId && hasMethod) {
-        pending.set(String(message.id), { method: message.method, startedAt: Date.now() });
+        const requestId = String(message.id);
+        recent.delete(requestId);
+        pending.set(requestId, { method: message.method, startedAt: Date.now() });
         // Keep diagnostic bookkeeping bounded if a server never answers.
         while (pending.size > 500) {
           const oldest = pending.keys().next().value;
@@ -44,11 +48,29 @@ function messageSummary(
         }
         summary.pendingRequests = pending.size;
       } else if (direction === "incoming" && hasId && !hasMethod) {
-        const request = pending.get(String(message.id));
+        const requestId = String(message.id);
+        const request = pending.get(requestId);
         if (request) {
           summary.responseToMethod = request.method;
           summary.requestElapsedMs = Date.now() - request.startedAt;
-          pending.delete(String(message.id));
+          pending.delete(requestId);
+          recent.set(requestId, request);
+        } else {
+          const completed = recent.get(requestId);
+          if (completed) {
+            summary.responseToMethod = completed.method;
+            summary.requestElapsedMs = Date.now() - completed.startedAt;
+            summary.lateResponse = true;
+          } else {
+            summary.responseCorrelation = "unmatched";
+          }
+        }
+        // Keep a small bounded history so delayed responses remain identifiable
+        // after a request has been cancelled or removed from the pending set.
+        while (recent.size > 200) {
+          const oldest = recent.keys().next().value;
+          if (oldest === undefined) break;
+          recent.delete(oldest);
         }
         summary.pendingRequests = pending.size;
       }
@@ -93,8 +115,9 @@ export function startTransportDiagnostics(lspApi: unknown, logs: DebugConsole): 
     const originalSend = transport.send;
     const originalReceive = client.receiveMessage;
     const pendingRequests = new Map<string, PendingRequest>();
+    const recentRequests = new Map<string, PendingRequest>();
     const wrappedSend = function(this: any, message: unknown, ...args: any[]) {
-      const summary = messageSummary(message, "outgoing", pendingRequests);
+      const summary = messageSummary(message, "outgoing", pendingRequests, recentRequests);
       if (logs.isVerboseLspEnabled()) logs.debug("lsp-transport", "outgoing LSP message", {
         clientId: record.id, serverId: record.serverId,
         connected: !!client.connected, message: summary,
@@ -102,12 +125,18 @@ export function startTransportDiagnostics(lspApi: unknown, logs: DebugConsole): 
       return originalSend.call(this, message, ...args);
     };
     const wrappedReceive = function(this: any, message: unknown, ...args: any[]) {
-      const summary = messageSummary(message, "incoming", pendingRequests);
+      const summary = messageSummary(message, "incoming", pendingRequests, recentRequests);
       if (logs.isVerboseLspEnabled()) logs.debug("lsp-transport", "incoming LSP message", {
         clientId: record.id, serverId: record.serverId,
         connected: !!client.connected, message: summary,
       });
-      if ((summary.error as any)?.message) logs.warn("lsp-transport", "LSP response error", {clientId:record.id,serverId:record.serverId,message:summary});
+      if ((summary.error as any)?.message) {
+        const code = (summary.error as any).code;
+        const routineCancellation = code === -32800 || code === -32801;
+        const detail = { clientId: record.id, serverId: record.serverId, message: summary };
+        if (routineCancellation) logs.info("lsp-transport", "LSP request superseded", detail);
+        else logs.warn("lsp-transport", "LSP response error", detail);
+      }
       return originalReceive.apply(this, [message, ...args]);
     };
 
@@ -121,7 +150,7 @@ export function startTransportDiagnostics(lspApi: unknown, logs: DebugConsole): 
       transport.subscribe(wrappedReceive);
       transports.set(transport, {
         client, transport, originalSend, wrappedSend,
-        originalReceive, wrappedReceive, pendingRequests,
+        originalReceive, wrappedReceive, pendingRequests, recentRequests,
       });
       logs.info("lsp-transport", "existing LSP transport instrumented", {
         clientId: record.id, serverId: record.serverId,
@@ -142,7 +171,7 @@ export function startTransportDiagnostics(lspApi: unknown, logs: DebugConsole): 
   };
 
   const restoreTransport = (record: TransportRecord, reason: string) => {
-    const { client, transport, originalSend, wrappedSend, originalReceive, wrappedReceive, pendingRequests } = record;
+    const { client, transport, originalSend, wrappedSend, originalReceive, wrappedReceive, pendingRequests, recentRequests } = record;
     try {
       if (transport.send === wrappedSend) transport.send = originalSend;
       if (client.receiveMessage === wrappedReceive) {
@@ -153,6 +182,7 @@ export function startTransportDiagnostics(lspApi: unknown, logs: DebugConsole): 
     } catch { /* Client or transport may already be disposed. */ }
     const unresolved = pendingRequests.size;
     pendingRequests.clear();
+    recentRequests.clear();
     if (transports.get(transport) === record) transports.delete(transport);
     if (unresolved) logs.warn("lsp-transport", "discarded pending diagnostic requests after client removal", {
       clientId: clients.get(client)?.id ?? null, unresolved, reason,
