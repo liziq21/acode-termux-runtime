@@ -283,7 +283,11 @@ export class DstermClient {
     try { parsed = JSON.parse(body); } catch { throw new Error("DSTerm /lsp/kill 返回了非 JSON 响应。"); }
     if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) throw new Error("DSTerm /lsp/kill 响应格式无效。");
     const killed = (parsed as Record<string, unknown>).killed;
-    if (!Array.isArray(killed) || !killed.includes(id)) throw new Error("DSTerm 未确认终止指定的 LSP Session。");
+    // DELETE semantics are idempotent: an empty list means the process-side
+    // session was already absent (for example, DSTerm itself was restarted).
+    if (!Array.isArray(killed) || (killed.length > 0 && !killed.includes(id))) {
+      throw new Error("DSTerm returned an unexpected LSP kill confirmation.");
+    }
   }
   async executeReadOnlyProbe(): Promise<SilentExecResult> {
     const id = `acode-probe-${Date.now().toString(36)}`;
