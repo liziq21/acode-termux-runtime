@@ -318,7 +318,15 @@ export function createTermuxRuntime(): Acode.LspRuntimeProvider {
         const client = new DstermClient(clientOptions);
         const sessionId = createDstermSessionId();
         const sessionStartRequestedAt = performance.now();
-        const session = await client.startLspSession(sessionId, rootPath, command, args);
+        const session = await client.startLspSession(sessionId, rootPath, command, args).catch(async error => {
+          await client.killLspSession(sessionId).catch(cleanupError => {
+            console.error("[Termux Runtime] Failed to clean up a Session after an ambiguous start response", {
+              sessionId,
+              error: cleanupError,
+            });
+          });
+          throw error;
+        });
         const processStartElapsedMs = Math.round(performance.now() - sessionStartRequestedAt);
         console.info("[Termux Runtime] DSTerm LSP process started", {
           sessionId: session.id,
@@ -396,7 +404,18 @@ export function createTermuxRuntime(): Acode.LspRuntimeProvider {
                 }
               }
             },
-            () => client.startLspSession(createDstermSessionId(), rootPath, command, args),
+            () => {
+              const replacementSessionId = createDstermSessionId();
+              return client.startLspSession(replacementSessionId, rootPath, command, args).catch(async error => {
+                await client.killLspSession(replacementSessionId).catch(cleanupError => {
+                  console.error("[Termux Runtime] Failed to clean up a replacement Session after an ambiguous start response", {
+                    sessionId: replacementSessionId,
+                    error: cleanupError,
+                  });
+                });
+                throw error;
+              });
+            },
           );
           transportHandle = createdTransport;
           console.info("[Termux Runtime] Starting reconnectable DSTerm LSP transport", {
