@@ -1,3 +1,8 @@
+## 0.1.56
+
+- Pass the Acode LSP API into the Runtime Provider factory so automatic client restart and route changes can dispose the correct Dart clients.
+- Bump plugin, package, and lockfile versions together.
+
 ## 0.1.55
 
 - Recover the shared Dart LSP client when any Dart editor is active, not only the document that originally created the workspace client.
