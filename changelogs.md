@@ -1,3 +1,8 @@
+## 0.1.58
+
+- Only restart the active editor after disposing Dart clients when a Dart file is actually active; do not disturb unrelated language servers during settings changes.
+- Bump plugin, package, and lockfile versions together.
+
 ## 0.1.57
 
 - Hook Acode's getExtensionsForFile lifecycle so the Inlay scheduler is installed after ClientState creation but before the native Inlay Hints extension can issue its first request.
