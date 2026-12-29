@@ -41,7 +41,7 @@ function scalar(value: unknown): string | null {
 function referencesFlutter(pubspec: YamlMap): boolean {
   const names = ["flutter", "flutter_test", "flutter_goldens", "sky_engine"];
   return [asMap(pubspec.dependencies), asMap(pubspec.dev_dependencies)]
-    .some(dependencies => names.some(name => Object.prototype.hasOwnProperty.call(dependencies, name)));
+    .some(dependencies => names.some(name => !!dependencies[name]));
 }
 
 export function classifyProject(project: ProjectFolder): ClassifiedProject {
@@ -68,26 +68,11 @@ export function classifyProject(project: ProjectFolder): ClassifiedProject {
   };
 }
 
-export function classifyWorkspace(projects: ClassifiedProject[], specialKinds: ProjectKind[] = []): {
-  kinds: ProjectKind[];
-  hasFlutter: boolean;
-  hasDart: boolean;
-  firstFlutter: ClassifiedProject | null;
-  firstDart: ClassifiedProject | null;
-} {
-  const kinds = new Set<ProjectKind>(specialKinds);
+export function classifyWorkspace(projects: ClassifiedProject[]): { kinds: ProjectKind[] } {
+  const kinds = new Set<ProjectKind>();
   for (const project of projects) kinds.add(project.kind);
-  const hasFlutter = kinds.has("flutter");
-  const hasDart = kinds.has("dart");
-  return {
-    kinds: [...kinds].filter(kind => kind !== "unknown"),
-    hasFlutter,
-    hasDart,
-    firstFlutter: projects.find(project => project.kind === "flutter") ?? null,
-    firstDart: projects.find(project => project.kind === "dart") ?? null,
-  };
+  return { kinds: [...kinds].filter(kind => kind !== "unknown") };
 }
-
 /** Return only whole-folder exclusions, matching Dart-Code's analyzer.exclude handling. */
 export function parseAnalysisExclusions(content: string): string[] {
   const analyzer = asMap(parseMap(content).analyzer);
@@ -106,13 +91,6 @@ export function parseAnalysisExclusions(content: string): string[] {
   return [...exclusions];
 }
 
-export function detectSpecialWorkspaceMarkers(names: Set<string>): ProjectKind[] {
-  const kinds: ProjectKind[] = [];
-  if (names.has(".jiri_root")) kinds.push("fuchsia");
-  if (names.has("WORKSPACE") || names.has("WORKSPACE.bazel")) kinds.push("bazel");
-  if (names.has("README.dart-sdk") && names.has("DEPS")) kinds.push("dart-sdk");
-  return kinds;
-}
 
 export function resolvePubWorkspaceRoot(project: ClassifiedProject, projects: ClassifiedProject[]): ClassifiedProject {
   if (project.resolution !== "workspace") return project;
