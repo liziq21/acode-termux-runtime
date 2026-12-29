@@ -39,6 +39,7 @@ export function createDstermLspTransport(
   client: DstermClient,
   initialSession: DstermLspSession,
   onSessionLost?: (sessionId: string, error: Error) => void,
+  recoverSession?: () => Promise<DstermLspSession>,
 ): DstermLspTransportHandle {
   const listeners = new Set<(message: string) => void>();
   const outbound: string[] = [];
@@ -266,6 +267,7 @@ export function createDstermLspTransport(
     const initialDeadline = Date.now() + INITIAL_CONNECT_WINDOW_MS;
     let attempt = 0;
     let first = useInitialSession;
+    let recoveryAttempted = false;
     try {
       while (!disposed && !sessionLost) {
         try {
@@ -275,6 +277,30 @@ export function createDstermLspTransport(
             } catch (error) {
               const message = error instanceof Error ? error.message : String(error);
               if (/HTTP 404\b/.test(message)) {
+                // Acode waits for RuntimeProvider.start() and transport.ready
+                // before constructing/connecting its LSPClient. Replacing a
+                // lost Session is safe only in that pre-initialize window.
+                const canRecoverBeforeInitialize =
+                  !initializeCompleted &&
+                  initializeRequestId === null &&
+                  outbound.length === 0 &&
+                  !recoveryAttempted &&
+                  !!recoverSession;
+                if (canRecoverBeforeInitialize) {
+                  recoveryAttempted = true;
+                  try {
+                    activeSession = await recoverSession!();
+                    first = true;
+                    attempt = 0;
+                    console.warn("[DSTerm LSP] Session expired before Acode sent initialize; starting a clean pre-initialize replacement", {
+                      sessionId: activeSession.id,
+                    });
+                    continue;
+                  } catch (recoveryError) {
+                    invalidateSession("pre-initialize Session replacement failed", recoveryError);
+                    return;
+                  }
+                }
                 invalidateSession("the server-side process session no longer exists", error);
                 return;
               }
@@ -376,7 +402,7 @@ export function createDstermLspTransport(
     transport,
     ready,
     getSessionId: () => activeSession.id,
-    dstermSessionId: initialSession.id,
+    get dstermSessionId() { return activeSession.id; },
     dispose(): void {
       if (disposed) return;
       disposed = true;
