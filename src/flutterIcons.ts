@@ -217,13 +217,11 @@ async function loadMaps(): Promise<void> {
       const sourceValue = await readPath(root + "/lib/symbols.dart", "utf-8");
       if (sourceValue) {
         const source = text(sourceValue);
-        const re = /static const IconData\s+([A-Za-z0-9_]+)\s*=\s*IconData\(0x([0-9a-fA-F]+),\s*fontFamily:\s*'([^']+)'/g;
+        const re = /static\\s+const\\s+IconData\\s+([A-Za-z0-9_]+)\\s*=\\s*IconData\\s*\\(\\s*0x([0-9a-fA-F]+)\\s*,\\s*fontFamily\\s*:\\s*(['"])(MaterialSymbols(?:Outlined|Rounded|Sharp))\\3/g;
         let match: RegExpExecArray | null;
         while ((match = re.exec(source))) {
-          const family = match[3];
-          const fontFile = family === "MaterialSymbolsOutlined" ? "MaterialSymbolsOutlined.ttf" :
-            family === "MaterialSymbolsRounded" ? "MaterialSymbolsRounded.ttf" :
-            family === "MaterialSymbolsSharp" ? "MaterialSymbolsSharp.ttf" : "";
+          const family = match[4];
+          const fontFile = family + ".ttf";
           if (fontFile) symbols.set(match[1], { codepoint: parseInt(match[2], 16), family });
         }
         for (const family of ["MaterialSymbolsOutlined", "MaterialSymbolsRounded", "MaterialSymbolsSharp"]) {
@@ -239,12 +237,62 @@ async function loadMaps(): Promise<void> {
   lookupKey = key;
   logs.info("flutter-icons", "Icon lookup ready", { flutterIconCount: builtins.size, symbolCount: symbols.size, loadedFontFamilies: [...packageFonts.keys()] });
 }
+function maskDartNonCode(source: string): string {
+  const chars = source.split("");
+  const blank = (index: number) => {
+    if (chars[index] !== "\n" && chars[index] !== "\r") chars[index] = " ";
+  };
+  let i = 0;
+  while (i < source.length) {
+    if (source.startsWith("//", i)) {
+      while (i < source.length && source[i] !== "\n") blank(i++);
+      continue;
+    }
+    if (source.startsWith("/*", i)) {
+      let depth = 1;
+      blank(i++); blank(i++);
+      while (i < source.length && depth > 0) {
+        if (source.startsWith("/*", i)) { blank(i++); blank(i++); depth++; }
+        else if (source.startsWith("*/", i)) { blank(i++); blank(i++); depth--; }
+        else blank(i++);
+      }
+      continue;
+    }
+    const rawPrefix = (source[i] === "r" || source[i] === "R") &&
+      (source[i + 1] === "'" || source[i + 1] === '"') &&
+      (i === 0 || !/[\\w$]/.test(source[i - 1]));
+    const quoteIndex = rawPrefix ? i + 1 : i;
+    const quote = source[quoteIndex];
+    if (quote === "'" || quote === '"') {
+      const triple = source.startsWith(quote.repeat(3), quoteIndex);
+      const delimiter = triple ? quote.repeat(3) : quote;
+      if (rawPrefix) blank(i++);
+      for (let n = 0; n < delimiter.length; n++) blank(i++);
+      while (i < source.length) {
+        if (!rawPrefix && source[i] === "\\") {
+          blank(i++);
+          if (i < source.length) blank(i++);
+          continue;
+        }
+        if (source.startsWith(delimiter, i)) {
+          for (let n = 0; n < delimiter.length; n++) blank(i++);
+          break;
+        }
+        blank(i++);
+      }
+      continue;
+    }
+    i++;
+  }
+  return chars.join("");
+}
 function detect(source: string): Ref[] {
   if (!enabled || !inlineEnabled || source.length > MAX_SCAN_CHARS) return [];
+  const searchable = maskDartNonCode(source);
   const out: Ref[] = [];
-  const re = /(^|[^\w$.])((Icons|Symbols)\.([A-Za-z_]\w*))/g;
+  const re = /(^|[^\\w$.])((Icons|Symbols)\\.([A-Za-z_]\\w*))/g;
   let match: RegExpExecArray | null;
-  while ((match = re.exec(source)) && out.length < 1200) {
+  while ((match = re.exec(searchable)) && out.length < 1200) {
     const kind = match[3], name = match[4];
     if (kind === "Icons") {
       const cp = builtins.get(name);
