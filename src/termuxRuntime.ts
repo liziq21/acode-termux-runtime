@@ -260,6 +260,15 @@ export function createTermuxRuntime(): Acode.LspRuntimeProvider {
     },
 
     async start(server, context) {
+      console.info("[Termux Runtime] Runtime Provider start invoked", {
+        serverId: server.id,
+        languageId: context.languageId,
+        workspaceKind: context.workspaceKind,
+        documentUri: getDocumentUri(context),
+        rootUri: getRootUri(context),
+        originalDocumentUri: context.originalDocumentUri,
+        originalRootUri: context.originalRootUri,
+      });
       const command = server.transport?.command || "dart";
       const args = server.transport?.args || ["language-server", "--protocol=lsp"];
       const originalRoot = getRootUri(context);
