@@ -329,15 +329,15 @@ export class DstermClient {
       "prefix_root=$(realpath " + prefixRoot + ") || exit 10",
       "file_path=" + quoted,
       "file_path=$(realpath \"$file_path\") || exit 3",
-      "case \"$file_path\" in \"$home_root\"/*|\"$prefix_root\"/*) ;; *) printf '__TR_FILE_ERROR__outside_allowed_roots\\n'; exit 8 ;; esac",
-      "if [ ! -f \"$file_path\" ] || [ ! -r \"$file_path\" ]; then printf '__TR_FILE_ERROR__unreadable\\n'; exit 4; fi",
+      "case \"$file_path\" in \"$home_root\"/*|\"$prefix_root\"/*) ;; *) printf '__TR_FILE_ERROR__outside_allowed_roots\n'; exit 8 ;; esac",
+      "if [ ! -f \"$file_path\" ] || [ ! -r \"$file_path\" ]; then printf '__TR_FILE_ERROR__unreadable\n'; exit 4; fi",
       "file_size=$(wc -c < \"$file_path\") || exit 5",
       "case \"$file_size\" in ''|*[!0-9]*) exit 6 ;; esac",
-      "if [ \"$file_size\" -gt " + maxBytes + " ]; then printf '__TR_FILE_ERROR__too_large\\n'; exit 7; fi",
-      "printf '__TR_FILE_SIZE__%s\\n' \"$file_size\"",
-      "base64 \"$file_path\" | tr -d '\\r\\n'",
-      "printf '\\n__TR_FILE_END__\\n'",
-    ].join("\\n");
+      "if [ \"$file_size\" -gt " + maxBytes + " ]; then printf '__TR_FILE_ERROR__too_large\n'; exit 7; fi",
+      "printf '__TR_FILE_SIZE__%s\n' \"$file_size\"",
+      "base64 \"$file_path\" | tr -d '\r\n'",
+      "printf '\n__TR_FILE_END__\n'",
+    ].join("\n");
     const id = "acode-icon-file-" + Date.now().toString(36);
     const response = await this.request("/silent-exec", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ type: "silent_exec", id, command, timeout_ms: 30000 }) }, 35000);
     const body = await response.text();
