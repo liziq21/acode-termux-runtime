@@ -1,4 +1,13 @@
-export type DstermStatus = Record<string, unknown>;
+export const DSTERM_CLIENT_PROTOCOL = "1";
+
+export type DstermStatus = {
+  status: string;
+  version: string;
+  protocol_version: string;
+  min_client_protocol: string;
+  capabilities: string[];
+  home?: string;
+};
 
 export type SilentExecResult = {
   type: "silent_exec_result";
@@ -139,7 +148,7 @@ export class DstermClient {
     try {
       const response = await fetch(new URL(path, this.baseUrl).toString(), {
         ...init,
-        headers: { ...this.headers, ...(init.headers as Record<string, string> | undefined) },
+        headers: { ...this.headers, "X-DS-Protocol": DSTERM_CLIENT_PROTOCOL, ...(init.headers as Record<string, string> | undefined) },
         signal: controller.signal,
         cache: "no-store",
       });
@@ -169,6 +178,37 @@ export class DstermClient {
     }
   }
 
+  /** Verify the daemon's advertised wire range and required coarse capabilities. */
+  async assertCompatible(requiredCapabilities: readonly string[] = []): Promise<DstermStatus> {
+    const status = await this.getStatus();
+    if (status.status !== "OK") {
+      throw new Error("DSTerm /status 未报告可用状态。请检查 DSTerm 服务。");
+    }
+    const parseProtocol = (value: unknown, field: string): number => {
+      if (typeof value !== "string" || !/^\d+$/.test(value)) {
+        throw new Error("DSTerm /status 缺少有效的 " + field + "；请更新 DSTerm。");
+      }
+      const parsed = Number(value);
+      if (!Number.isSafeInteger(parsed)) {
+        throw new Error("DSTerm /status 的 " + field + " 超出支持范围。");
+      }
+      return parsed;
+    };
+    const serverProtocol = parseProtocol(status.protocol_version, "protocol_version");
+    const minimumClientProtocol = parseProtocol(status.min_client_protocol, "min_client_protocol");
+    const clientProtocol = Number(DSTERM_CLIENT_PROTOCOL);
+    if (minimumClientProtocol > serverProtocol || clientProtocol < minimumClientProtocol || clientProtocol > serverProtocol) {
+      throw new Error("DSTerm 协议不兼容：服务端支持 " + minimumClientProtocol + "–" + serverProtocol + "，插件使用 " + DSTERM_CLIENT_PROTOCOL + "。请更新 DSTerm 或插件。");
+    }
+    if (!Array.isArray(status.capabilities) || status.capabilities.some(capability => typeof capability !== "string")) {
+      throw new Error("DSTerm /status 的 capabilities 格式无效；请更新 DSTerm。");
+    }
+    const missing = requiredCapabilities.filter(capability => !status.capabilities.includes(capability));
+    if (missing.length > 0) {
+      throw new Error("当前 DSTerm 不提供插件所需能力：" + missing.join(", ") + "。请更新 DSTerm。");
+    }
+    return status;
+  }
   async startLspSession(
     id: string,
     cwd?: string,
