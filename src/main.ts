@@ -6,7 +6,7 @@ import { startInlayHintsDiagnostics } from "./inlayDiagnostics";
 import { startTransportDiagnostics } from "./transportDiagnostics";
 import { startProjectInspector } from "./projectInspector";
 import { isActiveDartEditorDocument, registerTermuxDartServer, restartTermuxDartLsp, restartTermuxDartLspWhenReady, setRuntimeUi, unregisterTermuxDartServer } from "./termuxRuntime";
-import { getDstermStoredToken, initializeDstermSecretStorage, setDstermRuntimeOptions } from "./dstermClient";
+import { getDstermStoredToken, hasDstermSecretStorage, initializeDstermSecretStorage, setDstermRuntimeOptions } from "./dstermClient";
 
 type SidebarAppsApi = {
   add(icon: string, id: string, title: string, initFunction: (container: HTMLElement) => void, prepend: boolean, onSelected: (container: HTMLElement) => void): void;
@@ -59,6 +59,10 @@ function handlePluginSettingChange(key: string, value: unknown): void {
   if (key === "token") {
     const token = typeof value === "string" ? value.trim() : "";
     if (!token) return;
+    if (!hasDstermSecretStorage()) {
+      console.error("[Termux Runtime] Cannot save DSTerm Token because Acode encrypted plugin Secret Storage is unavailable");
+      return;
+    }
     setDstermRuntimeOptions({ ...dstermSettings, token });
     console.info("[Termux Runtime] DSTerm token updated in encrypted plugin storage");
     restartActiveDartLspAfterSettingsChange();
@@ -66,6 +70,10 @@ function handlePluginSettingChange(key: string, value: unknown): void {
   }
   if (key === "clearToken") {
     if (value === true) {
+      if (!hasDstermSecretStorage()) {
+        console.error("[Termux Runtime] Cannot clear DSTerm Token because Acode encrypted plugin Secret Storage is unavailable");
+        return;
+      }
       setDstermRuntimeOptions({ ...dstermSettings, token: "" });
       console.info("[Termux Runtime] DSTerm token cleared from encrypted plugin storage");
       restartActiveDartLspAfterSettingsChange();
