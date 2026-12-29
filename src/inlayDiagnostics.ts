@@ -88,6 +88,7 @@ export function startInlayHintsDiagnostics(lspApi: unknown, logs: DebugConsole):
   const instrument = (state: any) => {
     const client = state?.client;
     const serverId = state?.server?.id ?? "unknown";
+    const dstermSessionId = state?.transport?.dstermSessionId ?? null;
     if (!client || typeof client.request !== "function" || wrappedClients.has(client)) return;
     const original = client.request;
     let pendingRequests = 0;
@@ -107,7 +108,7 @@ export function startInlayHintsDiagnostics(lspApi: unknown, logs: DebugConsole):
         });
       }, threshold));
       logs.info("inlay", "request dispatched", {
-        requestId, serverId, connected: !!client.connected, pendingRequests,
+        requestId, serverId, dstermSessionId, connected: !!client.connected, pendingRequests,
         provider: client.serverCapabilities?.inlayHintProvider ?? null,
         documentUri: params?.textDocument?.uri ?? null,
         range: params?.range ?? null,
@@ -165,7 +166,7 @@ export function startInlayHintsDiagnostics(lspApi: unknown, logs: DebugConsole):
         const expectedCancellation = code === -32800 || code === -32801 ||
           /request was cancelled|document was modified before operation completed/i.test(message);
         const details = {
-          requestId, serverId, elapsedMs: Date.now() - started,
+          requestId, serverId, dstermSessionId, elapsedMs: Date.now() - started,
           documentUri: params?.textDocument?.uri ?? null,
           editor: snapshot(),
           error,
@@ -237,7 +238,7 @@ export function startInlayHintsDiagnostics(lspApi: unknown, logs: DebugConsole):
           }
           queue!.pending = item;
           logs.info("inlay", "request queued behind the in-flight document request", {
-            serverId, documentUri, requestId, inFlightRequests: 1,
+            serverId, dstermSessionId, documentUri, requestId, inFlightRequests: 1,
           });
           return;
         }
@@ -260,7 +261,7 @@ export function startInlayHintsDiagnostics(lspApi: unknown, logs: DebugConsole):
       if (client.request === wrapped) {
         wrappedClients.set(client, { client, original, wrapped, pendingCount: () => pendingRequests, cancelQueued });
         logs.info("lsp", "instrumented existing client", {
-          serverId, connected: !!client.connected,
+          serverId, dstermSessionId, connected: !!client.connected,
           inlayHintProvider: client.serverCapabilities?.inlayHintProvider ?? null,
         });
       } else logs.warn("lsp", "could not instrument client.request()", serverId);
@@ -284,6 +285,8 @@ export function startInlayHintsDiagnostics(lspApi: unknown, logs: DebugConsole):
           clientInstanceId: getClientId(client),
           connected: !!client?.connected,
           provider: client?.serverCapabilities?.inlayHintProvider ?? null,
+          dstermSessionId: state?.transport?.dstermSessionId ?? null,
+          transportKind: state?.transport?.dstermSessionId ? "dsterm" : "unknown",
           builtinInlayHintsEnabled: state?.server?.clientConfig?.builtinExtensions?.inlayHints === true,
         });
         if (lastStates.get(id) !== stateSnapshot) {
@@ -324,6 +327,8 @@ export function startInlayHintsDiagnostics(lspApi: unknown, logs: DebugConsole):
           clientInstanceId: getClientId(activeClient.client),
           connected: !!activeClient.client?.connected,
           provider: activeClient.client?.serverCapabilities?.inlayHintProvider ?? null,
+          dstermSessionId: activeClient.transport?.dstermSessionId ?? null,
+          transportKind: activeClient.transport?.dstermSessionId ? "dsterm" : "unknown",
           builtinInlayHintsEnabled: activeClient.server?.clientConfig?.builtinExtensions?.inlayHints === true,
         } : null,
       });
