@@ -16,6 +16,10 @@ Project discovery scans down from Acode workspace folders and also walks upward 
 
 Project metadata is read using the exact file URLs returned by Acode's directory listing; the scanner does not synthesize sibling SAF document URIs. Diagnostics are tagged with the scanner version and distinguish listed pubspec entries, missing entry URLs, successful reads, empty files, and read failures; bounded root-entry name samples and pubspec-like filename counts help identify Acode SAF entry-name mismatches. The active package remains distinct from its Pub Workspace root. Dart/Flutter classification, supported folder exclusions, special workspace markers, and project-local SDK marker checks remain as described below. Termux `PATH` and configured SDK-command discovery still require a dedicated safe command channel.
 
+## Dart format on save (0.1.68)
+
+Dart format-on-save is enabled by default. Configure it under **Settings → Plugins → Termux Runtime → Dart / Flutter**. Before Acode saves a Dart editor tab, the plugin requests `textDocument/formatting` from the already-running `dart-termux` LSP client, applies the returned edits to the existing CodeMirror view, and then calls Acode's original save method. It does not start another Dart process or open another LSP connection. If the formatter is unavailable, times out, or returns invalid edits, the normal save continues without formatting. Responses are discarded if the document changes while formatting is in progress.
+
 ## DSTerm LSP Runtime (0.1.67)
 
 Open **Settings → Plugins → Termux Runtime** to configure the loopback DSTerm endpoint, set the token, and acknowledge the server-side header-redaction requirement. DSTerm is always the selected runtime; there is no legacy transport toggle. The token is stored only in Acode encrypted plugin Secret Storage; it is never written to ordinary plugin settings or displayed after saving.
