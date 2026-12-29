@@ -1,7 +1,7 @@
 import type { DebugConsole } from "./debugConsole";
 import { getTermuxPathForUri } from "./termuxRuntime";
-import { discoverProjects, getCachedProjects, cacheProjects, clearProjectDiscoveryCache, getUriForPathFromRoot, type ProjectFolder } from "./projectDiscovery";
-import { classifyProject, classifyWorkspace, parseAnalysisExclusions, resolvePubWorkspaceRoot, type ClassifiedProject } from "./projectClassifier";
+import { discoverProjects, getCachedProjects, cacheProjects, clearProjectDiscoveryCache, getUriForPathFromRoot, getEntryName, type ProjectFolder } from "./projectDiscovery";
+import { classifyProject, classifyWorkspace, detectSpecialWorkspaceMarkers, parseAnalysisExclusions, resolvePubWorkspaceRoot, type ClassifiedProject } from "./projectClassifier";
 import { discoverProjectSdks, getTermuxSdkDiscovery, subscribeTermuxSdkDiscovery } from "./sdkDiscovery";
 import { readWorkspacePackageConfig } from "./packageConfig";
 
@@ -31,16 +31,17 @@ function lspStatus(): string {
     ).join("；");
   } catch { return "状态不可用"; }
 }
-async function exists(fs: FileSystemApi, uri: string): Promise<boolean> {
-  try { return !!uri && await (await fs(uri)).exists(); } catch { return false; }
-}
 async function detectSpecialWorkspace(fs: FileSystemApi, roots: Array<{path:string;uri:string}>): Promise<string[]> {
+  const labels = new Map([["fuchsia", "Fuchsia"], ["bazel", "Bazel"], ["dart-sdk", "Dart SDK"]] as const);
   const kinds = new Set<string>();
   for (const root of roots) {
-    const markerUri = (name:string) => getUriForPathFromRoot(root.uri, root.path, root.path + "/" + name);
-    if (await exists(fs, markerUri(".jiri_root"))) kinds.add("Fuchsia");
-    if (await exists(fs, markerUri("WORKSPACE")) || await exists(fs, markerUri("WORKSPACE.bazel"))) kinds.add("Bazel");
-    if (await exists(fs, markerUri("README.dart-sdk")) && await exists(fs, markerUri("DEPS"))) kinds.add("Dart SDK");
+    try {
+      const entries = await (await fs(root.uri)).lsDir?.() ?? [];
+      const names = new Set(entries.map(getEntryName).filter((name): name is string => !!name));
+      for (const kind of detectSpecialWorkspaceMarkers(names)) kinds.add(labels.get(kind as "fuchsia" | "bazel" | "dart-sdk") ?? kind);
+    } catch {
+      // A missing marker or unreadable workspace root should not block inspection.
+    }
   }
   return [...kinds];
 }
