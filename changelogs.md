@@ -1,3 +1,8 @@
+## 0.1.79
+
+- Restore the reliable inline-flex layout for Flutter icon glyphs while removing the decorative border/background that made previews look like duplicate boxed icons.
+- Restore the native hover title with the icon reference, font family, and Unicode code point; remove the custom DOM tooltip that was unsuitable for touch-first Acode use.
+
 ## 0.1.78
 
 - Remove the decorative box around inline Flutter icon previews so the editor shows only one unobtrusive glyph beside each `Icons.*` or `Symbols.*` reference.
