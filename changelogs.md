@@ -3,7 +3,7 @@
 - Move DSTerm route, loopback endpoint, and security acknowledgements from the Termux sidebar into Acode's native Settings → Plugins page.
 - Keep the DSTerm token exclusively in Acode's encrypted plugin Secret Storage; the settings UI never reads back or displays the saved token and provides an explicit clear action.
 - Persist non-secret runtime preferences through Acode plugin settings and migrate the previous route / header-redaction preferences on first load.
-- Remove the DSTerm configuration and control-test panel from the sidebar; keep the sidebar focused on project status and useful runtime logs.
+- Remove the DSTerm configuration and control-test panel from the sidebar; retain the Termux SDK discovery action alongside project status and useful runtime logs.
 - Bump plugin, package, and lockfile versions together.
 
 ## 0.1.64
