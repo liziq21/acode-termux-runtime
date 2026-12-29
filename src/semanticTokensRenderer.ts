@@ -122,6 +122,7 @@ export function createTermuxSemanticTokensExtension(options: SemanticRendererOpt
       destroyed = false;
       retryDelay = 900;
       lastStatus = "";
+      hasLoggedProvider = false;
       hasLoggedFirstResponse = false;
 
       constructor(readonly editor: any) {
@@ -235,11 +236,14 @@ export function createTermuxSemanticTokensExtension(options: SemanticRendererOpt
           });
           return;
         }
-        this.reportStatus("provider-ready", "Dart LSP semantic-token capability detected", {
-          fullRequest: typeof full === "object" ? ("delta" in full ? "delta" : "full") : full,
-          tokenTypeCount: legend.tokenTypes.length,
-          tokenModifierCount: legend.tokenModifiers.length,
-        });
+        if (!this.hasLoggedProvider) {
+          this.hasLoggedProvider = true;
+          console.info("[Termux Runtime] Dart LSP semantic-token capability detected", {
+            fullRequest: typeof full === "object" ? ("delta" in full ? "delta" : "full") : full,
+            tokenTypeCount: legend.tokenTypes.length,
+            tokenModifierCount: legend.tokenModifiers.length,
+          });
+        }
 
         const requestId = ++this.requestId;
         const snapshotDoc = this.editor.state.doc;

@@ -1,3 +1,8 @@
+## 0.1.98
+
+- Keep semantic-token capability diagnostics to one record per editor session instead of repeating them after every document edit.
+- Bump plugin, package, and lockfile versions together.
+
 ## 0.1.97
 
 - Actually attach the semantic-token CodeMirror extension to Acode's active Dart editor with the supported `StateEffect.appendConfig` mechanism; Acode's LSP client manager does not automatically install server-provided `editorExtension` values.
