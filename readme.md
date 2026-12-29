@@ -22,7 +22,7 @@ Dart format-on-save is enabled by default. Configure it under **Settings → Plu
 
 ## Flutter icon previews (0.1.69)
 
-The Dart / Flutter settings include an opt-in inline icon preview. When enabled, the plugin resolves Flutter's built-in `Icons.*` glyphs from the Flutter SDK and `Symbols.*` glyphs from the project's `material_symbols_icons` package, then renders them as CodeMirror decorations after the reference. The source document is not changed, and the feature reuses Acode's active editor rather than opening another LSP connection. The preview currently requires the SDK/package font files to be readable through the project's granted Acode filesystem URI.
+The Dart / Flutter settings include an opt-in inline icon preview. When enabled, the plugin resolves Flutter's built-in `Icons.*` glyphs from the Flutter SDK and `Symbols.*` glyphs from the project's `material_symbols_icons` package, then renders them as CodeMirror decorations after the reference. The source document is not changed, and the feature reuses Acode's active editor rather than opening another LSP connection. The preview reads SDK/package metadata and fonts through the authenticated DSTerm command channel (bounded to canonical files under Termux HOME/PREFIX), with Acode-granted SAF retained as a fallback for accessible files.
 
 ## DSTerm LSP Runtime (0.1.67)
 
