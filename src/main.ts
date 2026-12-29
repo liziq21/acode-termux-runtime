@@ -52,20 +52,18 @@ class AcodePlugin {
       logs.error("settings", "could not migrate the saved Inlay Hints setting; manifest default remains enabled", error);
     }
     registerTermuxDartServer(lsp);
+    this.stopEditorDiagnostics = startEditorDiagnostics(logs);
+    this.stopInlayDiagnostics = startInlayHintsDiagnostics(lsp, logs);
     if (isActiveDartEditorDocument()) {
       try {
-        // The plugin can be loaded after a Dart file has already acquired a
-        // client from another runtime. Reconfigure the active Dart editor now
-        // so the newly registered Termux provider is selected without asking
-        // the user to close and reopen the file.
+        // Install the ClientManager hook before restarting so the Inlay
+        // scheduler is attached before Acode applies the new native extension.
         await restartTermuxDartLsp(lsp);
         logs.info("lsp", "reconfigured the already-open Dart editor after Runtime Provider registration");
       } catch (error) {
         logs.error("lsp", "could not reconfigure the already-open Dart editor", error);
       }
     }
-    this.stopEditorDiagnostics = startEditorDiagnostics(logs);
-    this.stopInlayDiagnostics = startInlayHintsDiagnostics(lsp, logs);
     this.stopTransportDiagnostics = startTransportDiagnostics(lsp, logs);
     this.stopProjectInspector = startProjectInspector(logs);
     toast(`Termux Runtime v${plugin.version} 已加载。请从侧边栏打开 Termux 面板。`, 5000);
