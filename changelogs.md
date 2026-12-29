@@ -1,3 +1,10 @@
+## 0.1.51
+
+- Recover automatically when the DSTerm service itself restarts: if the previous LSP Session no longer exists, create a replacement Dart Analysis Server Session and reconnect Acode's existing transport.
+- Keep reconnect attempts alive after the initial startup window until Acode disposes the transport, so restarting DSTerm later does not leave the editor permanently attached to a dead Session.
+- Make LSP Session cleanup idempotent when DSTerm has already removed the Session.
+- Classify normal LSP request cancellation and document-change responses as informational diagnostics; reduce routine pending-request warning noise.
+
 ## 0.1.50
 
 - Bound both server-to-client and client-to-server reconnect buffers by message count and estimated bytes.
