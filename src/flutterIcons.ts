@@ -4,7 +4,7 @@ import { DstermClient, getDstermRuntimeOptions } from "./dstermClient";
 import { getAccessibleTermuxRoots, getEntryName, getEntryUrl } from "./projectDiscovery";
 
 type Fs = (url: string) => Promise<{ readFile(encoding?: string): Promise<string | ArrayBuffer>; lsDir?(): Promise<any[]> }>;
-type Ref = { from: number; to: number; family: string; codepoint: number; name: string };
+type Ref = { from: number; to: number; kind: "Icons" | "Symbols"; family: string; codepoint: number; name: string };
 type FontRecord = { family: string; data: ArrayBuffer };
 type CM = { StateField: any; StateEffect: any; Decoration: any; EditorView: any; };
 const SERVER_ID = "dart-termux";
@@ -248,11 +248,11 @@ function detect(source: string): Ref[] {
     const kind = match[3], name = match[4];
     if (kind === "Icons") {
       const cp = builtins.get(name);
-      if (cp !== undefined && packageFonts.has("MaterialIcons")) out.push({ from: match.index + match[1].length, to: match.index + match[1].length + match[2].length, family: packageFonts.get("MaterialIcons")!, codepoint: cp, name });
+      if (cp !== undefined && packageFonts.has("MaterialIcons")) out.push({ from: match.index + match[1].length, to: match.index + match[1].length + match[2].length, kind, family: packageFonts.get("MaterialIcons")!, codepoint: cp, name });
     } else {
       const item = symbols.get(name);
       const family = item && packageFonts.get(item.family);
-      if (item && family) out.push({ from: match.index + match[1].length, to: match.index + match[1].length + match[2].length, family, codepoint: item.codepoint, name });
+      if (item && family) out.push({ from: match.index + match[1].length, to: match.index + match[1].length + match[2].length, kind, family, codepoint: item.codepoint, name });
     }
   }
   return out;
@@ -271,17 +271,31 @@ function makeExtension(): any {
       widget: new class extends (cm as any).WidgetType {
         toDOM(): HTMLElement {
           const span = document.createElement("span");
-          span.className = "tr-flutter-icon";
+          span.className = "tr-flutter-icon tr-flutter-icon--" + ref.kind.toLowerCase();
           span.textContent = String.fromCodePoint(ref.codepoint);
           span.style.fontFamily = JSON.stringify(ref.family);
-          span.style.fontSize = "1.15em";
+          span.style.fontSize = "1.12em";
           span.style.lineHeight = "1";
           span.style.verticalAlign = "baseline";
-          span.title = ref.name;
-          span.setAttribute("aria-label", ref.name + " icon");
+          span.style.display = "inline-flex";
+          span.style.alignItems = "center";
+          span.style.justifyContent = "center";
+          span.style.minWidth = "1.25em";
+          span.style.height = "1.25em";
+          span.style.marginLeft = "0.28em";
+          span.style.padding = "0 0.08em";
+          span.style.border = "1px solid rgba(127, 127, 127, 0.35)";
+          span.style.borderRadius = "0.22em";
+          span.style.backgroundColor = "rgba(127, 127, 127, 0.08)";
+          const codepoint = "U+" + ref.codepoint.toString(16).toUpperCase().padStart(4, "0");
+          span.title = ref.kind + "." + ref.name + " · " + ref.family + " · " + codepoint;
+          span.setAttribute("aria-label", ref.kind + "." + ref.name + ", " + ref.family + ", " + codepoint);
           return span;
         }
-        eq(other: any): boolean { return other?.ref?.codepoint === ref.codepoint && other?.ref?.family === ref.family; }
+        eq(other: any): boolean {
+          return other?.ref?.kind === ref.kind && other?.ref?.name === ref.name &&
+            other?.ref?.codepoint === ref.codepoint && other?.ref?.family === ref.family;
+        }
         constructor() { super(); (this as any).ref = ref; }
       }(),
     }).range(ref.to));
