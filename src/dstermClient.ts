@@ -330,12 +330,13 @@ export class DstermClient {
       "file_path=" + quoted,
       "file_path=$(realpath \"$file_path\") || exit 3",
       "case \"$file_path\" in \"$home_root\"/*|\"$prefix_root\"/*) ;; *) printf '__TR_FILE_ERROR__outside_allowed_roots\n'; exit 8 ;; esac",
-      "if [ ! -f \"$file_path\" ] || [ ! -r \"$file_path\" ]; then printf '__TR_FILE_ERROR__unreadable\n'; exit 4; fi",
+      "if [ ! -f \"$file_path\" ]; then printf '__TR_FILE_ERROR__not_a_regular_file\\n'; exit 4; fi",
       "file_size=$(wc -c < \"$file_path\") || exit 5",
       "case \"$file_size\" in ''|*[!0-9]*) exit 6 ;; esac",
       "if [ \"$file_size\" -gt " + maxBytes + " ]; then printf '__TR_FILE_ERROR__too_large\n'; exit 7; fi",
       "printf '__TR_FILE_SIZE__%s\n' \"$file_size\"",
-      "base64 \"$file_path\" | tr -d '\r\n'",
+      "encoded=$(base64 \"$file_path\") || { printf '__TR_FILE_ERROR__read_failed\\n'; exit 11; }",
+      "printf '%s\\n' \"$encoded\" | tr -d '\\r\\n'",
       "printf '\n__TR_FILE_END__\n'",
     ].join("\n");
     const id = "acode-icon-file-" + Date.now().toString(36);
