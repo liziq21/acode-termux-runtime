@@ -403,6 +403,26 @@ export function startInlayHintsDiagnostics(lspApi: unknown, logs: DebugConsole):
     logs.info("inlay-dom", "DOM observer attached", { target: target.tagName });
   };
 
+  const originalGetExtensionsForFile = manager.getExtensionsForFile;
+  let wrappedGetExtensionsForFile: ((...args: any[]) => any) | null = null;
+  if (typeof originalGetExtensionsForFile === "function") {
+    wrappedGetExtensionsForFile = async function(this: any, ...args: any[]) {
+      const result = await originalGetExtensionsForFile.apply(this, args);
+      // Acode has completed ClientState creation here but has not yet applied
+      // the returned CodeMirror extensions. Instrument before native Inlay
+      // Hints can issue its first request.
+      scan();
+      return result;
+    };
+    try {
+      manager.getExtensionsForFile = wrappedGetExtensionsForFile;
+      logs.info("lsp", "hooked clientManager.getExtensionsForFile for pre-extension instrumentation");
+    } catch (error) {
+      wrappedGetExtensionsForFile = null;
+      logs.warn("lsp", "could not hook getExtensionsForFile; using lifecycle polling", error);
+    }
+  }
+
   const editorManager = getEditorManager();
   const onEditorLifecycle = () => scan();
   editorManager?.on?.("switch-file", onEditorLifecycle);
@@ -416,6 +436,9 @@ export function startInlayHintsDiagnostics(lspApi: unknown, logs: DebugConsole):
   return () => {
     stopped = true;
     clearInterval(timer);
+    if (wrappedGetExtensionsForFile && manager.getExtensionsForFile === wrappedGetExtensionsForFile) {
+      manager.getExtensionsForFile = originalGetExtensionsForFile;
+    }
     editorManager?.off?.("switch-file", onEditorLifecycle);
     editorManager?.off?.("file-loaded", onEditorLifecycle);
     observer?.disconnect();
