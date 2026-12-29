@@ -1,7 +1,21 @@
 import type { DebugConsole } from "./debugConsole";
 import { isActiveEditorDocumentUri } from "./termuxRuntime";
 
-type WrappedClient = { client: any; original: (...args: any[]) => any; wrapped: (...args: any[]) => any; pendingCount: () => number };
+type PendingInlayRequest = {
+  thisArg: any;
+  args: any[];
+  requestId: number;
+  resolve: (value: any) => void;
+  reject: (reason: unknown) => void;
+};
+type InlayRequestQueue = { running: boolean; pending: PendingInlayRequest | null };
+type WrappedClient = {
+  client: any;
+  original: (...args: any[]) => any;
+  wrapped: (...args: any[]) => any;
+  pendingCount: () => number;
+  cancelQueued: () => void;
+};
 type EditorSnapshot = {
   editorId: number | null;
   fileId: string | null;
@@ -77,9 +91,10 @@ export function startInlayHintsDiagnostics(lspApi: unknown, logs: DebugConsole):
     if (!client || typeof client.request !== "function" || wrappedClients.has(client)) return;
     const original = client.request;
     let pendingRequests = 0;
-    const wrapped = async function(this: any, ...args: any[]) {
+    const queues = new Map<string, InlayRequestQueue>();
+
+    const execute = async (thisArg: any, args: any[]): Promise<any> => {
       const [method, params] = args;
-      if (method !== "textDocument/inlayHint") return original.apply(this, args);
       const requestId = ++requestSequence;
       const started = Date.now();
       const before = snapshot();
@@ -92,7 +107,7 @@ export function startInlayHintsDiagnostics(lspApi: unknown, logs: DebugConsole):
           documentUri: params?.textDocument?.uri ?? null,
         });
       }, threshold));
-      logs.info("inlay", "request", {
+      logs.info("inlay", "request dispatched", {
         requestId, serverId, connected: !!client.connected, pendingRequests,
         provider: client.serverCapabilities?.inlayHintProvider ?? null,
         documentUri: params?.textDocument?.uri ?? null,
@@ -100,7 +115,7 @@ export function startInlayHintsDiagnostics(lspApi: unknown, logs: DebugConsole):
         editor: before,
       });
       try {
-        const result = await original.apply(this, args);
+        const result = await original.apply(thisArg, args);
         const after = snapshot();
         const documentUri = typeof params?.textDocument?.uri === "string"
           ? params.textDocument.uri
@@ -110,10 +125,10 @@ export function startInlayHintsDiagnostics(lspApi: unknown, logs: DebugConsole):
           ? isActiveEditorDocumentUri(documentUri)
           : null;
 
-        // Acode's native Inlay Hints extension may still be awaiting a request
-        // after the user has switched documents. Do not let that old response
-        // enter the native decoration pipeline for the newly active editor.
-        // If Acode does not expose a comparable active URI, fail open.
+        // Acode's native Inlay Hints extension ignores stale results by its
+        // request sequence, but does not cancel the underlying LSP request.
+        // This wrapper also prevents a response for a previous editor/file
+        // from being applied to the currently active document.
         if (editorChanged || activeDocumentMatches === false) {
           logs.warn("inlay", "discarded stale response", {
             requestId, serverId, documentUri,
@@ -172,10 +187,79 @@ export function startInlayHintsDiagnostics(lspApi: unknown, logs: DebugConsole):
         });
       }
     };
+
+    const runNext = (uri: string, queue: InlayRequestQueue, item: PendingInlayRequest): void => {
+      void (async () => {
+        try {
+          item.resolve(await execute(item.thisArg, item.args));
+        } catch (error) {
+          item.reject(error);
+        } finally {
+          const next = queue.pending;
+          if (next) {
+            queue.pending = null;
+            runNext(uri, queue, next);
+          } else {
+            queue.running = false;
+            queues.delete(uri);
+          }
+        }
+      })();
+    };
+
+    const wrapped = function(this: any, ...args: any[]) {
+      const [method, params] = args;
+      if (method !== "textDocument/inlayHint") return original.apply(this, args);
+      const documentUri = typeof params?.textDocument?.uri === "string"
+        ? params.textDocument.uri
+        : "__unknown_document__";
+      const requestId = ++requestSequence;
+      let queue = queues.get(documentUri);
+      if (!queue) {
+        queue = { running: false, pending: null };
+        queues.set(documentUri, queue);
+      }
+      return new Promise((resolve, reject) => {
+        const item: PendingInlayRequest = {
+          thisArg: this,
+          args,
+          requestId,
+          resolve,
+          reject,
+        };
+        if (queue!.running) {
+          const superseded = queue!.pending;
+          if (superseded) {
+            superseded.resolve(null);
+            logs.info("inlay", "coalesced superseded queued request", {
+              serverId, documentUri, supersededRequestId: superseded.requestId,
+              latestRequestId: requestId,
+            });
+          }
+          queue!.pending = item;
+          logs.info("inlay", "request queued behind the in-flight document request", {
+            serverId, documentUri, requestId, inFlightRequests: 1,
+          });
+          return;
+        }
+        queue!.running = true;
+        runNext(documentUri, queue!, item);
+      });
+    };
+
+    const cancelQueued = (): void => {
+      for (const [uri, queue] of queues) {
+        if (queue.pending) {
+          queue.pending.resolve(null);
+          queue.pending = null;
+        }
+        if (!queue.running) queues.delete(uri);
+      }
+    };
     try {
       client.request = wrapped;
       if (client.request === wrapped) {
-        wrappedClients.set(client, { client, original, wrapped, pendingCount: () => pendingRequests });
+        wrappedClients.set(client, { client, original, wrapped, pendingCount: () => pendingRequests, cancelQueued });
         logs.info("lsp", "instrumented existing client", {
           serverId, connected: !!client.connected,
           inlayHintProvider: client.serverCapabilities?.inlayHintProvider ?? null,
@@ -211,6 +295,7 @@ export function startInlayHintsDiagnostics(lspApi: unknown, logs: DebugConsole):
       for (const [client, record] of wrappedClients) {
         if (!activeClients.has(client)) {
           try { if (client.request === record.wrapped) client.request = record.original; } catch { /* disposed */ }
+          record.cancelQueued();
           wrappedClients.delete(client);
           logs.info("lsp", "detached diagnostics from removed client", {
             pendingRequests: record.pendingCount(),
@@ -294,8 +379,9 @@ export function startInlayHintsDiagnostics(lspApi: unknown, logs: DebugConsole):
     clearInterval(timer);
     observer?.disconnect();
     observer = null;
-    for (const { client, original, wrapped } of wrappedClients.values()) {
+    for (const { client, original, wrapped, cancelQueued } of wrappedClients.values()) {
       try { if (client.request === wrapped) client.request = original; } catch { /* disposed */ }
+      cancelQueued();
     }
     wrappedClients.clear();
     logs.info("lsp", "continuous diagnostics stopped; original request methods restored");
