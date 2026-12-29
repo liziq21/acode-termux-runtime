@@ -15,6 +15,8 @@ let inlineEnabled = false;
 let stopped = false;
 let manager: any;
 let fs: Fs | null = null;
+let runtimeClient: DstermClient | null = null;
+let runtimeClientKey = "";
 let logs: DebugConsole;
 let cm: CM;
 let fontFaces: FontFace[] = [];
@@ -34,6 +36,16 @@ function normalize(path: string): string {
   return "/" + parts.join("/");
 }
 const resolvedUris = new Map<string, string>();
+function getRuntimeClient(): DstermClient | null {
+  const options = getDstermRuntimeOptions();
+  if (!options) { runtimeClient = null; runtimeClientKey = ""; return null; }
+  const key = [options.baseUrl, options.token ?? "", !!options.allowUnauthenticated, !!options.allowTokenLoggingRisk].join("|");
+  if (!runtimeClient || key !== runtimeClientKey) {
+    runtimeClient = new DstermClient(options);
+    runtimeClientKey = key;
+  }
+  return runtimeClient;
+}
 function describeError(error: unknown): string {
   if (error instanceof Error) return error.message;
   if (error && typeof error === "object") {
@@ -98,10 +110,10 @@ async function resolveFileUri(path: string): Promise<string | null> {
 async function readPath(path: string, encoding?: string): Promise<string | ArrayBuffer | null> {
   // Termux private HOME/PREFIX files are not necessarily visible through Acode SAF.
   // Reuse the authenticated DSTerm command channel without enabling /fs/*.
-  const runtimeOptions = getDstermRuntimeOptions();
-  if (runtimeOptions) {
+  const client = getRuntimeClient();
+  if (client) {
     try {
-      const bytes = await new DstermClient(runtimeOptions).readRuntimeFile(path);
+      const bytes = await client.readRuntimeFile(path);
       if (encoding) return new TextDecoder().decode(bytes);
       return bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength);
     } catch (error) {
@@ -335,6 +347,7 @@ export function startFlutterIcons(l: DebugConsole): () => void {
   logs.info("flutter-icons", "Flutter icon preview initialized", { inlineEnabled, hasActiveFile: !!manager?.activeFile, hasEditor: !!manager?.editor, filesystemApi: !!fs });
   return () => {
     stopped = true; refreshGeneration++;
+    runtimeClient = null; runtimeClientKey = "";
     if (timer) clearTimeout(timer);
     for (const event of ["switch-file", "file-loaded", "new-file", "save-file"]) manager?.off?.(event, listener);
     for (const face of fontFaces) { try { document.fonts.delete(face); } catch { /* ignore */ } }
