@@ -198,8 +198,8 @@ export function createDstermLspTransport(
     candidate.onopen = () => {
       opened = true;
       clearTimeout(timeout);
-      if (disposed) {
-        candidate.close(1000, "transport disposed");
+      if (disposed || sessionLost || settled) {
+        candidate.close(1000, disposed ? "transport disposed" : "stale connection attempt");
         if (!settled) {
           settled = true;
           resolve(false);
