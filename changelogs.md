@@ -1,3 +1,8 @@
+## 0.1.61
+
+- Release any queued pre-initialize LSP messages only after Acode has processed the initialize response and sent its mandatory initialized notification.
+- Bump plugin, package, and lockfile versions together.
+
 ## 0.1.60
 
 - Install the Inlay request scheduler before reconfiguring an already-open Dart editor, ensuring the first native Inlay request is covered during plugin startup.
