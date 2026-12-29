@@ -1,3 +1,8 @@
+## 0.1.82
+
+- Use a per-plugin-instance identity for preview widgets so a reloaded plugin can recognize decorations retained by an earlier instance without mistaking its own widgets for legacy ones.
+- Keep package, plugin, and lockfile versions synchronized.
+
 ## 0.1.80
 
 - Keep the proven inline-flex icon preview rendering while adding a visual hover card with a larger glyph, full `Icons.*` / `Symbols.*` reference, font family, and Unicode code point.

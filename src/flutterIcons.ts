@@ -322,7 +322,7 @@ function makeExtension(): any {
         const cursor = source.iter();
         while (cursor.value) {
           const ref = cursor.value.spec?.widget?.ref;
-          if (ref && !ref.owner && (ref.kind === "Icons" || ref.kind === "Symbols") && typeof ref.name === "string") {
+          if (ref && ref.owner !== PREVIEW_OWNER && (ref.kind === "Icons" || ref.kind === "Symbols") && typeof ref.name === "string") {
             legacyKeys.add(cursor.from + ":" + ref.kind + "." + ref.name);
           }
           cursor.next();
@@ -419,7 +419,7 @@ function makeExtension(): any {
   }
   return { field, refreshEffect };
 }
-const PREVIEW_OWNER = "acode-termux-runtime-0.1.81";
+const PREVIEW_OWNER = {};
 let compartment: any = null;
 let extension: any = null;
 const installedViews = new Set<any>();
