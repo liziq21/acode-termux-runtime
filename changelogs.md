@@ -1,3 +1,8 @@
+## 0.1.88
+
+- Disable EditorView.setState/dispatch instrumentation to isolate native Inlay Hints behavior; editor diagnostics no longer wrap CodeMirror methods.
+- Bump plugin, package, and lockfile versions together.
+
 ## 0.1.87
 
 - Remove LSP transport method wrapping and listener unsubscribe/resubscribe instrumentation; transport diagnostics now observe active client state without intercepting messages or changing listener order.

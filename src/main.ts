@@ -1,7 +1,6 @@
 import plugin from "../plugin.json";
 import { createDebugConsole } from "./debugConsole";
 import { migrateLegacyInlayHintsSetting } from "./lspSettingsMigration";
-import { startEditorDiagnostics } from "./editorDiagnostics";
 import { startInlayHintsDiagnostics } from "./inlayDiagnostics";
 import { startTransportDiagnostics } from "./transportDiagnostics";
 import { startProjectInspector } from "./projectInspector";
@@ -179,7 +178,7 @@ class AcodePlugin {
     }
     applyDstermSettings();
     registerTermuxDartServer(lsp);
-    this.stopEditorDiagnostics = startEditorDiagnostics(logs);
+    logs.info("editor", "active EditorView method instrumentation disabled for Inlay Hints isolation");
     this.stopInlayDiagnostics = startInlayHintsDiagnostics(lsp, logs);
     // Acode may restore the previous editor after plugin initialization.
     // restartLsp() is a no-op while the active file is still loading, so wait
