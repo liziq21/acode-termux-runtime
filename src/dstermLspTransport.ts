@@ -1,6 +1,7 @@
 import { DstermClient, DstermLspSession } from "./dstermClient";
 
 export type DstermLspMessageTransport = {
+  readonly dstermSessionId: string;
   send(message: string): void;
   subscribe(handler: (message: string) => void): void;
   unsubscribe(handler: (message: string) => void): void;
@@ -336,6 +337,7 @@ export function createDstermLspTransport(
   };
 
   const transport: DstermLspMessageTransport = {
+    get dstermSessionId() { return activeSession.id; },
     send(message: string): void {
       if (disposed) throw new Error("DSTerm LSP transport is disposed.");
       if (sessionLost) {
