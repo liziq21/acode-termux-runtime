@@ -311,6 +311,43 @@ export class DstermClient {
       throw new Error("DSTerm returned an unexpected LSP kill confirmation.");
     }
   }
+  /** Read a bounded Termux file through the authenticated command channel. */
+  async readRuntimeFile(path: string, maxBytes = 4 * 1024 * 1024): Promise<Uint8Array> {
+    if (!path.startsWith("/") || path.includes("\0") || !Number.isSafeInteger(maxBytes) || maxBytes < 1 || maxBytes > 4 * 1024 * 1024) throw new Error("Invalid runtime file read parameters.");
+    const status = await this.getStatus();
+    const roots = [status.home, "/data/data/com.termux/files/usr"].filter((root): root is string => typeof root === "string" && root.startsWith("/"));
+    if (!roots.some(root => path === root || path.startsWith(root.replace(/\/$/, "") + "/"))) throw new Error("Icon resource is outside Termux HOME/PREFIX.");
+    const quoted = "'" + path.replace(/'/g, "'\\''") + "'";
+    const command = [
+      "file_path=" + quoted,
+      "if [ ! -f \"$file_path\" ] || [ ! -r \"$file_path\" ]; then echo '__TR_FILE_ERROR__unreadable'; exit 4; fi",
+      "file_size=$(wc -c < \"$file_path\") || exit 5",
+      "case \"$file_size\" in ''|*[!0-9]*) exit 6 ;; esac",
+      "if [ \"$file_size\" -gt " + maxBytes + " ]; then echo '__TR_FILE_ERROR__too_large'; exit 7; fi",
+      "printf '__TR_FILE_SIZE__%s\\n' \"$file_size\"",
+      "base64 \"$file_path\" | tr -d '\\r\\n'",
+      "printf '\\n__TR_FILE_END__\\n'",
+    ].join("\n");
+    const id = "acode-icon-file-" + Date.now().toString(36);
+    const response = await this.request("/silent-exec", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ type: "silent_exec", id, command, timeout_ms: 30000 }) }, 35000);
+    const body = await response.text();
+    if (!response.ok) throw new Error("DSTerm /silent-exec HTTP " + response.status + ": " + body.slice(0, 240));
+    let parsed: unknown;
+    try { parsed = JSON.parse(body); } catch { throw new Error("Invalid DSTerm file-read JSON response."); }
+    if (!parsed || typeof parsed !== "object") throw new Error("Invalid DSTerm file-read response.");
+    const result = parsed as Record<string, unknown>;
+    if (result.id !== id || result.type !== "silent_exec_result" || result.success !== true || typeof result.stdout !== "string") throw new Error("DSTerm file read failed: " + String(result.stderr ?? "invalid response").slice(0, 240));
+    const match = /^__TR_FILE_SIZE__(\\d+)\\n([A-Za-z0-9+/=\\r\\n]+)\\n__TR_FILE_END__\\s*$/.exec(result.stdout);
+    if (!match) throw new Error("DSTerm file-read markers are missing.");
+    const size = Number(match[1]);
+    if (!Number.isSafeInteger(size) || size > maxBytes) throw new Error("DSTerm file exceeds the read limit.");
+    let binary: string;
+    try { binary = atob(match[2].replace(/[\\r\\n]/g, "")); } catch { throw new Error("Invalid Base64 file data."); }
+    if (binary.length !== size) throw new Error("DSTerm file length verification failed.");
+    const bytes = new Uint8Array(size);
+    for (let i = 0; i < size; i++) bytes[i] = binary.charCodeAt(i);
+    return bytes;
+  }
   async executeSdkDiscoveryProbe(): Promise<SilentExecResult> {
     const id = `acode-sdk-discovery-${Date.now().toString(36)}`;
     // Fixed script: inspect the real Termux PATH and execute version checks.
