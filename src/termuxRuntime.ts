@@ -306,7 +306,11 @@ export function createTermuxRuntime(): Acode.LspRuntimeProvider {
         });
         let transportHandle: ReturnType<typeof createDstermLspTransport> | null = null;
         try {
-          const createdTransport = createDstermLspTransport(client, session);
+          const createdTransport = createDstermLspTransport(
+            client,
+            session,
+            () => client.startLspSession(createDstermSessionId(), rootPath, command, args),
+          );
           transportHandle = createdTransport;
           console.info("[Termux Runtime] Starting reconnectable DSTerm LSP transport", {
             sessionId: session.id,
@@ -333,14 +337,14 @@ export function createTermuxRuntime(): Acode.LspRuntimeProvider {
             createdTransport.dispose();
             const operation = (async () => {
               try {
-                await client.killLspSession(session.id);
+                await client.killLspSession(createdTransport.getSessionId());
                 console.info("[Termux Runtime] DSTerm LSP session stopped", {
-                  sessionId: session.id,
+                  sessionId: createdTransport.getSessionId(),
                   disposeElapsedMs: Math.round(performance.now() - disposeStartedAt),
                 });
               } catch (error) {
                 console.error("[Termux Runtime] Could not stop DSTerm LSP session", {
-                  sessionId: session.id,
+                  sessionId: createdTransport.getSessionId(),
                   disposeElapsedMs: Math.round(performance.now() - disposeStartedAt),
                   error,
                 });
