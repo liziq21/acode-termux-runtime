@@ -202,7 +202,7 @@ async function loadMaps(): Promise<void> {
       const raw = await readPath(iconsPath, "utf-8");
       if (raw) {
         const source = text(raw);
-        const re = /static\s+const\s+IconData\s+([A-Za-z0-9_]+)\s*=\s*IconData\s*\(\s*0x([0-9a-fA-F]+)\s*,\s*fontFamily\s*:\s*(['"])(MaterialSymbols(?:Outlined|Rounded|Sharp))\3/g;
+        const re = /static\s+const\s+IconData\s+([A-Za-z0-9_]+)\s*=\s*IconData\s*\(\s*0x([0-9a-fA-F]+)/g;
         let match: RegExpExecArray | null;
         while ((match = re.exec(source))) builtins.set(match[1], parseInt(match[2], 16));
       }
@@ -217,7 +217,7 @@ async function loadMaps(): Promise<void> {
       const sourceValue = await readPath(root + "/lib/symbols.dart", "utf-8");
       if (sourceValue) {
         const source = text(sourceValue);
-        const re = /static\\s+const\\s+IconData\\s+([A-Za-z0-9_]+)\\s*=\\s*IconData\\s*\\(\\s*0x([0-9a-fA-F]+)\\s*,\\s*fontFamily\\s*:\\s*(['"])(MaterialSymbols(?:Outlined|Rounded|Sharp))\\3/g;
+        const re = /static\s+const\s+IconData\s+([A-Za-z0-9_]+)\s*=\s*IconData\s*\(\s*0x([0-9a-fA-F]+)\s*,\s*fontFamily\s*:\s*(['"])(MaterialSymbols(?:Outlined|Rounded|Sharp))\3/g;
         let match: RegExpExecArray | null;
         while ((match = re.exec(source))) {
           const family = match[4];
@@ -293,7 +293,7 @@ function detect(source: string): Ref[] {
   const re = /(^|[^\w$.])((Icons|Symbols)\.([A-Za-z_]\w*))/g;
   let match: RegExpExecArray | null;
   while ((match = re.exec(searchable)) && out.length < 1200) {
-    const kind = match[3], name = match[4];
+    const kind = match[3] as "Icons" | "Symbols", name = match[4];
     if (kind === "Icons") {
       const cp = builtins.get(name);
       if (cp !== undefined && packageFonts.has("MaterialIcons")) out.push({ from: match.index + match[1].length, to: match.index + match[1].length + match[2].length, kind, family: packageFonts.get("MaterialIcons")!, codepoint: cp, name });
