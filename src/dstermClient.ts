@@ -99,6 +99,10 @@ export function setDstermRuntimeOptions(options: DstermRuntimeOptions | null): v
   }
 }
 
+export function getDstermStoredToken(): string {
+  return persistedToken;
+}
+
 export function getDstermRuntimeOptions(): DstermRuntimeOptions | null {
   if (runtimeOptions) return { ...runtimeOptions };
   if (!readDstermEnabledPreference()) return null;
