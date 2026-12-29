@@ -1,6 +1,7 @@
 import { DstermClient, getDstermRuntimeOptions } from "./dstermClient";
 import { createDstermLspTransport } from "./dstermLspTransport";
 import { createTermuxInlayHintsExtension } from "./inlayHintsRenderer";
+import { startDartLspOnlyMode } from "./dartLspOnlyMode";
 import {
   createTermuxSemanticTokensExtension,
   startTermuxSemanticTokensEditorExtension,
@@ -28,6 +29,7 @@ type RuntimeUi = {
 let runtimeUi: RuntimeUi | null = null;
 let selectionNotified = false;
 let stopSemanticTokensEditorExtension: (() => void) | null = null;
+let stopDartLspOnlyMode: (() => void) | null = null;
 
 type PendingEditorRestart = { manager: any; listener: () => void };
 const pendingEditorRestarts = new Set<PendingEditorRestart>();
@@ -493,6 +495,8 @@ export function createTermuxRuntime(lsp: LspApi): Acode.LspRuntimeProvider {
 
 export function registerTermuxDartServer(lsp: LspApi): void {
   selectionNotified = false;
+  stopDartLspOnlyMode?.();
+  stopDartLspOnlyMode = startDartLspOnlyMode();
   lsp.unregisterRuntimeProvider(TERMUX_RUNTIME_ID);
   lsp.registerRuntimeProvider(createTermuxRuntime(lsp));
   console.info("[Termux Runtime] Runtime Provider registered", { providerId: TERMUX_RUNTIME_ID });
@@ -592,6 +596,8 @@ async function disposeActiveDartClients(lsp: LspApi): Promise<number> {
 }
 
 export async function unregisterTermuxDartServer(lsp: LspApi): Promise<void> {
+  stopDartLspOnlyMode?.();
+  stopDartLspOnlyMode = null;
   stopSemanticTokensEditorExtension?.();
   stopSemanticTokensEditorExtension = null;
   cancelPendingStartupDartLspRestart();

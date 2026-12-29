@@ -1,3 +1,11 @@
+## 0.1.102
+
+- Replace Acode's Dart syntax mode with an empty CodeMirror language extension while preserving the canonical `dart` language ID, making LSP Semantic Tokens the primary and sole Dart syntax highlighter.
+- Set LSP `augmentsSyntaxTokens` to false so Dart Analysis Server returns semantic tokens without assuming a separate syntax highlighter.
+- Expand light/dark semantic-token styling to cover Dart strings, comments, numbers, operators, annotations, labels, symbols, and semantic modifiers.
+- Restore Acode's original Dart mode when the plugin unloads.
+- Bump plugin, package, and lockfile versions together.
+
 ## 0.1.101
 
 - Replace the one-color semantic-token fallback with type- and modifier-aware Dart semantic highlighting; unclassified and placeholder tokens retain Acode's syntax colors.
