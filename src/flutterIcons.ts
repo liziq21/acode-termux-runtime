@@ -1,6 +1,6 @@
 import type { DebugConsole } from "./debugConsole";
 import { getTermuxPathForUri } from "./termuxRuntime";
-import { getUriForPathFromRoot } from "./projectDiscovery";
+import { getAccessibleTermuxRoots, getUriForPathFromRoot } from "./projectDiscovery";
 
 type Fs = (url: string) => Promise<{ readFile(encoding?: string): Promise<string | ArrayBuffer>; lsDir?(): Promise<any[]> }>;
 type Ref = { from: number; to: number; family: string; codepoint: number; name: string };
@@ -33,19 +33,16 @@ function normalize(path: string): string {
   return "/" + parts.join("/");
 }
 function getFileUri(path: string): string | null {
-  const folders = (globalThis as any).addedFolder ?? [];
-  for (const folder of folders) {
-    const rootPath = getTermuxPathForUri(folder?.url ?? "");
-    if (!rootPath) continue;
-    const root = normalize(rootPath), target = normalize(path);
-    if (target !== root && !target.startsWith(root.replace(/\/$/, "") + "/")) continue;
-    return getUriForPathFromRoot(folder.url, root, target);
-  }
   const activeUri = manager?.activeFile?.uri;
-  const activePath = typeof activeUri === "string" ? getTermuxPathForUri(activeUri) : null;
-  if (activeUri && activePath) {
-    const root = pathDir(activePath);
-    if (path === root || path.startsWith(root.replace(/\/$/, "") + "/")) return getUriForPathFromRoot(activeUri, activePath, path);
+  if (typeof activeUri !== "string") return null;
+  const addedFolders = ((globalThis as any).addedFolder ?? []) as Array<{ url: string }>;
+  const roots = getAccessibleTermuxRoots(activeUri, addedFolders);
+  const target = normalize(path);
+  for (const root of roots) {
+    const rootPath = normalize(root.path);
+    if (target !== rootPath && !target.startsWith(rootPath.replace(/\/$/, "") + "/")) continue;
+    const uri = getUriForPathFromRoot(root.uri, rootPath, target);
+    if (uri) return uri;
   }
   return null;
 }
@@ -94,12 +91,13 @@ async function loadFont(family: string, path: string): Promise<boolean> {
 async function loadMaps(): Promise<void> {
   const activeUri = manager?.activeFile?.uri;
   const activePath = typeof activeUri === "string" ? getTermuxPathForUri(activeUri) : null;
-  if (!activePath) return;
+  if (!activePath) { logs.warn("flutter-icons", "Active editor URI is not a readable Termux path", { uri: activeUri ?? null }); return; }
   const config = await findPackageConfig(activePath);
-  if (!config) return;
+  if (!config) { logs.warn("flutter-icons", "Could not locate .dart_tool/package_config.json from active Dart file", { activePath }); return; }
   const key = config.path + ":" + config.packages.map(p => p.name + "=" + p.rootUri).join("|");
   if (key === lookupKey) return;
   lookupKey = key; builtins = new Map(); symbols = new Map(); packageFonts.clear();
+  logs.info("flutter-icons", "Resolving icon metadata", { activePath, packageConfigPath: config.path, packageCount: config.packages.length, hasFlutterPackage: config.packages.some(p => p.name === "flutter"), hasMaterialSymbolsPackage: config.packages.some(p => p.name === "material_symbols_icons") });
   const flutter = config.packages.find(p => p.name === "flutter");
   if (flutter) {
     const flutterLib = resolveRootUri(flutter.rootUri, config.path);
@@ -113,9 +111,10 @@ async function loadMaps(): Promise<void> {
         let match: RegExpExecArray | null;
         while ((match = re.exec(source))) builtins.set(match[1], parseInt(match[2], 16));
       }
-      await loadFont("MaterialIcons", sdkRoot + "/bin/cache/artifacts/material_fonts/MaterialIcons-Regular.otf");
-    }
-  }
+      const fontLoaded = await loadFont("MaterialIcons", sdkRoot + "/bin/cache/artifacts/material_fonts/MaterialIcons-Regular.otf");
+      logs.info("flutter-icons", "Flutter Material icon metadata loaded", { sdkRoot, iconCount: builtins.size, fontLoaded });
+    } else { logs.warn("flutter-icons", "Could not resolve Flutter package root", { rootUri: flutter.rootUri, configPath: config.path }); }
+  } else { logs.warn("flutter-icons", "Flutter package is absent from package_config.json"); }
   const symbolsPackage = config.packages.find(p => p.name === "material_symbols_icons");
   if (symbolsPackage) {
     const root = resolveRootUri(symbolsPackage.rootUri, config.path);
@@ -134,11 +133,15 @@ async function loadMaps(): Promise<void> {
         }
         for (const family of ["MaterialSymbolsOutlined", "MaterialSymbolsRounded", "MaterialSymbolsSharp"]) {
           const fontFile = family + ".ttf";
-          if ([...symbols.values()].some(v => v.family === family)) await loadFont(family, root + "/lib/fonts/" + fontFile);
+          if ([...symbols.values()].some(v => v.family === family)) {
+            const fontLoaded = await loadFont(family, root + "/lib/fonts/" + fontFile);
+            logs.info("flutter-icons", "Material Symbols font load result", { family, fontLoaded, iconCount: [...symbols.values()].filter(v => v.family === family).length });
+          }
         }
       }
-    }
-  }
+    } else { logs.warn("flutter-icons", "Could not resolve material_symbols_icons package root", { rootUri: symbolsPackage.rootUri }); }
+  } else { logs.info("flutter-icons", "material_symbols_icons is not a dependency of the active package"); }
+  logs.info("flutter-icons", "Icon lookup ready", { flutterIconCount: builtins.size, symbolCount: symbols.size, loadedFontFamilies: [...packageFonts.keys()] });
 }
 function detect(source: string): Ref[] {
   if (!enabled || !inlineEnabled || source.length > MAX_SCAN_CHARS) return [];
@@ -211,7 +214,10 @@ async function refresh(): Promise<void> {
   attachToView();
   const view = manager?.editor;
   if (view?.dispatch && extension) {
-    try { view.dispatch({ effects: extension.refreshEffect.of(null) }); } catch { /* editor may have been replaced */ }
+    try {
+      view.dispatch({ effects: extension.refreshEffect.of(null) });
+      logs.info("flutter-icons", "CodeMirror icon decorations refreshed", { inlineEnabled, viewConnected: !!view.dom?.isConnected, documentLength: view.state.doc.length, flutterIconCount: builtins.size, symbolCount: symbols.size });
+    } catch (error) { logs.warn("flutter-icons", "Could not refresh CodeMirror icon decorations", String(error)); }
   }
 }
 function schedule(): void {
@@ -220,6 +226,7 @@ function schedule(): void {
 }
 export function setFlutterIconsInlineEnabled(value: boolean): void {
   inlineEnabled = value;
+  logs?.info("flutter-icons", "Inline icon preview setting changed", { enabled: value });
   schedule();
 }
 export function startFlutterIcons(l: DebugConsole): () => void {
@@ -263,7 +270,7 @@ export function startFlutterIcons(l: DebugConsole): () => void {
   const listener = () => schedule();
   for (const event of ["switch-file", "file-loaded", "new-file", "save-file"]) manager?.on?.(event, listener);
   void refresh();
-  logs.info("flutter-icons", "Flutter icon lookup initialized; inline source preview is opt-in");
+  logs.info("flutter-icons", "Flutter icon preview initialized", { inlineEnabled, hasActiveFile: !!manager?.activeFile, hasEditor: !!manager?.editor, filesystemApi: !!fs });
   return () => {
     stopped = true; refreshGeneration++;
     if (timer) clearTimeout(timer);
