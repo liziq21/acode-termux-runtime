@@ -1,3 +1,10 @@
+## 0.1.107
+
+- Remove all LSP semantic-token highlighting and its CodeMirror renderer.
+- Stop replacing Acode's native Dart language mode; restore native Dart syntax highlighting as the only syntax-coloring implementation.
+- Keep Dart LSP language intelligence and Inlay Hints; remove only semantic syntax-highlighting capabilities and rendering.
+- Bump plugin, package, and lockfile versions together.
+
 ## 0.1.106
 
 - Remove forced `editorManager.reapplyActiveFile()` calls and delayed editor-state rebuilds from Dart mode switching. Let Acode's normal file lifecycle apply the invalidated language mode; do not force-recreate editor states during tab transitions or file loading.

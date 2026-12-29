@@ -1,11 +1,6 @@
 import { DstermClient, getDstermRuntimeOptions } from "./dstermClient";
 import { createDstermLspTransport } from "./dstermLspTransport";
 import { createTermuxInlayHintsExtension } from "./inlayHintsRenderer";
-import { startDartLspOnlyMode } from "./dartLspOnlyMode";
-import {
-  createTermuxSemanticTokensExtension,
-  startTermuxSemanticTokensEditorExtension,
-} from "./semanticTokensRenderer";
 
 const TERMUX_RUNTIME_ID = "termux";
 const DART_SERVER_ID = "dart-termux";
@@ -28,8 +23,6 @@ type RuntimeUi = {
 
 let runtimeUi: RuntimeUi | null = null;
 let selectionNotified = false;
-let stopSemanticTokensEditorExtension: (() => void) | null = null;
-let stopDartLspOnlyMode: (() => void) | null = null;
 
 type PendingEditorRestart = { manager: any; listener: () => void };
 const pendingEditorRestarts = new Set<PendingEditorRestart>();
@@ -495,8 +488,6 @@ export function createTermuxRuntime(lsp: LspApi): Acode.LspRuntimeProvider {
 
 export function registerTermuxDartServer(lsp: LspApi): void {
   selectionNotified = false;
-  stopDartLspOnlyMode?.();
-  stopDartLspOnlyMode = startDartLspOnlyMode();
   lsp.unregisterRuntimeProvider(TERMUX_RUNTIME_ID);
   lsp.registerRuntimeProvider(createTermuxRuntime(lsp));
   console.info("[Termux Runtime] Runtime Provider registered", { providerId: TERMUX_RUNTIME_ID });
@@ -506,9 +497,7 @@ export function registerTermuxDartServer(lsp: LspApi): void {
     const manager = (globalThis as any).editorManager;
     if (!manager || !view || manager.editor !== view) return null;
 
-    // Bind the URI to the file that actually owns this EditorView. During
-    // tab/pane transitions activeFile and the visible view can briefly differ;
-    // never send semantic-token requests for one file using another file's doc.
+    // Bind Inlay Hints requests to the file that actually owns this EditorView.
     const pane = manager.activePane;
     if (pane?.editor && pane.editor !== view) return null;
     const file = pane?.activeFile ?? manager.activeFile;
@@ -522,14 +511,6 @@ export function registerTermuxDartServer(lsp: LspApi): void {
     getActiveClients,
     getDocumentUri,
   });
-  const semanticTokensExtension = createTermuxSemanticTokensExtension({
-    getActiveClients,
-    getDocumentUri,
-  });
-  stopSemanticTokensEditorExtension?.();
-  stopSemanticTokensEditorExtension =
-    startTermuxSemanticTokensEditorExtension(semanticTokensExtension);
-
   lsp.upsert(lsp.defineServer({
     id: DART_SERVER_ID,
     label: "Dart / Flutter (Termux)",
@@ -542,16 +523,11 @@ export function registerTermuxDartServer(lsp: LspApi): void {
       command: "dart",
       args: ["language-server", "--protocol=lsp"],
     },
-    // The editor renderer is attached separately through CodeMirror appendConfig.
-    // Only protocol capabilities belong in Acode's LSP client extension list.
     clientConfig: {
       builtinExtensions: {
         inlayHints: false,
       },
-      extensions: [
-        inlayHintsExtension,
-        { clientCapabilities: semanticTokensExtension.clientCapabilities },
-      ],
+      extensions: [inlayHintsExtension],
     },
     startupTimeout: 30000,
   }));
@@ -606,10 +582,6 @@ async function disposeActiveDartClients(lsp: LspApi): Promise<number> {
 }
 
 export async function unregisterTermuxDartServer(lsp: LspApi): Promise<void> {
-  stopDartLspOnlyMode?.();
-  stopDartLspOnlyMode = null;
-  stopSemanticTokensEditorExtension?.();
-  stopSemanticTokensEditorExtension = null;
   cancelPendingStartupDartLspRestart();
   clearPendingEditorRestarts();
   try {
