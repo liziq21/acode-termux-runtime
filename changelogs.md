@@ -1,3 +1,9 @@
+## 0.1.49
+
+- Use Acode's custom LSP transport handle for DSTerm instead of the built-in one-shot WebSocket descriptor.
+- Automatically reconnect transient WebSocket disconnects to the same Dart Analysis Server session, obtaining a fresh one-time ticket from `/lsp/reconnect`.
+- Preserve outbound messages during reconnect with a bounded queue, surface queue overflow, and keep Acode-owned disposal responsible for terminating the process.
+
 ## 0.1.48
 
 - Add an authenticated `/lsp/reconnect` client helper that requests a fresh session-scoped WebSocket ticket without starting a second Dart Analysis Server process.
