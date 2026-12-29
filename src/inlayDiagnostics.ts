@@ -1,25 +1,10 @@
 import type { DebugConsole } from "./debugConsole";
 import { isActiveEditorDocumentUri } from "./termuxRuntime";
 
-type PendingInlayRequest = {
-  thisArg: any;
-  args: any[];
-  requestId: number;
-  resolve: (value: any) => void;
-  reject: (reason: unknown) => void;
-};
-type InlayRequestQueue = {
-  running: boolean;
-  pending: PendingInlayRequest | null;
-  activeResolve?: (value: any) => void;
-  cancelled: boolean;
-};
 type WrappedClient = {
   client: any;
   original: (...args: any[]) => any;
   wrapped: (...args: any[]) => any;
-  pendingCount: () => number;
-  cancelQueued: () => void;
 };
 type EditorSnapshot = {
   editorId: number | null;
@@ -109,7 +94,6 @@ export function startInlayHintsDiagnostics(lspApi: unknown, logs: DebugConsole):
     if (!client || typeof client.request !== "function" || wrappedClients.has(client)) return;
     const original = client.request;
     let pendingRequests = 0;
-    const queues = new Map<string, InlayRequestQueue>();
 
     const execute = async (thisArg: any, args: any[], requestId: number): Promise<any> => {
       const [, params] = args;
@@ -205,84 +189,15 @@ export function startInlayHintsDiagnostics(lspApi: unknown, logs: DebugConsole):
       }
     };
 
-    const runNext = (uri: string, queue: InlayRequestQueue, item: PendingInlayRequest): void => {
-      void (async () => {
-        queue.activeResolve = item.resolve;
-        try {
-          item.resolve(await execute(item.thisArg, item.args, item.requestId));
-        } catch (error) {
-          item.reject(error);
-        } finally {
-          queue.activeResolve = undefined;
-          if (queue.cancelled) return;
-          const next = queue.pending;
-          if (next) {
-            queue.pending = null;
-            runNext(uri, queue, next);
-          } else {
-            queue.running = false;
-            queues.delete(uri);
-          }
-        }
-      })();
-    };
-
     const wrapped = function(this: any, ...args: any[]) {
-      const [method, params] = args;
+      const [method] = args;
       if (method !== "textDocument/inlayHint") return original.apply(this, args);
-      const documentUri = typeof params?.textDocument?.uri === "string"
-        ? params.textDocument.uri
-        : "__unknown_document__";
-      const requestId = ++requestSequence;
-      let queue = queues.get(documentUri);
-      if (!queue) {
-        queue = { running: false, pending: null, cancelled: false };
-        queues.set(documentUri, queue);
-      }
-      return new Promise((resolve, reject) => {
-        const item: PendingInlayRequest = {
-          thisArg: this,
-          args,
-          requestId,
-          resolve,
-          reject,
-        };
-        if (queue!.running) {
-          const superseded = queue!.pending;
-          if (superseded) {
-            superseded.resolve(null);
-            logs.info("inlay", "coalesced superseded queued request", {
-              serverId, documentUri, supersededRequestId: superseded.requestId,
-              latestRequestId: requestId,
-            });
-          }
-          queue!.pending = item;
-          logs.info("inlay", "request queued behind the in-flight document request", {
-            serverId, dstermSessionId, documentUri, requestId, inFlightRequests: 1,
-          });
-          return;
-        }
-        queue!.running = true;
-        runNext(documentUri, queue!, item);
-      });
-    };
-
-    const cancelQueued = (): void => {
-      for (const [uri, queue] of queues) {
-        queue.cancelled = true;
-        queue.activeResolve?.(null);
-        queue.activeResolve = undefined;
-        if (queue.pending) {
-          queue.pending.resolve(null);
-          queue.pending = null;
-        }
-        queues.delete(uri);
-      }
+      return execute(this, args, ++requestSequence);
     };
     try {
       client.request = wrapped;
       if (client.request === wrapped) {
-        wrappedClients.set(client, { client, original, wrapped, pendingCount: () => pendingRequests, cancelQueued });
+        wrappedClients.set(client, { client, original, wrapped });
         logs.info("lsp", "instrumented existing client", {
           serverId, dstermSessionId, connected: !!client.connected,
           inlayHintProvider: client.serverCapabilities?.inlayHintProvider ?? null,
@@ -324,10 +239,8 @@ export function startInlayHintsDiagnostics(lspApi: unknown, logs: DebugConsole):
       for (const [client, record] of wrappedClients) {
         if (!activeClients.has(client)) {
           try { if (client.request === record.wrapped) client.request = record.original; } catch { /* disposed */ }
-          record.cancelQueued();
           wrappedClients.delete(client);
           logs.info("lsp", "detached diagnostics from removed client", {
-            pendingRequests: record.pendingCount(),
             connected: !!client.connected,
           });
         }
@@ -443,9 +356,8 @@ export function startInlayHintsDiagnostics(lspApi: unknown, logs: DebugConsole):
     editorManager?.off?.("file-loaded", onEditorLifecycle);
     observer?.disconnect();
     observer = null;
-    for (const { client, original, wrapped, cancelQueued } of wrappedClients.values()) {
+    for (const { client, original, wrapped } of wrappedClients.values()) {
       try { if (client.request === wrapped) client.request = original; } catch { /* disposed */ }
-      cancelQueued();
     }
     wrappedClients.clear();
     logs.info("lsp", "continuous diagnostics stopped; original request methods restored");

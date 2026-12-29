@@ -1,3 +1,8 @@
+## 0.1.85
+
+- Remove per-document Inlay Hints request serialization and queued-request coalescing; forward each request directly to the existing LSP client while retaining diagnostics and stale-response checks.
+- Bump plugin, package, and lockfile versions together.
+
 ## 0.1.84
 
 - Add touch interaction for Flutter icon previews: tap an inline glyph to open its detailed preview and tap elsewhere to dismiss it.
