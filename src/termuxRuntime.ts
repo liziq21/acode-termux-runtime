@@ -396,6 +396,7 @@ export function createTermuxRuntime(): Acode.LspRuntimeProvider {
                 }
               }
             },
+            () => client.startLspSession(createDstermSessionId(), rootPath, command, args),
           );
           transportHandle = createdTransport;
           console.info("[Termux Runtime] Starting reconnectable DSTerm LSP transport", {
@@ -408,7 +409,7 @@ export function createTermuxRuntime(): Acode.LspRuntimeProvider {
           notify(`正在连接 DSTerm Dart LSP：${rootPath}`, 5000);
           await createdTransport.ready;
           console.info("[Termux Runtime] DSTerm LSP transport ready", {
-            sessionId: session.id,
+            sessionId: createdTransport.getSessionId(),
             rootPath,
           });
 
