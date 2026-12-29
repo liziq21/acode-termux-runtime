@@ -60,7 +60,7 @@ Then install `plugin.zip` in Acode via Plugins → + → LOCAL.
 
 Acode's built-in Inlay Hints extension advertises `textDocument.inlayHint.dynamicRegistration: true`. However, Acode's current WebSocket transport auto-acknowledges `client/registerCapability` without forwarding the registration to its LSP client. The Termux Runtime therefore overrides this single client capability to `false`, making Dart Analysis Server advertise `inlayHintProvider` statically in the `initialize` response. This is a server-specific client capability override; it does not modify Acode or the Dart SDK.
 
-The workaround has been validated on-device: the Dart server advertises `inlayHintProvider` and native Inlay Hints are displayed by Acode. Since 0.1.12, the plugin explicitly enables Acode's native Inlay Hints editor extension for this server (`clientConfig.builtinExtensions.inlayHints: true`); Acode otherwise defaults that extension to disabled.
+The Dart server advertises `inlayHintProvider` statically because the Termux WebSocket transport does not forward dynamic `client/registerCapability` registrations to the LSP client. Since 0.1.91, the plugin disables Acode's native Inlay Hints renderer for `dart-termux` and installs a plugin-owned renderer adapted from Acode's MIT-licensed implementation. It obtains `@codemirror/state` and `@codemirror/view` from Acode's shared module registry rather than bundling duplicate CodeMirror instances.\n\nThe renderer maps stored hint positions and existing decorations through each document transaction. In-flight LSP results are interpreted against the synchronized document snapshot for that request, then mapped through subsequent local edits before display.
 
 ## Inlay Hints settings migration (0.1.13)
 
