@@ -85,7 +85,7 @@ export function startInlayHintsDiagnostics(lspApi: unknown, logs: DebugConsole):
       const before = snapshot();
       pendingRequests++;
       let settled = false;
-      const timeoutTimers = [5000, 15000, 30000].map((threshold) => setTimeout(() => {
+      const timeoutTimers = [15000, 30000].map((threshold) => setTimeout(() => {
         if (!settled) logs.warn("inlay", "request still pending", {
           requestId, serverId, elapsedMs: Date.now() - started,
           thresholdMs: threshold, pendingRequests, connected: !!client.connected,
@@ -146,12 +146,21 @@ export function startInlayHintsDiagnostics(lspApi: unknown, logs: DebugConsole):
         });
         return result;
       } catch (error) {
-        logs.error("inlay", "request failed", {
+        const code = (error as { code?: unknown } | null)?.code;
+        const message = error instanceof Error ? error.message : String(error);
+        const expectedCancellation = code === -32800 || code === -32801 ||
+          /request was cancelled|document was modified before operation completed/i.test(message);
+        const details = {
           requestId, serverId, elapsedMs: Date.now() - started,
           documentUri: params?.textDocument?.uri ?? null,
           editor: snapshot(),
           error,
-        });
+        };
+        if (expectedCancellation) {
+          logs.info("inlay", "request cancelled because the document or request changed", details);
+        } else {
+          logs.error("inlay", "request failed", details);
+        }
         throw error;
       } finally {
         settled = true;
