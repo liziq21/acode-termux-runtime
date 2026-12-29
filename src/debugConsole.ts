@@ -48,7 +48,6 @@ export class DebugConsole {
   private scopeFilter: HTMLSelectElement | null = null;
   private selectedScopes = new Set<string>();
   private searchInput: HTMLInputElement | null = null;
-  private verboseLspToggle: HTMLInputElement | null = null;
   private projectStatusElement: HTMLDivElement | null = null;
   private projectStatus: ProjectStatus = {
     title: "等待项目", subtitle: "打开 Dart / Flutter 文件以识别项目",
@@ -151,15 +150,7 @@ export class DebugConsole {
     };
     const count = document.createElement("span");
     count.style.cssText = "font-size:12px;opacity:.7;margin-right:auto;";
-    const verboseLabel = document.createElement("label");
-    verboseLabel.style.cssText = "display:flex;align-items:center;gap:4px;font-size:12px;";
-    const verbose = document.createElement("input");
-    verbose.type = "checkbox";
-    verbose.style.cssText = "width:14px;height:14px;min-width:14px;min-height:14px;flex:none;margin:0;accent-color:var(--primary-color, currentColor);";
-    const verboseText = document.createElement("span");
-    verboseText.textContent = "LSP 详细日志";
-    verboseLabel.append(verbose,verboseText);
-    toolbar.append(count,verboseLabel,
+    toolbar.append(count,
       makeButton("发现 Termux SDK",()=>void this.discoverTermuxSdk()),
       makeButton("复制项目信息",()=>void this.copyProjectStatus()),
       makeButton("复制关键日志",()=>void this.copyKeyLogs()),
@@ -175,16 +166,21 @@ export class DebugConsole {
     level.addEventListener("change",()=>this.render());
     scope.addEventListener("change",()=>{ this.selectedScopes = new Set(Array.from(scope.selectedOptions).map(option=>option.value).filter(Boolean)); this.render(); });
     search.addEventListener("input",()=>this.render());
-    verbose.addEventListener("change",()=>{this.verboseLsp=verbose.checked;if(verbose.checked&&this.levelFilter)this.levelFilter.value="debug";this.render();});
     panel.append(heading,projectStatus,filters,toolbar,output);
     this.projectStatusElement=projectStatus;
     container.append(panel);
     this.panel=panel; this.output=output; this.count=count;
-    this.levelFilter=level; this.scopeFilter=scope; this.searchInput=search; this.verboseLspToggle=verbose;
+    this.levelFilter=level; this.scopeFilter=scope; this.searchInput=search;
     this.render(); this.renderProjectStatus();
   }
 
   isVerboseLspEnabled(): boolean { return this.verboseLsp; }
+
+  setVerboseLspEnabled(enabled: boolean): void {
+    this.verboseLsp = enabled;
+    if (enabled && this.levelFilter) this.levelFilter.value = "debug";
+    this.render();
+  }
 
   setProjectStatus(status: ProjectStatus): void {
     this.projectStatus=status;
@@ -240,7 +236,7 @@ export class DebugConsole {
     if(this.persistTimer)clearTimeout(this.persistTimer);
     this.persistTimer=null;
     this.container=null;this.panel=null;this.output=null;this.count=null;
-    this.levelFilter=null;this.scopeFilter=null;this.searchInput=null;this.verboseLspToggle=null;
+    this.levelFilter=null;this.scopeFilter=null;this.searchInput=null;
     this.projectStatusElement=null;
   }
 
