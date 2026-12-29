@@ -320,6 +320,8 @@ export class DstermClient {
     const quoted = "'" + path.replace(/'/g, "'\\''") + "'";
     const command = [
       "file_path=" + quoted,
+      "file_path=$(realpath \\"$file_path\\") || exit 3",
+      "case \\"$file_path\\" in \\"$HOME\\"/*|\\"$PREFIX\\"/*) ;; *) exit 8 ;; esac",
       "if [ ! -f \"$file_path\" ] || [ ! -r \"$file_path\" ]; then echo '__TR_FILE_ERROR__unreadable'; exit 4; fi",
       "file_size=$(wc -c < \"$file_path\") || exit 5",
       "case \"$file_size\" in ''|*[!0-9]*) exit 6 ;; esac",
@@ -337,7 +339,7 @@ export class DstermClient {
     if (!parsed || typeof parsed !== "object") throw new Error("Invalid DSTerm file-read response.");
     const result = parsed as Record<string, unknown>;
     if (result.id !== id || result.type !== "silent_exec_result" || result.success !== true || typeof result.stdout !== "string") throw new Error("DSTerm file read failed: " + String(result.stderr ?? "invalid response").slice(0, 240));
-    const match = /^__TR_FILE_SIZE__(\d+)\n([A-Za-z0-9+/=\r\n]+)\n__TR_FILE_END__\\s*$/.exec(result.stdout);
+    const match = /^__TR_FILE_SIZE__(\d+)\n([A-Za-z0-9+/=\r\n]+)\n__TR_FILE_END__\s*$/.exec(result.stdout);
     if (!match) throw new Error("DSTerm file-read markers are missing.");
     const size = Number(match[1]);
     if (!Number.isSafeInteger(size) || size > maxBytes) throw new Error("DSTerm file exceeds the read limit.");
