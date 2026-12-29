@@ -1,3 +1,11 @@
+## 0.1.92
+
+- Remove investigation-only Inlay Hints DOM/client polling and transport/editor instrumentation; keep normal LSP behavior free of diagnostic observers.
+- Restore the Flutter icon inline-preview extension and reconnect its existing setting to the runtime lifecycle.
+- Simplify Inlay Hints state: use the response effect directly to build decorations instead of maintaining a second per-edit hint-position StateField.
+- Bound pending document-change history to 256 entries and discard responses for a document or LSP client that is no longer active.
+- Bump plugin, package, and lockfile versions together.
+
 ## 0.1.91
 
 - Replace Acode's native Inlay Hints renderer for the Termux Dart server with a plugin-owned copy adapted from Acode's MIT-licensed implementation.

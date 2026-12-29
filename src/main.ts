@@ -1,9 +1,8 @@
 import plugin from "../plugin.json";
 import { createDebugConsole } from "./debugConsole";
 import { migrateLegacyInlayHintsSetting } from "./lspSettingsMigration";
-import { startInlayHintsDiagnostics } from "./inlayDiagnostics";
-import { startTransportDiagnostics } from "./transportDiagnostics";
 import { startProjectInspector } from "./projectInspector";
+import { startFlutterIcons, setFlutterIconsInlineEnabled } from "./flutterIcons";
 import { startFormatOnSave, setFormatOnSaveEnabled } from "./formatOnSave";
 import { isActiveDartEditorDocument, registerTermuxDartServer, restartTermuxDartLsp, restartTermuxDartLspWhenReady, setRuntimeUi, unregisterTermuxDartServer } from "./termuxRuntime";
 import { getDstermStoredToken, hasDstermSecretStorage, initializeDstermSecretStorage, setDstermRuntimeOptions } from "./dstermClient";
@@ -98,6 +97,7 @@ function handlePluginSettingChange(key: string, value: unknown): void {
   if (key === "flutterIconInline") {
     dstermSettings.flutterIconInline = value === true;
     persistDstermSettings();
+    setFlutterIconsInlineEnabled(dstermSettings.flutterIconInline);
     return;
   }
   if (key === "verboseLsp") {
@@ -135,9 +135,6 @@ function createPluginSettings(settings: PluginSettingsApi) {
 
 class AcodePlugin {
   baseUrl = "";
-  stopEditorDiagnostics: (() => void) | null = null;
-  stopInlayDiagnostics: (() => void) | null = null;
-  stopTransportDiagnostics: (() => void) | null = null;
   stopProjectInspector: (() => void) | null = null;
   stopFormatOnSave: (() => void) | null = null;
   stopFlutterIcons: (() => void) | null = null;
@@ -175,15 +172,13 @@ class AcodePlugin {
     }
     applyDstermSettings();
     registerTermuxDartServer(lsp);
-    logs.info("editor", "active EditorView method instrumentation disabled for Inlay Hints isolation");
-    this.stopInlayDiagnostics = startInlayHintsDiagnostics(lsp, logs);
     // Acode may restore the previous editor after plugin initialization.
     // restartLsp() is a no-op while the active file is still loading, so wait
     // until the restored Dart document and its EditorView are ready.
-    this.stopTransportDiagnostics = startTransportDiagnostics(lsp, logs);
     this.stopProjectInspector = startProjectInspector(logs);
     this.stopFormatOnSave = startFormatOnSave(lsp, logs);
-    logs.info("editor", "Flutter icon CodeMirror extension disabled for Inlay Hints isolation");
+    this.stopFlutterIcons = startFlutterIcons(logs);
+    setFlutterIconsInlineEnabled(dstermSettings.flutterIconInline);
     void restartTermuxDartLspWhenReady(lsp).then((restarted) => {
       if (restarted) {
         logs.info("lsp", "reconfigured the restored Dart editor after it became ready");
@@ -198,12 +193,6 @@ class AcodePlugin {
   }
 
   async destroy(): Promise<void> {
-    this.stopEditorDiagnostics?.();
-    this.stopEditorDiagnostics = null;
-    this.stopInlayDiagnostics?.();
-    this.stopInlayDiagnostics = null;
-    this.stopTransportDiagnostics?.();
-    this.stopTransportDiagnostics = null;
     this.stopProjectInspector?.();
     this.stopProjectInspector = null;
     this.stopFormatOnSave?.();

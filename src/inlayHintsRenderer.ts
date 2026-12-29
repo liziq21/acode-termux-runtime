@@ -54,22 +54,6 @@ export function createTermuxInlayHintsExtension(options: InlayRendererOptions): 
   const { Decoration, EditorView, ViewPlugin, WidgetType } = view;
   const setHints = StateEffect.define();
 
-  const hintsField = StateField.define({
-    create: () => [] as ProcessedHint[],
-    update(hints: ProcessedHint[], transaction: any) {
-      for (const effect of transaction.effects) {
-        if (effect.is(setHints)) return effect.value as ProcessedHint[];
-      }
-      if (!transaction.docChanged) return hints;
-
-      // Keep the authoritative hint positions aligned with every local edit.
-      return hints.flatMap(hint => {
-        const mapped = transaction.changes.mapPos(hint.pos);
-        return mapped == null ? [] : [{ ...hint, pos: mapped }];
-      });
-    },
-  });
-
   class HintWidget extends WidgetType {
     constructor(
       readonly label: string,
@@ -114,7 +98,6 @@ export function createTermuxInlayHintsExtension(options: InlayRendererOptions): 
   }
 
   const editorExtension = [
-    hintsField,
     ViewPlugin.fromClass(class {
       decorations = Decoration.none;
       timer: ReturnType<typeof setTimeout> | null = null;
@@ -129,15 +112,19 @@ export function createTermuxInlayHintsExtension(options: InlayRendererOptions): 
       }
 
       update(update: any): void {
-        const receivedHints = update.transactions.some((transaction: any) =>
-          transaction.effects.some((effect: any) => effect.is(setHints)),
-        );
+        let receivedHints = false;
+        let nextHints: ProcessedHint[] = [];
+        for (const transaction of update.transactions) {
+          for (const effect of transaction.effects) {
+            if (effect.is(setHints)) {
+              receivedHints = true;
+              nextHints = effect.value as ProcessedHint[];
+            }
+          }
+        }
 
         if (receivedHints) {
-          this.decorations = buildDecorations(
-            update.state.field(hintsField, false) ?? [],
-            update.state.doc.length,
-          );
+          this.decorations = buildDecorations(nextHints, update.state.doc.length);
         } else if (update.docChanged) {
           // Decorations are independent of the StateField; map them too.
           this.decorations = this.decorations.map(update.changes);
@@ -146,7 +133,7 @@ export function createTermuxInlayHintsExtension(options: InlayRendererOptions): 
         if (update.docChanged) {
           this.revision++;
           this.history.push({ revision: this.revision, changes: update.changes });
-          if (this.history.length > 1000) {
+          if (this.history.length > 256) {
             const removed = this.history.shift();
             if (removed) this.historyFloor = removed.revision;
           }
@@ -223,7 +210,9 @@ export function createTermuxInlayHintsExtension(options: InlayRendererOptions): 
           });
 
           if (this.destroyed || requestId !== this.requestId ||
-              snapshotRevision < this.historyFloor) return;
+              snapshotRevision < this.historyFloor ||
+              options.getDocumentUri(this.editor) !== uri ||
+              this.findClient(uri) !== client) return;
 
           const seen = new Set<string>();
           const processed: ProcessedHint[] = [];
