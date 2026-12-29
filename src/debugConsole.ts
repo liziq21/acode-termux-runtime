@@ -312,8 +312,7 @@ export class DebugConsole {
       return;
     }
     try {
-      const { enabled: _enabled, ...clientOptions } = options;
-      const result = await new DstermClient(clientOptions).executeSdkDiscoveryProbe();
+      const result = await new DstermClient(options).executeSdkDiscoveryProbe();
       const discovery = parseTermuxSdkProbe(result);
       setTermuxSdkDiscovery(discovery);
       this.info("sdk", "Termux SDK discovery completed", {
