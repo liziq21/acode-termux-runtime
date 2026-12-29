@@ -599,17 +599,13 @@ export async function restartTermuxDartLsp(lsp: LspApi): Promise<void> {
   }
   await clientManager.disposeServer(DART_SERVER_ID);
   const editorManager = (globalThis as any).editorManager;
-  if (typeof editorManager?.restartLsp === "function") {
+  if (isActiveDartEditorDocument() && typeof editorManager?.restartLsp === "function") {
     editorManager.restartLsp();
   }
 }
 
 
-/**
- * Returns whether the active Acode document maps to the URI used by the
- * existing LSP client. null means Acode does not expose enough identity
- * information to make a safe decision; callers should then fail open.
- */
+/** Returns whether the active editor is a Dart document. */
 export function isActiveDartEditorDocument(): boolean {
   const activeFile = (globalThis as any).editorManager?.activeFile;
   if (!activeFile) return false;
@@ -620,6 +616,11 @@ export function isActiveDartEditorDocument(): boolean {
   return names.some(value => /\\.dart(?:$|[?#])/i.test(value));
 }
 
+/**
+ * Returns whether the active Acode document maps to the URI used by the
+ * existing LSP client. null means Acode does not expose enough identity
+ * information to make a safe decision.
+ */
 export function isActiveEditorDocumentUri(documentUri: string): boolean | null {
   const manager = (globalThis as any).editorManager;
   const activeFile = manager?.activeFile;
