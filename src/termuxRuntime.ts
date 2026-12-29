@@ -304,8 +304,9 @@ export function createTermuxRuntime(): Acode.LspRuntimeProvider {
           rootPath,
           command,
         });
+        let transportHandle: ReturnType<typeof createDstermLspTransport> | null = null;
         try {
-          const transportHandle = createDstermLspTransport(client, session);
+          transportHandle = createDstermLspTransport(client, session);
           console.info("[Termux Runtime] Starting reconnectable DSTerm LSP transport", {
             sessionId: session.id,
             authenticated: client.authenticated,
@@ -361,6 +362,8 @@ export function createTermuxRuntime(): Acode.LspRuntimeProvider {
             dispose,
           };
         } catch (error) {
+          // Stop reconnect retries before terminating the server-side process.
+          transportHandle?.dispose();
           // The server process already exists at this point. If constructing
           // the connection descriptor fails, do not leak that process.
           await client.killLspSession(session.id).catch(cleanupError => {
