@@ -6,7 +6,7 @@ import { getAccessibleTermuxRoots, getEntryName, getEntryUrl } from "./projectDi
 type Fs = (url: string) => Promise<{ readFile(encoding?: string): Promise<string | ArrayBuffer>; lsDir?(): Promise<any[]> }>;
 type Ref = { from: number; to: number; kind: "Icons" | "Symbols"; family: string; codepoint: number; name: string };
 type FontRecord = { family: string; data: ArrayBuffer };
-type CM = { StateField: any; StateEffect: any; Decoration: any; EditorView: any; };
+type CM = { StateField: any; StateEffect: any; Decoration: any; EditorView: any; Compartment: any; };
 const SERVER_ID = "dart-termux";
 const MAX_SCAN_CHARS = 250_000;
 const DEBOUNCE_MS = 180;
@@ -313,7 +313,24 @@ function makeExtension(): any {
     provide: (f: any) => cm.EditorView.decorations.from(f),
   });
   function buildDecorations(state: any): any {
-    const refs = detect(state.doc.toString());
+    const legacyKeys = new Set<string>();
+    // 0.1.80 appended a bare StateField. It may survive an in-place plugin
+    // update, so do not render a second glyph at the same reference.
+    try {
+      for (const source of state.facet(cm.EditorView.decorations) ?? []) {
+        if (!source || typeof source === "function" || typeof source.iter !== "function") continue;
+        const cursor = source.iter();
+        while (cursor.value) {
+          const ref = cursor.value.spec?.widget?.ref;
+          if (ref && !ref.owner && (ref.kind === "Icons" || ref.kind === "Symbols") && typeof ref.name === "string") {
+            legacyKeys.add(cursor.from + ":" + ref.kind + "." + ref.name);
+          }
+          cursor.next();
+        }
+      }
+    } catch { /* Fall back to normal rendering if a reduced CM build omits the facet. */ }
+    const refs = detect(state.doc.toString()).filter(ref =>
+      !legacyKeys.has(ref.to + ":" + ref.kind + "." + ref.name));
     const widgets = refs.map(ref => cm.Decoration.widget({
       side: 1,
       widget: new class extends (cm as any).WidgetType {
@@ -395,40 +412,89 @@ function makeExtension(): any {
           return other?.ref?.kind === ref.kind && other?.ref?.name === ref.name &&
             other?.ref?.codepoint === ref.codepoint && other?.ref?.family === ref.family;
         }
-        constructor() { super(); (this as any).ref = ref; }
+        constructor() { super(); (this as any).ref = { ...ref, owner: PREVIEW_OWNER }; }
       }(),
     }).range(ref.to));
     return cm.Decoration.set(widgets, true);
   }
   return { field, refreshEffect };
 }
-let installedView: any = null;
+const PREVIEW_OWNER = "acode-termux-runtime-0.1.81";
+let compartment: any = null;
 let extension: any = null;
+const installedViews = new Set<any>();
 let timer: ReturnType<typeof setTimeout> | null = null;
-function attachToView(): void {
-  if (stopped || !cm || !manager?.editor?.state || typeof manager.editor.dispatch !== "function") return;
-  const view = manager.editor;
-  if (view === installedView && extension) return;
-  installedView = view;
-  const created = makeExtension();
-  extension = created;
-  try { view.dispatch({ effects: cm.StateEffect.appendConfig.of(created.field) }); }
-  catch (error) { logs.warn("flutter-icons", "Could not attach CodeMirror icon decorations", error); }
+
+function getVisibleEditors(): any[] {
+  const panes = Array.isArray(manager?.panes) ? manager.panes : [];
+  const views = panes.map((pane: any) => pane?.editor).filter(Boolean);
+  if (manager?.editor) views.push(manager.editor);
+  return [...new Set(views)];
 }
-async function refresh(): Promise<void> {
-  const generation = ++refreshGeneration;
-  await loadMaps();
-  if (stopped || generation !== refreshGeneration) return;
-  attachToView();
-  const view = manager?.editor;
-  if (view?.dispatch && extension) {
-    try {
-      view.dispatch({ effects: extension.refreshEffect.of(null) });
-      const visibleMatches = detect(view.state.doc.toString()).length;
-      logs.info("flutter-icons", "CodeMirror icon decorations refreshed", { inlineEnabled, visibleMatches, viewConnected: !!view.dom?.isConnected, documentLength: view.state.doc.length, flutterIconCount: builtins.size, symbolCount: symbols.size, loadedFontFamilies: [...packageFonts.keys()] });
-    } catch (error) { logs.warn("flutter-icons", "Could not refresh CodeMirror icon decorations", String(error)); }
+
+function syncFileSession(view: any): void {
+  const pane = view?.__editorPane || (manager?.panes || []).find((item: any) => item?.editor === view);
+  const file = pane?.activeFile || (manager?.editor === view ? manager?.activeFile : null);
+  if (file?.type === "editor") file.session = view.state;
+}
+
+/** Reinstall when Acode restores a different EditorState into the same EditorView. */
+function installInEditor(view: any): boolean {
+  if (stopped || !view?.state || typeof view.dispatch !== "function" || !compartment || !extension) return false;
+  try {
+    if (compartment.get(view.state) !== undefined) {
+      installedViews.add(view);
+      syncFileSession(view);
+      return false;
+    }
+    view.dispatch({ effects: cm.StateEffect.appendConfig.of(compartment.of(extension.field)) });
+    installedViews.add(view);
+    syncFileSession(view);
+    logs.info("flutter-icons", "Installed icon decorations in editor state", {
+      file: (view.__editorPane?.activeFile || (manager?.editor === view ? manager?.activeFile : null))?.filename ?? null,
+      editorCount: installedViews.size,
+    });
+    return true;
+  } catch (error) {
+    logs.warn("flutter-icons", "Could not attach CodeMirror icon decorations", error);
+    return false;
   }
 }
+
+async function refresh(): Promise<void> {
+  const generation = ++refreshGeneration;
+  const startingFile = manager?.activeFile;
+  const startingUri = startingFile?.uri ?? null;
+  await loadMaps();
+  if (stopped || generation !== refreshGeneration) return;
+  if (manager?.activeFile !== startingFile || (manager?.activeFile?.uri ?? null) !== startingUri) {
+    schedule();
+    return;
+  }
+  const views = getVisibleEditors();
+  let activeMatches = 0;
+  for (const view of views) {
+    if (!view?.state || typeof view.dispatch !== "function") continue;
+    installInEditor(view);
+    if (compartment?.get(view.state) === undefined) continue;
+    try {
+      view.dispatch({ effects: extension.refreshEffect.of(null) });
+      syncFileSession(view);
+      if (view === manager?.editor) activeMatches = detect(view.state.doc.toString()).length;
+    } catch (error) {
+      logs.warn("flutter-icons", "Could not refresh CodeMirror icon decorations", String(error));
+    }
+  }
+  logs.info("flutter-icons", "CodeMirror icon decorations refreshed", {
+    inlineEnabled, visibleMatches: activeMatches, editorCount: views.length,
+    installedEditorCount: installedViews.size,
+    viewConnected: !!manager?.editor?.dom?.isConnected,
+    documentLength: manager?.editor?.state?.doc?.length ?? null,
+    flutterIconCount: builtins.size, symbolCount: symbols.size,
+    loadedFontFamilies: [...packageFonts.keys()],
+  });
+}
+
 function schedule(): void {
   if (timer) clearTimeout(timer);
   timer = setTimeout(() => { timer = null; void refresh(); }, DEBOUNCE_MS);
@@ -450,15 +516,18 @@ export function startFlutterIcons(l: DebugConsole): () => void {
       StateEffect: state?.StateEffect,
       Decoration: view?.Decoration,
       EditorView: view?.EditorView,
+      Compartment: state?.Compartment,
       WidgetType: view?.WidgetType,
     } as CM;
-    if (!cm.StateField || !cm.StateEffect || !cm.Decoration || !cm.EditorView || !(cm as any).WidgetType) {
+    if (!cm.StateField || !cm.StateEffect || !cm.Decoration || !cm.EditorView || !cm.Compartment || !(cm as any).WidgetType) {
       throw new Error("Acode CodeMirror 6 state/view modules are incomplete");
     }
   } catch (error) {
     logs.warn("flutter-icons", "Acode CodeMirror widget API unavailable; icon previews are disabled", error);
     return () => {};
   }
+  compartment = new cm.Compartment();
+  extension = makeExtension();
   const listener = () => schedule();
   for (const event of ["switch-file", "file-loaded", "new-file", "save-file"]) manager?.on?.(event, listener);
   void refresh();
@@ -468,9 +537,26 @@ export function startFlutterIcons(l: DebugConsole): () => void {
     runtimeClient = null; runtimeClientKey = "";
     if (timer) clearTimeout(timer);
     for (const event of ["switch-file", "file-loaded", "new-file", "save-file"]) manager?.off?.(event, listener);
+    const views = new Set([...installedViews, ...getVisibleEditors()]);
+    for (const view of views) {
+      try {
+        if (compartment && compartment.get(view.state) !== undefined) {
+          view.dispatch({ effects: compartment.reconfigure([]) });
+          syncFileSession(view);
+        }
+      } catch { /* A pane may already have been destroyed. */ }
+    }
+    for (const file of manager?.files || []) {
+      if (file?.type !== "editor") continue;
+      const state = file.session?.__rawState || file.session;
+      if (!state || !compartment || compartment.get(state) === undefined || typeof state.update !== "function") continue;
+      try { file.session = state.update({ effects: compartment.reconfigure([]) }).state; }
+      catch { /* Ignore sessions disposed while the plugin unloaded. */ }
+    }
+    installedViews.clear();
     for (const face of fontFaces) { try { document.fonts.delete(face); } catch { /* ignore */ } }
     fontFaces = []; packageFonts.clear(); builtins.clear(); symbols.clear(); resolvedUris.clear();
-    installedView = null; extension = null;
+    compartment = null; extension = null;
     logs.info("flutter-icons", "Flutter icon preview resources released");
   };
 }
