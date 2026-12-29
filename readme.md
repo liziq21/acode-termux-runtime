@@ -18,7 +18,7 @@ Project metadata is read using the exact file URLs returned by Acode's directory
 
 ## Experimental DSTerm LSP route (0.1.36)
 
-Open **Termux → 连接与安全设置**, enter the loopback DSTerm endpoint and its token, acknowledge the server-side header-redaction requirement, then enable **使用 DSTerm 承载 Dart LSP**. Credentials remain in plugin memory only and are cleared when the plugin unloads. If the option is disabled, Acode continues using wslsp.
+Open **Settings → Plugins → Termux Runtime** to configure the loopback DSTerm endpoint, set the token, acknowledge the server-side header-redaction requirement, and enable **使用 DSTerm 承载 Dart LSP**. The token is stored only in Acode encrypted plugin Secret Storage; it is never written to ordinary plugin settings or displayed after saving. If the option is disabled, Acode continues using wslsp.
 
 When enabled, the native Acode Runtime Provider requests `POST /lsp/start` through the authenticated HTTP client, passes the Termux project root as the process working directory, and connects to the returned `/lsp/{id}` WebSocket using the short-lived, single-use `ticket` query parameter. The long-lived token is never placed in the WebSocket URL or logged. DSTerm must be running with `--token`; do not enable the unauthenticated local-access option except when you explicitly accept its cross-app risk.
 
