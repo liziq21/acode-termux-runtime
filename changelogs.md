@@ -1,3 +1,12 @@
+## 0.1.68
+
+- Add Dart format-on-save, enabled by default and configurable under Settings → Plugins → Termux Runtime.
+- Request `textDocument/formatting` from the existing active `dart-termux` LSP client; no extra Dart process or LSP connection is created.
+- Apply validated, non-overlapping LSP TextEdits to the existing CodeMirror document before calling Acode's original save/saveAs method.
+- Skip stale responses if the editor view or document changes while formatting; enforce an 8-second formatting timeout.
+- Formatting failures never block the normal file save. Save hooks are detached and original methods restored when files close or the plugin unloads.
+- Bump plugin, package, manifest, and lockfile versions together.
+
 ## 0.1.67
 
 - Retire the Jobians wslsp fallback entirely; DSTerm is now the only Runtime Provider transport for this plugin. Remove the obsolete opt-in switch and legacy localStorage route preference.
