@@ -16,21 +16,18 @@ type SidebarAppsApi = {
 const SIDEBAR_APP_ID = "termux-runtime";
 const DEFAULT_DSTERM_URL = "http://127.0.0.1:8767";
 type PluginSettingsApi = { value?: Record<string, any>; update(values: any, showToast: boolean, save: boolean): Promise<void> };
-type DstermPluginSettings = { enabled: boolean; baseUrl: string; allowUnauthenticated: boolean; allowTokenLoggingRisk: boolean; verboseLsp: boolean };
+type DstermPluginSettings = { baseUrl: string; allowUnauthenticated: boolean; allowTokenLoggingRisk: boolean; verboseLsp: boolean };
 let pluginSettingsApi: PluginSettingsApi | null = null;
-let dstermSettings: DstermPluginSettings = { enabled: false, baseUrl: DEFAULT_DSTERM_URL, allowUnauthenticated: false, allowTokenLoggingRisk: false, verboseLsp: false };
+let dstermSettings: DstermPluginSettings = { baseUrl: DEFAULT_DSTERM_URL, allowUnauthenticated: false, allowTokenLoggingRisk: false, verboseLsp: false };
 let debugConsoleInstance: ReturnType<typeof createDebugConsole> | null = null;
 
 function readInitialDstermSettings(settings: PluginSettingsApi): DstermPluginSettings {
   const saved = settings.value?.[plugin.id] ?? {};
-  let legacyEnabled = false;
   let legacyAcknowledgement = false;
   try {
-    legacyEnabled = localStorage.getItem("liziq.termux-runtime.dsterm-enabled.v1") === "true";
     legacyAcknowledgement = localStorage.getItem("liziq.termux-runtime.dsterm-header-redaction-ack.v1") === "true";
   } catch { /* Safe defaults apply when storage is unavailable. */ }
   return {
-    enabled: typeof saved.enabled === "boolean" ? saved.enabled : legacyEnabled,
     baseUrl: typeof saved.baseUrl === "string" ? saved.baseUrl : DEFAULT_DSTERM_URL,
     allowUnauthenticated: saved.allowUnauthenticated === true,
     allowTokenLoggingRisk: typeof saved.allowTokenLoggingRisk === "boolean" ? saved.allowTokenLoggingRisk : legacyAcknowledgement,
@@ -42,7 +39,6 @@ function persistDstermSettings(): void {
   try {
     void pluginSettingsApi.update({ [plugin.id]: { ...dstermSettings } }, false, true).then(() => {
       try {
-        localStorage.removeItem("liziq.termux-runtime.dsterm-enabled.v1");
         localStorage.removeItem("liziq.termux-runtime.dsterm-header-redaction-ack.v1");
       } catch { /* Legacy keys are harmless once the Acode settings copy succeeds. */ }
     }).catch(error => {
@@ -96,9 +92,8 @@ function handlePluginSettingChange(key: string, value: unknown): void {
     debugConsoleInstance?.setVerboseLspEnabled(dstermSettings.verboseLsp);
     return;
   }
-  if (key !== "enabled" && key !== "baseUrl" && key !== "allowUnauthenticated" && key !== "allowTokenLoggingRisk") return;
-  if (key === "enabled") dstermSettings.enabled = value === true;
-  else if (key === "baseUrl" && typeof value === "string") dstermSettings.baseUrl = value;
+  if (key !== "baseUrl" && key !== "allowUnauthenticated" && key !== "allowTokenLoggingRisk") return;
+  if (key === "baseUrl" && typeof value === "string") dstermSettings.baseUrl = value;
   else if (key === "allowUnauthenticated") dstermSettings.allowUnauthenticated = value === true;
   else if (key === "allowTokenLoggingRisk") dstermSettings.allowTokenLoggingRisk = value === true;
   persistDstermSettings();
@@ -111,7 +106,6 @@ function createPluginSettings(settings: PluginSettingsApi) {
   persistDstermSettings();
   return {
     list: [
-      { key: "enabled", text: "使用 DSTerm 承载 Dart LSP", info: "关闭时使用 Acode 原有的 wslsp Runtime。启用后不会静默回退。", checkbox: dstermSettings.enabled, value: dstermSettings.enabled, category: "DSTerm Runtime" },
       { key: "baseUrl", text: "DSTerm 地址", info: "仅允许本机 loopback，例如 http://127.0.0.1:8767。", prompt: "DSTerm loopback 地址", promptType: "url", value: dstermSettings.baseUrl, category: "DSTerm Runtime" },
       { key: "token", text: "设置 DSTerm Token", info: "输入新 Token 后使用 Acode 加密 Secret Storage 保存；已保存 Token 不会回显。", prompt: "DSTerm Token", promptType: "password", value: "", category: "DSTerm Runtime" },
       { key: "clearToken", text: "清除已保存的 DSTerm Token", info: "从 Acode 加密 Secret Storage 删除 Token。", checkbox: false, value: false, category: "DSTerm Runtime" },
