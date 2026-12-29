@@ -244,7 +244,6 @@ export function startFlutterIcons(l: DebugConsole): () => void {
   }
   const listener = () => schedule();
   for (const event of ["switch-file", "file-loaded", "new-file", "save-file"]) manager?.on?.(event, listener);
-  inlineEnabled = false;
   void refresh();
   logs.info("flutter-icons", "Flutter icon lookup initialized; inline source preview is opt-in");
   return () => {
