@@ -92,6 +92,14 @@ export function parseAnalysisExclusions(content: string): string[] {
 }
 
 
+export function detectSpecialWorkspaceMarkers(names: Set<string>): ProjectKind[] {
+  const kinds: ProjectKind[] = [];
+  if (names.has(".jiri_root")) kinds.push("fuchsia");
+  if (names.has("WORKSPACE") || names.has("WORKSPACE.bazel")) kinds.push("bazel");
+  if (names.has("README.dart-sdk") && names.has("DEPS")) kinds.push("dart-sdk");
+  return kinds;
+}
+
 export function resolvePubWorkspaceRoot(project: ClassifiedProject, projects: ClassifiedProject[]): ClassifiedProject {
   if (project.resolution !== "workspace") return project;
   const ancestors = projects
