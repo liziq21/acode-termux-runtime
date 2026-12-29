@@ -290,8 +290,7 @@ export class DebugConsole {
         original(...args);
         const first=args[0];
         // Capture only tagged runtime messages; ordinary Acode/WebView chatter is noise.
-        if(typeof first==="string"&&first.startsWith("[Termux Runtime]")&&
-          true){
+        if(typeof first==="string"&&first.startsWith("[Termux Runtime]")){
           this.log(level,"runtime-console",...args);
         }
       }) as never;
@@ -337,8 +336,8 @@ export class DebugConsole {
       if(visible.length>previous.length){
         const wasAtBottom=this.output.scrollHeight-this.output.scrollTop-this.output.clientHeight<24;
         const lines=visible.slice(previous.length).map(entry=>
-          `[${entry.time}] [${entry.level.toUpperCase()}] [${entry.scope}] ${entry.message}`).join("\\n");
-        const prefix=this.output.textContent?"\\n":"";
+          `[${entry.time}] [${entry.level.toUpperCase()}] [${entry.scope}] ${entry.message}`).join("\n");
+        const prefix=this.output.textContent?"\n":"";
         this.output.append(document.createTextNode(prefix+lines));
         if(wasAtBottom)this.output.scrollTop=this.output.scrollHeight;
       }
@@ -346,7 +345,7 @@ export class DebugConsole {
       const wasAtBottom=this.output.scrollHeight-this.output.scrollTop-this.output.clientHeight<24;
       const previousScrollTop=this.output.scrollTop;
       this.output.textContent=visible.map(entry=>
-        `[${entry.time}] [${entry.level.toUpperCase()}] [${entry.scope}] ${entry.message}`).join("\\n");
+        `[${entry.time}] [${entry.level.toUpperCase()}] [${entry.scope}] ${entry.message}`).join("\n");
       this.output.scrollTop=wasAtBottom?this.output.scrollHeight:previousScrollTop;
     }
     this.renderedEntries=visible;
