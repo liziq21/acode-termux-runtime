@@ -10,6 +10,7 @@ export type DstermLspTransportHandle = {
   transport: DstermLspMessageTransport;
   ready: Promise<void>;
   getSessionId(): string;
+  readonly dstermSessionId: string;
   dispose(): void;
 };
 
@@ -375,6 +376,7 @@ export function createDstermLspTransport(
     transport,
     ready,
     getSessionId: () => activeSession.id,
+    dstermSessionId: initialSession.id,
     dispose(): void {
       if (disposed) return;
       disposed = true;
