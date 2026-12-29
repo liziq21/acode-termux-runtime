@@ -12,9 +12,9 @@ export type ProjectFolder = {
 export type FsEntry = {
   name?: string;
   url?: string;
-  isDirectoryEntry?: boolean;
+  isDirectory?: boolean;
   isFile?: boolean;
-  stat?: { name?: string; url?: string; isDirectoryEntry?: boolean; isFile?: boolean };
+  stat?: { name?: string; url?: string; isDirectory?: boolean; isFile?: boolean };
 };
 type FileSystem = (url: string) => Promise<{
   exists(): Promise<boolean>;
@@ -159,7 +159,7 @@ async function hasFlutterSdkMarkers(fs:FileSystem,entries:FsEntry[]):Promise<boo
   }catch{return false;}
 }
 export function isDirectoryEntry(entry:FsEntry):boolean {
-  return entry.isDirectoryEntry===true||entry.stat?.isDirectoryEntry===true;
+  return entry.isDirectory===true||entry.stat?.isDirectory===true;
 }
 export function isFileEntry(entry:FsEntry):boolean {
   if(entry.isFile===true||entry.stat?.isFile===true)return true;
