@@ -37,7 +37,7 @@ function websocketUrl(client: DstermClient, session: DstermLspSession): string {
 export function createDstermLspTransport(
   client: DstermClient,
   initialSession: DstermLspSession,
-  recoverSession?: () => Promise<DstermLspSession>,
+  onSessionLost?: (sessionId: string, error: Error) => void,
 ): DstermLspTransportHandle {
   const listeners = new Set<(message: string) => void>();
   const outbound: string[] = [];
@@ -45,6 +45,7 @@ export function createDstermLspTransport(
   let socket: WebSocket | null = null;
   let disposed = false;
   let reconnecting = false;
+  let sessionLost = false;
   let connectionCount = 0;
   let activeSession = initialSession;
   let readySettled = false;
@@ -117,7 +118,9 @@ export function createDstermLspTransport(
       }
     }, CONNECT_ATTEMPT_TIMEOUT_MS);
 
-    candidate.onmessage = event => deliver(event.data);
+    candidate.onmessage = event => {
+      if (socket === candidate) deliver(event.data);
+    };
     candidate.onopen = () => {
       opened = true;
       clearTimeout(timeout);
@@ -181,21 +184,37 @@ export function createDstermLspTransport(
     let attempt = 0;
     let first = useInitialSession;
     try {
-      while (!disposed) {
+      while (!disposed && !sessionLost) {
         try {
           if (!first) {
             try {
               activeSession = await client.reconnectLspSession(activeSession.id);
             } catch (error) {
               const message = error instanceof Error ? error.message : String(error);
-              if (recoverSession && /HTTP 404/.test(message)) {
-                console.warn("[DSTerm LSP] Existing server session no longer exists; starting a replacement session", {
+              if (/HTTP 404\\b/.test(message)) {
+                sessionLost = true;
+                outbound.length = 0;
+                outboundBytes = 0;
+                const sessionError = new Error(
+                  `DSTerm LSP Session ${activeSession.id} no longer exists. The Acode LSP client must be restarted so a new Session receives a fresh initialize handshake.`,
+                );
+                console.error("[DSTerm LSP] Server-side session expired; refusing to attach the existing initialized client to a new process", {
                   sessionId: activeSession.id,
+                  error,
                 });
-                activeSession = await recoverSession();
-              } else {
-                throw error;
+                if (!readySettled) {
+                  readySettled = true;
+                  rejectReady(sessionError);
+                } else {
+                  try {
+                    onSessionLost?.(activeSession.id, sessionError);
+                  } catch (callbackError) {
+                    console.error("[DSTerm LSP] Session-loss callback failed", callbackError);
+                  }
+                }
+                return;
               }
+              throw error;
             }
           }
           first = false;
@@ -229,6 +248,9 @@ export function createDstermLspTransport(
   const transport: DstermLspMessageTransport = {
     send(message: string): void {
       if (disposed) throw new Error("DSTerm LSP transport is disposed.");
+      if (sessionLost) {
+        throw new Error("DSTerm LSP Session expired; Acode must restart the LSP client before sending more requests.");
+      }
       if (socket?.readyState === WebSocket.OPEN) {
         try {
           socket.send(message);
