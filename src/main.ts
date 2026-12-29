@@ -15,7 +15,7 @@ type SidebarAppsApi = {
 
 const SIDEBAR_APP_ID = "termux-runtime";
 const DEFAULT_DSTERM_URL = "http://127.0.0.1:8767";
-type PluginSettingsApi = { value?: Record<string, any>; update(values: Record<string, unknown>, showToast?: boolean): void };
+type PluginSettingsApi = { value?: Record<string, any>; update(values: any, showToast: boolean, save: boolean): Promise<void> };
 type DstermPluginSettings = { enabled: boolean; baseUrl: string; allowUnauthenticated: boolean; allowTokenLoggingRisk: boolean; verboseLsp: boolean };
 let pluginSettingsApi: PluginSettingsApi | null = null;
 let dstermSettings: DstermPluginSettings = { enabled: false, baseUrl: DEFAULT_DSTERM_URL, allowUnauthenticated: false, allowTokenLoggingRisk: false, verboseLsp: false };
@@ -40,11 +40,14 @@ function readInitialDstermSettings(settings: PluginSettingsApi): DstermPluginSet
 function persistDstermSettings(): void {
   if (!pluginSettingsApi) return;
   try {
-    pluginSettingsApi.update({ [plugin.id]: { ...dstermSettings } }, false);
-    try {
-      localStorage.removeItem("liziq.termux-runtime.dsterm-enabled.v1");
-      localStorage.removeItem("liziq.termux-runtime.dsterm-header-redaction-ack.v1");
-    } catch { /* Legacy keys are harmless once the Acode settings copy succeeds. */ }
+    void pluginSettingsApi.update({ [plugin.id]: { ...dstermSettings } }, false, true).then(() => {
+      try {
+        localStorage.removeItem("liziq.termux-runtime.dsterm-enabled.v1");
+        localStorage.removeItem("liziq.termux-runtime.dsterm-header-redaction-ack.v1");
+      } catch { /* Legacy keys are harmless once the Acode settings copy succeeds. */ }
+    }).catch(error => {
+      console.error("[Termux Runtime] Could not persist DSTerm plugin settings", error);
+    });
   } catch (error) {
     console.error("[Termux Runtime] Could not persist DSTerm plugin settings", error);
   }
@@ -204,7 +207,7 @@ class AcodePlugin {
 
 if (window.acode) {
   const acodePlugin = new AcodePlugin();
-  const settingsApi = acode.require("settings") as PluginSettingsApi;
+  const settingsApi = acode.require("settings") as unknown as PluginSettingsApi;
   const pluginSettings = createPluginSettings(settingsApi);
   acode.setPluginInit(plugin.id, async (baseUrl, $page, { cacheFileUrl, cacheFile, ctx }) => {
     // Load the encrypted token before the sidebar constructs its settings UI.
