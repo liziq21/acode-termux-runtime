@@ -64,7 +64,7 @@ export function createTermuxInlayHintsExtension(options: InlayRendererOptions): 
 
       // Keep the authoritative hint positions aligned with every local edit.
       return hints.flatMap(hint => {
-        const mapped = transaction.changes.mapPos(hint.pos, 1, MapMode.TrackDel);
+        const mapped = transaction.changes.mapPos(hint.pos);
         return mapped == null ? [] : [{ ...hint, pos: mapped }];
       });
     },
