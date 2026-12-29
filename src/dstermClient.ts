@@ -94,10 +94,8 @@ export function setDstermRuntimeOptions(options: DstermRuntimeOptions | null): v
       persistedToken = token;
       persistDstermToken(token);
     }
-    try {
-      localStorage.setItem(DSTERM_PREFERENCE_KEY, String(options.enabled));
-      localStorage.setItem(DSTERM_HEADER_REDACTION_ACK_KEY, String(options.allowTokenLoggingRisk === true));
-    } catch { /* Acode may disable WebView storage; the in-memory choice still works. */ }
+    // Non-secret preferences are persisted through Acode Plugin Settings.
+    // Keep legacy localStorage reads only for migration in main.ts.
   }
 }
 
