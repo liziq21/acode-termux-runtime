@@ -1,3 +1,8 @@
+## 0.1.57
+
+- Hook Acode's getExtensionsForFile lifecycle so the Inlay scheduler is installed after ClientState creation but before the native Inlay Hints extension can issue its first request.
+- Bump plugin, package, and lockfile versions together.
+
 ## 0.1.56
 
 - Pass the Acode LSP API into the Runtime Provider factory so automatic client restart and route changes can dispose the correct Dart clients.
