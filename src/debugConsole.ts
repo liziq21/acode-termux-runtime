@@ -354,7 +354,7 @@ export class DebugConsole {
     }, {} as Record<string, number>);
     const lines = [
       `Termux Runtime v${this.version} · 关键日志`,
-      `采集范围：${this.entries[0]?.time ?? "无"} 至 ${this.entries.at(-1)?.time ?? "无"}`,
+      `采集范围：${this.entries[0]?.time ?? "无"} 至 ${this.entries[this.entries.length - 1]?.time ?? "无"}`,
       `日志总数：${this.entries.length} · INFO ${counts.info ?? 0} / WARN ${counts.warn ?? 0} / ERROR ${counts.error ?? 0} / DEBUG ${counts.debug ?? 0}`,
       `关键记录：${selected.length}（最多保留最近 70 条；不包含源码和 LSP 请求正文）`,
       ...selected.map(entry => {
