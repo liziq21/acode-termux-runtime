@@ -8,7 +8,12 @@ type PendingInlayRequest = {
   resolve: (value: any) => void;
   reject: (reason: unknown) => void;
 };
-type InlayRequestQueue = { running: boolean; pending: PendingInlayRequest | null };
+type InlayRequestQueue = {
+  running: boolean;
+  pending: PendingInlayRequest | null;
+  activeResolve?: (value: any) => void;
+  cancelled: boolean;
+};
 type WrappedClient = {
   client: any;
   original: (...args: any[]) => any;
@@ -190,11 +195,14 @@ export function startInlayHintsDiagnostics(lspApi: unknown, logs: DebugConsole):
 
     const runNext = (uri: string, queue: InlayRequestQueue, item: PendingInlayRequest): void => {
       void (async () => {
+        queue.activeResolve = item.resolve;
         try {
           item.resolve(await execute(item.thisArg, item.args, item.requestId));
         } catch (error) {
           item.reject(error);
         } finally {
+          queue.activeResolve = undefined;
+          if (queue.cancelled) return;
           const next = queue.pending;
           if (next) {
             queue.pending = null;
@@ -216,7 +224,7 @@ export function startInlayHintsDiagnostics(lspApi: unknown, logs: DebugConsole):
       const requestId = ++requestSequence;
       let queue = queues.get(documentUri);
       if (!queue) {
-        queue = { running: false, pending: null };
+        queue = { running: false, pending: null, cancelled: false };
         queues.set(documentUri, queue);
       }
       return new Promise((resolve, reject) => {
@@ -249,11 +257,14 @@ export function startInlayHintsDiagnostics(lspApi: unknown, logs: DebugConsole):
 
     const cancelQueued = (): void => {
       for (const [uri, queue] of queues) {
+        queue.cancelled = true;
+        queue.activeResolve?.(null);
+        queue.activeResolve = undefined;
         if (queue.pending) {
           queue.pending.resolve(null);
           queue.pending = null;
         }
-        if (!queue.running) queues.delete(uri);
+        queues.delete(uri);
       }
     };
     try {
