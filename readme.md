@@ -28,7 +28,7 @@ Closing the Acode LSP WebSocket lets DSTerm clean up the owned Dart process. The
 
 The project information card supports text selection, preserves the selection while LSP status polling runs, and has its own **复制项目信息** action. The **Termux** sidebar includes severity filters (DEBUG, INFO, WARN, ERROR), module/scope filtering, text search, a touch-scrollable log viewer with selectable text, and a copy action. Copy uses selected text when a selection exists; otherwise it copies the currently filtered results. The project information card and log output have independent scrollable regions using Acode's documented `scroll` class and explicit overflow/max-height constraints. The default view shows INFO and above.
 
-High-volume LSP packet traces are disabled by default. Enable **LSP 详细日志** only while diagnosing protocol traffic; packet summaries contain method/ID metadata, not source text or full payloads. Routine client polling is reduced to 1500 ms, and repeated project status snapshots are suppressed. Project scanning logs one aggregate diagnostic record rather than one record per directory.
+High-volume LSP packet traces are disabled by default. Enable **LSP 详细日志** under **Settings → Plugins → Termux Runtime** only while diagnosing protocol traffic; packet summaries contain method/ID metadata, not source text or full payloads. Routine client polling is reduced to 1500 ms, and repeated project status snapshots are suppressed. Project scanning logs one aggregate diagnostic record rather than one record per directory.
 
 ## Requirements
 
