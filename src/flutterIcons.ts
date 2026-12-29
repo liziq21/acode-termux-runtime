@@ -47,9 +47,16 @@ function getFileUri(path: string): string | null {
   return null;
 }
 async function readPath(path: string, encoding?: string): Promise<string | ArrayBuffer | null> {
+  if (!fs) return null;
   const uri = getFileUri(path);
-  if (!uri) return null;
-  try { if (!fs) return null; return await (await fs(uri)).readFile(encoding); } catch { return null; }
+  const candidates = [uri, "file://" + path.split("/").map((part, index) => index === 0 ? "" : encodeURIComponent(part)).join("/")].filter((value): value is string => !!value);
+  let lastError = "no accessible URI";
+  for (const candidate of [...new Set(candidates)]) {
+    try { return await (await fs(candidate)).readFile(encoding); }
+    catch (error) { lastError = String(error); }
+  }
+  logs.warn("flutter-icons", "Could not read Termux file through Acode filesystem", { path, candidates, error: lastError });
+  return null;
 }
 function parsePackageConfig(raw: string): Array<{ name: string; rootUri: string }> {
   try {
@@ -216,7 +223,8 @@ async function refresh(): Promise<void> {
   if (view?.dispatch && extension) {
     try {
       view.dispatch({ effects: extension.refreshEffect.of(null) });
-      logs.info("flutter-icons", "CodeMirror icon decorations refreshed", { inlineEnabled, viewConnected: !!view.dom?.isConnected, documentLength: view.state.doc.length, flutterIconCount: builtins.size, symbolCount: symbols.size });
+      const visibleMatches = detect(view.state.doc.toString()).length;
+      logs.info("flutter-icons", "CodeMirror icon decorations refreshed", { inlineEnabled, visibleMatches, viewConnected: !!view.dom?.isConnected, documentLength: view.state.doc.length, flutterIconCount: builtins.size, symbolCount: symbols.size, loadedFontFamilies: [...packageFonts.keys()] });
     } catch (error) { logs.warn("flutter-icons", "Could not refresh CodeMirror icon decorations", String(error)); }
   }
 }
