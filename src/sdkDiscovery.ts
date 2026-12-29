@@ -36,24 +36,36 @@ function packageConfigFlutterRoot(config: any, packageConfigUri: string): string
   if (typeof config?.flutterRoot === "string") {
     try {
       const uri = new URL(config.flutterRoot, packageConfigUri);
-      if (uri.protocol === "file:") return normalizePath(decodeURIComponent(uri.pathname));
+      if (uri.protocol === "file:") return normalizePath(decodeURIComponent(uri.pathname)).replace(/\/$/, "");
     } catch { /* ignore malformed metadata */ }
   }
+
   const flutterPackage = Array.isArray(config?.packages)
     ? config.packages.find((item: any) => item?.name === "flutter")
     : null;
   if (typeof flutterPackage?.rootUri !== "string") return null;
-  try {
-    const uri = new URL(flutterPackage.rootUri, packageConfigUri);
-    if (uri.protocol !== "file:") return null;
-    const packageLib = normalizePath(decodeURIComponent(uri.pathname));
-    const suffix = "/packages/flutter/lib";
-    if (packageLib.endsWith(suffix)) return packageLib.slice(0, -suffix.length);
-    if (packageLib.endsWith("/lib")) return packageLib.slice(0, -4);
-    return packageLib;
-  } catch { return null; }
-}
 
+  try {
+    // package_config.json rootUri points to the package root; packageUri
+    // (normally "lib/") identifies the importable library directory.
+    const packageRoot = new URL(flutterPackage.rootUri, packageConfigUri);
+    const packageUri = typeof flutterPackage.packageUri === "string" ? flutterPackage.packageUri : "lib/";
+    const packageLib = new URL(packageUri, packageRoot);
+    if (packageLib.protocol !== "file:") return null;
+
+    const packageLibPath = normalizePath(decodeURIComponent(packageLib.pathname)).replace(/\/$/, "");
+    const flutterPackageSuffix = "/packages/flutter/lib";
+    if (packageLibPath.endsWith(flutterPackageSuffix)) {
+      return packageLibPath.slice(0, -flutterPackageSuffix.length);
+    }
+    // Compatibility with non-standard package maps that point rootUri
+    // directly at the Flutter package's lib directory.
+    if (packageLibPath.endsWith("/lib")) return packageLibPath.slice(0, -4);
+    return null;
+  } catch {
+    return null;
+  }
+}
 /**
  * Stage 1 of SDK discovery: validate project/workspace-local SDK candidates.
  * PATH and configured SDK commands require a safe Termux command channel.
