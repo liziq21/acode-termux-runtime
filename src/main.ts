@@ -5,7 +5,7 @@ import { startEditorDiagnostics } from "./editorDiagnostics";
 import { startInlayHintsDiagnostics } from "./inlayDiagnostics";
 import { startTransportDiagnostics } from "./transportDiagnostics";
 import { startProjectInspector } from "./projectInspector";
-import { registerTermuxDartServer, setRuntimeUi, unregisterTermuxDartServer } from "./termuxRuntime";
+import { registerTermuxDartServer, restartTermuxDartLsp, setRuntimeUi, unregisterTermuxDartServer } from "./termuxRuntime";
 import { initializeDstermSecretStorage, setDstermRuntimeOptions } from "./dstermClient";
 
 type SidebarAppsApi = {
@@ -28,7 +28,7 @@ class AcodePlugin {
     const lsp = acode.require("lsp");
     const toast = acode.require("toast") as (message: string, duration?: number) => void;
     const alert = acode.require("alert") as (title: string, message: string, onhide?: () => void) => void;
-    const logs = createDebugConsole(plugin.version);
+    const logs = createDebugConsole(plugin.version, () => restartTermuxDartLsp(lsp));
     this.debugConsole = logs;
     logs.start();
     logs.info("plugin", "initializing", { version: plugin.version });
