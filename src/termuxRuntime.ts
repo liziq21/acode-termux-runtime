@@ -1,6 +1,7 @@
 import { DstermClient, getDstermRuntimeOptions } from "./dstermClient";
 import { createDstermLspTransport } from "./dstermLspTransport";
 import { createTermuxInlayHintsExtension } from "./inlayHintsRenderer";
+import { createTermuxSemanticTokensExtension } from "./semanticTokensRenderer";
 
 const TERMUX_RUNTIME_ID = "termux";
 const DART_SERVER_ID = "dart-termux";
@@ -511,6 +512,10 @@ export function registerTermuxDartServer(lsp: LspApi): void {
     getActiveClients,
     getDocumentUri,
   });
+  const semanticTokensExtension = createTermuxSemanticTokensExtension({
+    getActiveClients,
+    getDocumentUri,
+  });
   lsp.upsert(lsp.defineServer({
     id: DART_SERVER_ID,
     label: "Dart / Flutter (Termux)",
@@ -527,7 +532,7 @@ export function registerTermuxDartServer(lsp: LspApi): void {
       builtinExtensions: {
         inlayHints: false,
       },
-      extensions: [inlayHintsExtension],
+      extensions: [inlayHintsExtension, semanticTokensExtension],
     },
     startupTimeout: 30000,
   }));

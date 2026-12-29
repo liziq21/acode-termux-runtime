@@ -1,3 +1,11 @@
+## 0.1.108
+
+- Reintroduce Dart Analysis Server Semantic Tokens as an additive CodeMirror decoration layer while keeping Acode's native Dart language mode intact.
+- Negotiate Dart Analysis Server Semantic Tokens types/modifiers, request full tokens (no delta), and validate UTF-16 token ranges before rendering.
+- Keep semantic rendering isolated from document state: no language-mode replacement, EditorState recreation, file/session mutation, or document-changing transactions.
+- Preserve and map existing decorations during edits; discard stale responses and coalesce refreshes to avoid cross-document token application.
+- Bump plugin, package, and lockfile versions together.
+
 ## 0.1.107
 
 - Remove all LSP semantic-token highlighting and its CodeMirror renderer.

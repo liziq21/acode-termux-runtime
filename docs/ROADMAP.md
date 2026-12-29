@@ -5,7 +5,7 @@ This roadmap uses the official Dart-Code / Flutter VS Code extensions as a capab
 ## Architecture principles
 
 - Keep Acode's native CodeMirror LSP client. Do not create a parallel LSP client.
-- Keep Dart Analysis Server responsible for language intelligence: completion, hover, diagnostics, navigation, Inlay Hints, and supported code actions. Syntax coloring remains Acode's native editor responsibility.
+- Keep Dart Analysis Server responsible for language intelligence: completion, hover, diagnostics, navigation, Semantic Tokens, Inlay Hints, and supported code actions. Acode's native Dart grammar remains active as the base syntax layer; Semantic Tokens only add semantic decorations.
 - Keep Flutter CLI, Flutter Daemon, Dart Debug Adapter / DAP, and DevTools as separate integrations with explicit process and protocol ownership.
 - Treat Termux as the execution environment. Acode's Alpine executor is not a substitute for Termux.
 - Use documented Acode plugin APIs (sidebar apps, commands, settings, editor extensions) before considering private internals.
