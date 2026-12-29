@@ -6,7 +6,7 @@ import { startInlayHintsDiagnostics } from "./inlayDiagnostics";
 import { startTransportDiagnostics } from "./transportDiagnostics";
 import { startProjectInspector } from "./projectInspector";
 import { isActiveDartEditorDocument, registerTermuxDartServer, restartTermuxDartLsp, restartTermuxDartLspWhenReady, setRuntimeUi, unregisterTermuxDartServer } from "./termuxRuntime";
-import { getDstermRuntimeOptions, initializeDstermSecretStorage, setDstermRuntimeOptions } from "./dstermClient";
+import { getDstermStoredToken, initializeDstermSecretStorage, setDstermRuntimeOptions } from "./dstermClient";
 
 type SidebarAppsApi = {
   add(icon: string, id: string, title: string, initFunction: (container: HTMLElement) => void, prepend: boolean, onSelected: (container: HTMLElement) => void): void;
@@ -39,7 +39,7 @@ function persistDstermSettings(): void {
   pluginSettingsApi?.update({ [plugin.id]: { ...dstermSettings } }, false);
 }
 function applyDstermSettings(): void {
-  const token = getDstermRuntimeOptions()?.token ?? "";
+  const token = getDstermStoredToken();
   setDstermRuntimeOptions({ ...dstermSettings, token });
 }
 function restartActiveDartLspAfterSettingsChange(): void {
