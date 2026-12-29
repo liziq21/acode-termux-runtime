@@ -164,6 +164,7 @@ export class DebugConsole {
     verboseLabel.append(verbose,verboseText);
     toolbar.append(count,verboseLabel,
       makeButton("复制项目信息",()=>void this.copyProjectStatus()),
+      makeButton("复制关键日志",()=>void this.copyKeyLogs()),
       makeButton("复制筛选结果",()=>void this.copy()),
       makeButton("清空",()=>this.clear()));
 
@@ -332,6 +333,52 @@ export class DebugConsole {
       const copied=document.execCommand("copy");
       area.remove();
       this.log(copied?"info":"warn","project",copied?"项目信息已复制":"复制项目信息失败");
+    }
+  }
+
+  private async copyKeyLogs(): Promise<void> {
+    const important = /DSTerm LSP process started|transport ready|transport instrumented|active LSP client discovered|ClientState|reconfigured|initialize|initialized|request dispatched|request queued|request settled|request cancelled|response error|\bresponse\b|publishDiagnostics|diagnostic|reconnect|disconnect|client removed|session/i;
+    const candidates = this.entries.filter(entry =>
+      entry.level === "warn" || entry.level === "error" ||
+      (entry.level === "info" && important.test(entry.message) &&
+        ["runtime-console", "lsp", "lsp-transport", "inlay", "project"].includes(entry.scope)));
+    const unique = new Map<string, DebugEntry>();
+    for (const entry of candidates) {
+      const key = `${entry.time}| ${entry.scope}|${entry.message}`;
+      unique.set(key, entry);
+    }
+    const selected = [...unique.values()].slice(-70);
+    const counts = this.entries.reduce((result, entry) => {
+      result[entry.level] = (result[entry.level] ?? 0) + 1;
+      return result;
+    }, {} as Record<string, number>);
+    const lines = [
+      `Termux Runtime v${this.version} · 关键日志`,
+      `采集范围：${this.entries[0]?.time ?? "无"} 至 ${this.entries.at(-1)?.time ?? "无"}`,
+      `日志总数：${this.entries.length} · INFO ${counts.info ?? 0} / WARN ${counts.warn ?? 0} / ERROR ${counts.error ?? 0} / DEBUG ${counts.debug ?? 0}`,
+      `关键记录：${selected.length}（最多保留最近 70 条；不包含源码和 LSP 请求正文）`,
+      ...selected.map(entry => {
+        const message = entry.message.length > 1400 ? `${entry.message.slice(0, 1400)}…[截断]` : entry.message;
+        return `[${entry.time}] [${entry.level.toUpperCase()}] [${entry.scope}] ${message}`;
+      }),
+    ];
+    await this.writeClipboard(lines.join("\n"), "关键日志");
+  }
+
+  private async writeClipboard(textToCopy: string, label: string): Promise<void> {
+    try {
+      await navigator.clipboard.writeText(textToCopy);
+      this.info("logs", `${label}已复制`);
+    } catch {
+      const area = document.createElement("textarea");
+      area.value = textToCopy;
+      area.setAttribute("readonly", "");
+      area.style.cssText = "position:fixed;left:-9999px;top:0;opacity:0;";
+      document.body.append(area);
+      area.select();
+      const copied = document.execCommand("copy");
+      area.remove();
+      this.log(copied ? "info" : "warn", "logs", copied ? `${label}已复制` : "复制失败");
     }
   }
 
