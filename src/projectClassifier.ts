@@ -1,3 +1,4 @@
+import { parse as parseYaml } from "yaml";
 import type { ProjectFolder } from "./projectDiscovery";
 
 export type ProjectKind = "flutter" | "dart" | "bazel" | "fuchsia" | "dart-sdk" | "unknown";
@@ -13,46 +14,57 @@ export type ClassifiedProject = ProjectFolder & {
   isWorkspaceRoot: boolean;
 };
 
-function yamlSection(text: string, name: string): string {
-  const match = new RegExp(`(?:^|\\n)${name}:\\s*\\n([\\s\\S]*?)(?=\\n[A-Za-z_][\\w-]*:|$)`, "m").exec(text);
-  return match?.[1] ?? "";
+type YamlMap = Record<string, unknown>;
+
+function parseMap(content: string): YamlMap {
+  try {
+    const value: unknown = parseYaml(content);
+    return value !== null && typeof value === "object" && !Array.isArray(value)
+      ? value as YamlMap
+      : {};
+  } catch {
+    return {};
+  }
 }
 
-function scalar(text: string, key: string): string | null {
-  const match = new RegExp(`^${key}:\\s*([^\\n#]+)`, "m").exec(text);
-  return match?.[1]?.trim().replace(/^['"]|['"]$/g, "") ?? null;
+function asMap(value: unknown): YamlMap {
+  return value !== null && typeof value === "object" && !Array.isArray(value)
+    ? value as YamlMap
+    : {};
 }
 
-function countEntries(block: string): number {
-  return block.split("\n").filter(line => /^ {2}[A-Za-z0-9_][A-Za-z0-9_-]*:\s*/.test(line)).length;
+function scalar(value: unknown): string | null {
+  if (typeof value === "string" || typeof value === "number") return String(value);
+  return null;
 }
 
-function referencesFlutter(pubspec: string): boolean {
-  if (!pubspec.includes("flutter") && !pubspec.includes("sky_engine")) return false;
-  const dependencies = yamlSection(pubspec, "dependencies");
-  const devDependencies = yamlSection(pubspec, "dev_dependencies");
-  return /^(?: {2})(?:flutter|flutter_test|flutter_goldens|sky_engine):/m.test(dependencies + "\n" + devDependencies);
+function referencesFlutter(pubspec: YamlMap): boolean {
+  const names = ["flutter", "flutter_test", "flutter_goldens", "sky_engine"];
+  return [asMap(pubspec.dependencies), asMap(pubspec.dev_dependencies)]
+    .some(dependencies => names.some(name => Object.prototype.hasOwnProperty.call(dependencies, name)));
 }
 
 export function classifyProject(project: ProjectFolder): ClassifiedProject {
-  const text = project.pubspec ?? "";
-  const dependencies = yamlSection(text, "dependencies");
-  const devDependencies = yamlSection(text, "dev_dependencies");
-  const environment = yamlSection(text, "environment");
-  const workspace = yamlSection(text, "workspace");
-  const members = [...workspace.matchAll(/^ {2}-\s*(.+?)\s*$/gm)].map(match => match[1]);
-  const isFlutter = referencesFlutter(text) || project.hasFlutterCreate || project.hasFlutterSdkMarkers;
+  const pubspec = parseMap(project.pubspec ?? "");
+  const dependencies = asMap(pubspec.dependencies);
+  const devDependencies = asMap(pubspec.dev_dependencies);
+  const environment = asMap(pubspec.environment);
+  const workspaceMembers = Array.isArray(pubspec.workspace)
+    ? pubspec.workspace.filter((member): member is string => typeof member === "string")
+    : [];
+  const isFlutter = referencesFlutter(pubspec) || project.hasFlutterCreate || project.hasFlutterSdkMarkers;
+
   return {
     ...project,
-    name: scalar(text, "name"),
-    kind: isFlutter ? "flutter" : text ? "dart" : "unknown",
-    dartConstraint: scalar(environment, "sdk"),
-    flutterConstraint: scalar(environment, "flutter"),
-    resolution: scalar(text, "resolution"),
-    workspaceMembers: members,
-    dependencyCount: countEntries(dependencies),
-    devDependencyCount: countEntries(devDependencies),
-    isWorkspaceRoot: members.length > 0,
+    name: scalar(pubspec.name),
+    kind: isFlutter ? "flutter" : project.pubspec ? "dart" : "unknown",
+    dartConstraint: scalar(environment.sdk),
+    flutterConstraint: scalar(environment.flutter),
+    resolution: scalar(pubspec.resolution),
+    workspaceMembers,
+    dependencyCount: Object.keys(dependencies).length,
+    devDependencyCount: Object.keys(devDependencies).length,
+    isWorkspaceRoot: workspaceMembers.length > 0,
   };
 }
 
@@ -76,12 +88,22 @@ export function classifyWorkspace(projects: ClassifiedProject[], specialKinds: P
   };
 }
 
+/** Return only whole-folder exclusions, matching Dart-Code's analyzer.exclude handling. */
 export function parseAnalysisExclusions(content: string): string[] {
-  const block = yamlSection(content, "exclude");
-  return block.split("\n")
-    .map(line => line.match(/^\s*-\s*['"]?([^'"#]+?)['"]?\s*(?:#.*)?$/)?.[1]?.trim())
-    .filter((value): value is string => !!value && (!value.includes("*") || (value.endsWith("/**") && !value.slice(0, -3).includes("*"))))
-    .map(value => value.endsWith("/**") ? value.slice(0, -3).replace(/\/$/, "") : value);
+  const analyzer = asMap(parseMap(content).analyzer);
+  const rawExclusions = analyzer.exclude;
+  if (!Array.isArray(rawExclusions)) return [];
+
+  const exclusions = new Set<string>();
+  for (const raw of rawExclusions) {
+    if (typeof raw !== "string") continue;
+    let exclusion = raw.trim();
+    if (!exclusion) continue;
+    if (exclusion.endsWith("/**")) exclusion = exclusion.slice(0, -3).replace(/\/$/, "");
+    // A pattern that still contains a wildcard does not exclude the whole folder.
+    if (!exclusion.includes("*") && !exclusion.includes("?")) exclusions.add(exclusion);
+  }
+  return [...exclusions];
 }
 
 export function detectSpecialWorkspaceMarkers(names: Set<string>): ProjectKind[] {
