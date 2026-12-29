@@ -1,3 +1,8 @@
+## 0.1.50
+
+- Bound both server-to-client and client-to-server reconnect buffers by message count and estimated bytes.
+- Keep unsent server frames pending for replay on the next WebSocket connection instead of consuming and losing them on a failed send.
+
 ## 0.1.49
 
 - Use Acode's custom LSP transport handle for DSTerm instead of the built-in one-shot WebSocket descriptor.
