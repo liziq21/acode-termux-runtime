@@ -3,7 +3,6 @@ import { createDstermLspTransport } from "./dstermLspTransport";
 
 const TERMUX_RUNTIME_ID = "termux";
 const DART_SERVER_ID = "dart-termux";
-const DEFAULT_BRIDGE_URL = "ws://127.0.0.1:3030";
 
 function createDstermSessionId(): string {
   const bytes = new Uint8Array(16);
@@ -218,14 +217,11 @@ export function createTermuxRuntime(lsp: LspApi): Acode.LspRuntimeProvider {
       const isTermuxWorkspace =
         context.workspaceKind === "termux-saf" ||
         /termux/i.test([documentUri, rootUri, context.file?.uri].filter(Boolean).join(" "));
-      const dstermForced = getDstermRuntimeOptions()?.enabled === true;
-      // When DSTerm is explicitly enabled, always claim this plugin-owned Dart
-      // server. Workspace/path problems must surface from resolveUris/start,
-      // not cause Acode to silently select another runtime.
+      // This provider is the sole runtime for the plugin-owned Dart server.
+      // Only claim supported Termux SAF and Android shared-storage workspaces.
       const accepted = server.id === DART_SERVER_ID &&
         !!server.runtimes?.includes(TERMUX_RUNTIME_ID) &&
-        (dstermForced || isTermuxWorkspace ||
-          isSharedStorageUri(documentUri) || isSharedStorageUri(rootUri));
+        (isTermuxWorkspace || isSharedStorageUri(documentUri) || isSharedStorageUri(rootUri));
 
       const details = {
         serverId: server.id,
@@ -234,7 +230,6 @@ export function createTermuxRuntime(lsp: LspApi): Acode.LspRuntimeProvider {
         rootUri,
         documentUri,
         fileUri: context.file?.uri,
-        dstermForced,
         decision: accepted,
       };
       if (server.id === DART_SERVER_ID) {
@@ -260,7 +255,7 @@ export function createTermuxRuntime(lsp: LspApi): Acode.LspRuntimeProvider {
           ...getContextDetails(context),
           reason: "无法安全解析此 URI。仅接受 com.termux.documents 下位于 Termux HOME 内、且文档属于所选 tree 的绝对路径。",
         });
-        throw new Error("DSTerm/Termux Runtime 已启用，但当前文档 URI 无法映射到 Termux 文件系统；已阻止回退到 wslsp。");
+        throw new Error("Termux Runtime 无法将当前文档 URI 安全映射到 Termux 文件系统。");
       }
 
       const result = {
@@ -301,21 +296,17 @@ export function createTermuxRuntime(lsp: LspApi): Acode.LspRuntimeProvider {
       }
 
       const runtimeOptions = getDstermRuntimeOptions();
-      const useDsterm = runtimeOptions?.enabled === true;
+      if (!runtimeOptions) {
+        throw new Error("DSTerm 连接设置尚未初始化。请重新加载 Termux Runtime 插件。");
+      }
       console.info("[Termux Runtime] LSP route selected", {
         serverId: server.id,
-        useDsterm,
-        configured: runtimeOptions !== null,
-        authenticated: !!runtimeOptions?.token?.trim(),
+        route: "dsterm",
+        authenticated: !!runtimeOptions.token?.trim(),
         workspaceKind: context.workspaceKind,
         rootPath,
       });
-      if (useDsterm) {
-        if (!runtimeOptions) {
-          throw new Error("DSTerm 路由已启用，但连接设置不可用。请打开 Termux 面板重新配置。");
-        }
-        const { enabled: _enabled, ...clientOptions } = runtimeOptions;
-        const client = new DstermClient(clientOptions);
+      const client = new DstermClient(runtimeOptions);
         const sessionId = createDstermSessionId();
         const sessionStartRequestedAt = performance.now();
         const session = await client.startLspSession(sessionId, rootPath, command, args).catch(async error => {
@@ -480,23 +471,7 @@ export function createTermuxRuntime(lsp: LspApi): Acode.LspRuntimeProvider {
           });
           throw error;
         }
-      }
 
-      // wslsp is used only when the user has explicitly disabled DSTerm.
-      // An enabled-but-incomplete DSTerm configuration must fail visibly,
-      // never silently hide the problem by falling back to another LSP host.
-      const endpoint = new URL("/dart", DEFAULT_BRIDGE_URL);
-      endpoint.searchParams.set("args", [command, ...args].join(","));
-      endpoint.searchParams.set("type", "stdio");
-      endpoint.searchParams.set("root", rootPath);
-      console.info("[Termux Runtime] Connecting to wslsp fallback", {
-        reason: "DSTerm route explicitly disabled",
-        command,
-        args,
-        rootPath,
-      });
-      notify(`正在连接 Termux wslsp：${rootPath}`, 5000);
-      return { kind: "websocket", providerId: TERMUX_RUNTIME_ID, url: endpoint.toString() };
     },
   };
 }
@@ -541,7 +516,7 @@ export function registerTermuxDartServer(lsp: LspApi): void {
   }));
 
   // Snapshot the complete Dart server/runtime registry. This reveals whether
-  // another enabled Dart server (for example an existing wslsp-backed one)
+  // another enabled Dart server
   // is winning before our runtime provider is ever consulted.
   try {
     const servers = (lsp as any).servers?.listForLanguage?.("dart", { includeDisabled: true }) ?? [];
