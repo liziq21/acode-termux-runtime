@@ -312,6 +312,70 @@ export class DstermClient {
       throw new Error("DSTerm returned an unexpected LSP kill confirmation.");
     }
   }
+  /** Create an interactive Termux PTY and return its numeric process ID. */
+  async createTerminal(cols: number, rows: number, cwd?: string): Promise<number> {
+    if (!Number.isInteger(cols) || cols < 1 || cols > 1000 || !Number.isInteger(rows) || rows < 1 || rows > 1000) {
+      throw new Error("Invalid terminal dimensions.");
+    }
+    if (cwd !== undefined && (!cwd.startsWith("/") || cwd.includes("\\") || cwd.includes("\0"))) {
+      throw new Error("Terminal working directory must be an absolute Termux path.");
+    }
+    const response = await this.request("/terminals", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ cols, rows, ...(cwd ? { cwd } : {}) }),
+    }, 15000);
+    const body = (await response.text()).trim();
+    if (!response.ok) throw new Error("DSTerm /terminals returned HTTP " + response.status + ": " + body.slice(0, 300));
+    if (!/^\d+$/.test(body)) throw new Error("DSTerm /terminals returned an invalid PTY PID.");
+    const pid = Number(body);
+    if (!Number.isSafeInteger(pid) || pid < 1 || pid > 0xffffffff) throw new Error("DSTerm returned a PTY PID outside the supported range.");
+    return pid;
+  }
+
+  /** Mint a 30-second, single-use WebSocket ticket using the normal HTTP auth header. */
+  async createTerminalTicket(pid: number): Promise<string> {
+    if (!Number.isSafeInteger(pid) || pid < 1 || pid > 0xffffffff) throw new Error("Invalid terminal PID.");
+    const response = await this.request("/terminals/" + pid + "/ticket", { method: "POST" }, 5000);
+    const body = await response.text();
+    if (!response.ok) {
+      const hint = response.status === 404 ? "；请先将 DSTerm 更新到 1.13.7 或更高版本" : "";
+      throw new Error("DSTerm terminal ticket request returned HTTP " + response.status + hint + ": " + body.slice(0, 300));
+    }
+    let parsed: unknown;
+    try { parsed = JSON.parse(body); } catch { throw new Error("DSTerm terminal ticket response is not JSON."); }
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) throw new Error("Invalid DSTerm terminal ticket response.");
+    const value = parsed as Record<string, unknown>;
+    if (typeof value.ticket !== "string" || !/^[a-f0-9]{32}$/.test(value.ticket) || value.expires_in !== 30) {
+      throw new Error("DSTerm returned an invalid terminal WebSocket ticket.");
+    }
+    return value.ticket;
+  }
+
+  async resizeTerminal(pid: number, cols: number, rows: number): Promise<void> {
+    const response = await this.request("/terminals/" + pid + "/resize", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ cols, rows }),
+    }, 5000);
+    const body = await response.text();
+    if (!response.ok) throw new Error("DSTerm terminal resize returned HTTP " + response.status + ": " + body.slice(0, 240));
+    let parsed: unknown;
+    try { parsed = JSON.parse(body); } catch { throw new Error("DSTerm terminal resize returned invalid JSON."); }
+    if (!parsed || typeof parsed !== "object" || (parsed as Record<string, unknown>).success !== true) {
+      throw new Error("DSTerm could not resize terminal " + pid + ": " + body.slice(0, 240));
+    }
+  }
+
+  async terminateTerminal(pid: number): Promise<void> {
+    const response = await this.request("/terminals/" + pid + "/terminate", { method: "POST" }, 5000);
+    const body = await response.text();
+    if (!response.ok) throw new Error("DSTerm terminal termination returned HTTP " + response.status + ": " + body.slice(0, 240));
+    let parsed: unknown;
+    try { parsed = JSON.parse(body); } catch { throw new Error("DSTerm terminal termination returned invalid JSON."); }
+    if (!parsed || typeof parsed !== "object" || (parsed as Record<string, unknown>).success !== true) {
+      throw new Error("DSTerm could not terminate terminal " + pid + ": " + body.slice(0, 240));
+    }
+  }
+
   /** Read a bounded Termux file through the authenticated command channel. */
   async readRuntimeFile(path: string, maxBytes = 4 * 1024 * 1024): Promise<Uint8Array> {
     if (!path.startsWith("/") || path.includes("\0") || !Number.isSafeInteger(maxBytes) || maxBytes < 1 || maxBytes > 4 * 1024 * 1024) throw new Error("Invalid runtime file read parameters.");

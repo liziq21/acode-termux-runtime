@@ -5,6 +5,8 @@ import { startFlutterIcons, setFlutterIconsInlineEnabled } from "./flutterIcons"
 import { startFormatOnSave, setFormatOnSaveEnabled } from "./formatOnSave";
 import { isActiveDartEditorDocument, registerTermuxDartServer, restartTermuxDartLsp, restartTermuxDartLspWhenReady, setRuntimeUi, unregisterTermuxDartServer } from "./termuxRuntime";
 import { getDstermStoredToken, hasDstermSecretStorage, initializeDstermSecretStorage, setDstermRuntimeOptions } from "./dstermClient";
+import { openDstermTerminal, stopAllDstermTerminals } from "./dstermTerminal";
+import { getTermuxPathForUri } from "./termuxRuntime";
 
 type SidebarAppsApi = {
   add(icon: string, id: string, title: string, initFunction: (container: HTMLElement) => void, prepend: boolean, onSelected: (container: HTMLElement) => void): void;
@@ -156,6 +158,17 @@ class AcodePlugin {
       this.sidebarApps.add("icon terminal", SIDEBAR_APP_ID, "Termux",
         (container) => logs.attach(container), false,
         (container) => logs.attach(container));
+      logs.setTerminalLauncher(() => {
+        const activeFile = (globalThis as any).editorManager?.activeFile;
+        const uri = [activeFile?.uri, activeFile?.file?.uri, activeFile?.fileUri]
+          .find((value): value is string => typeof value === "string" && value.length > 0);
+        const path = uri ? getTermuxPathForUri(uri) : null;
+        const cwd = path ? path.slice(0, Math.max(1, path.lastIndexOf("/"))) : undefined;
+        void openDstermTerminal(logs, cwd).catch(error => {
+          logs.error("terminal", "could not open Termux terminal", error);
+          toast("无法打开 Termux 终端：" + (error instanceof Error ? error.message : String(error)), 7000);
+        });
+      });
       logs.info("ui", "registered Termux sidebar app");
     } catch (error) {
       logs.error("ui", "could not register Termux sidebar app", error);
@@ -191,6 +204,7 @@ class AcodePlugin {
     this.stopFormatOnSave = null;
     this.stopFlutterIcons?.();
     this.stopFlutterIcons = null;
+    await stopAllDstermTerminals();
     const lsp = acode.require("lsp");
     await unregisterTermuxDartServer(lsp);
     setDstermRuntimeOptions(null);

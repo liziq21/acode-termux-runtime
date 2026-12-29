@@ -90,6 +90,12 @@ export class DebugConsole {
     this.info("plugin", `Debug console started; plugin v${this.version}`);
   }
 
+  private terminalLauncher: (() => void) | null = null;
+
+  setTerminalLauncher(launcher: (() => void) | null): void {
+    this.terminalLauncher = launcher;
+  }
+
   attach(container: HTMLElement): void {
     if (this.container === container && this.panel?.isConnected) return;
     this.container = container;
@@ -173,6 +179,7 @@ export class DebugConsole {
     const count = document.createElement("span");
     count.style.cssText = "font-size:12px;opacity:.7;margin-right:auto;";
     toolbar.append(count,
+      makeButton("打开 Termux 终端", () => this.terminalLauncher?.()),
       makeButton("发现 Termux SDK",()=>void this.discoverTermuxSdk()),
       makeButton("复制项目信息",()=>void this.copyProjectStatus()),
       makeButton("复制关键日志",()=>void this.copyKeyLogs()),

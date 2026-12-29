@@ -1,3 +1,11 @@
+## 0.1.111
+
+- Add an Acode-native local terminal tab that bridges xterm input/output to DSTerm PTY sessions, keeping shell execution in Termux rather than Acode's Alpine environment.
+- Add authenticated PTY creation, resize, termination, and short-lived PID-bound WebSocket ticket requests; never place the long-lived DSTerm Token in the WebSocket URL.
+- Open the Termux terminal from the existing sidebar panel and use the active Termux-backed file's directory as the initial working directory when available.
+- Keep the Acode TerminalComponent integration behind runtime feature detection because its embedded xterm instance is not part of the documented public API.
+- Bump plugin, package, and lockfile versions together.
+
 ## 0.1.110
 
 - Add a Canvas View `WidgetType.toCanvas()` renderer for Flutter Material Icons and Material Symbols, drawing glyphs with their already-loaded font families instead of the editor's default text font.
