@@ -232,6 +232,44 @@ export class DstermClient {
     return { id, ws_path: value.ws_path, ...(typeof ticket === "string" ? { ws_ticket: ticket } : {}) };
   }
 
+  async reconnectLspSession(id: string): Promise<DstermLspSession> {
+    if (!/^[a-zA-Z0-9._-]{1,80}$/.test(id)) throw new Error("DSTerm LSP Session ID 格式无效。");
+    const response = await this.request("/lsp/reconnect", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ id }),
+    }, 10000);
+    const body = await response.text();
+    if (!response.ok) {
+      throw new Error(`DSTerm /lsp/reconnect 返回 HTTP ${response.status}: ${body.slice(0, 400)}`);
+    }
+    let parsed: unknown;
+    try { parsed = JSON.parse(body); }
+    catch { throw new Error("DSTerm /lsp/reconnect 返回了非 JSON 响应。"); }
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+      throw new Error("DSTerm /lsp/reconnect 响应格式无效。");
+    }
+    const value = parsed as Record<string, unknown>;
+    const expectedPath = `/lsp/${encodeURIComponent(id)}`;
+    if (value.id !== id || typeof value.ws_path !== "string") {
+      throw new Error("DSTerm /lsp/reconnect 响应缺少匹配的 Session ID 或 ws_path。");
+    }
+    let endpoint: URL;
+    try { endpoint = new URL(value.ws_path, this.baseUrl); }
+    catch { throw new Error("DSTerm 返回了无效的 LSP WebSocket 路径。"); }
+    if (endpoint.origin !== this.baseUrl || endpoint.pathname !== expectedPath || endpoint.search || endpoint.hash) {
+      throw new Error("DSTerm 返回的 LSP WebSocket 路径超出预期 Session 范围。");
+    }
+    const ticket = value.ws_ticket;
+    if (ticket !== undefined && (typeof ticket !== "string" || !/^[a-f0-9]{32}$/.test(ticket))) {
+      throw new Error("DSTerm 返回的重连 WebSocket Ticket 格式无效。");
+    }
+    if (this.authenticated && typeof ticket !== "string") {
+      throw new Error("DSTerm 未返回重连 WebSocket Ticket；请更新 DSTerm 后重试。");
+    }
+    return { id, ws_path: value.ws_path, ...(typeof ticket === "string" ? { ws_ticket: ticket } : {}) };
+  }
+
   async killLspSession(id: string): Promise<void> {
     if (!/^[a-zA-Z0-9._-]{1,80}$/.test(id)) throw new Error("DSTerm LSP Session ID 格式无效。");
     const response = await this.request("/lsp/kill", {
