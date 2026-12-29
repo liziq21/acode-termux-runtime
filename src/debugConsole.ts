@@ -128,7 +128,7 @@ export class DebugConsole {
       return select;
     };
     const level = makeSelect([["debug","全部级别"],["info","INFO 及以上"],["warn","WARN 及以上"],["error","仅 ERROR"]]);
-    level.value = "info";
+    level.value = this.verboseLsp ? "debug" : "info";
     const scope = makeSelect([["","全部模块"]]);
     scope.multiple = true;
     scope.size = 3;
