@@ -193,6 +193,7 @@ function makeExtension(): any {
 let installedView: any = null;
 let extension: any = null;
 let timer: ReturnType<typeof setTimeout> | null = null;
+let iconStyle: HTMLStyleElement | null = null;
 function attachToView(): void {
   if (stopped || !cm || !manager?.editor?.state || typeof manager.editor.dispatch !== "function") return;
   const view = manager.editor;
@@ -242,6 +243,23 @@ export function startFlutterIcons(l: DebugConsole): () => void {
     logs.warn("flutter-icons", "Acode CodeMirror widget API unavailable; icon previews are disabled", error);
     return () => {};
   }
+  iconStyle = document.createElement("style");
+  iconStyle.textContent = `
+    .cm-tooltip .material-icons, .cm-tooltip-hover .material-icons,
+    .cm-tooltip-autocomplete .material-icons {
+      font-family: "tr-MaterialIcons" !important;
+      font-style: normal;
+      font-weight: normal;
+    }
+    .cm-tooltip .material-symbols-outlined, .cm-tooltip-hover .material-symbols-outlined,
+    .cm-tooltip-autocomplete .material-symbols-outlined {
+      font-family: "tr-MaterialSymbolsOutlined" !important;
+      font-style: normal;
+    }
+    .cm-tooltip .material-symbols-rounded { font-family: "tr-MaterialSymbolsRounded" !important; }
+    .cm-tooltip .material-symbols-sharp { font-family: "tr-MaterialSymbolsSharp" !important; }
+  `;
+  document.head.appendChild(iconStyle);
   const listener = () => schedule();
   for (const event of ["switch-file", "file-loaded", "new-file", "save-file"]) manager?.on?.(event, listener);
   void refresh();
@@ -250,6 +268,7 @@ export function startFlutterIcons(l: DebugConsole): () => void {
     stopped = true; refreshGeneration++;
     if (timer) clearTimeout(timer);
     for (const event of ["switch-file", "file-loaded", "new-file", "save-file"]) manager?.off?.(event, listener);
+    iconStyle?.remove(); iconStyle = null;
     for (const face of fontFaces) { try { document.fonts.delete(face); } catch { /* ignore */ } }
     fontFaces = []; packageFonts.clear(); builtins.clear(); symbols.clear();
     installedView = null; extension = null;
