@@ -1,3 +1,10 @@
+## 0.1.62
+
+- Fix active Dart LSP startup and recovery on Acode builds that expose only the documented ClientManager.getActiveClients() API. Dispose matching ClientState instances through their dispose() method, then use editorManager.restartLsp() to trigger a fresh Runtime start and initialize handshake.
+- Remove the unsupported clientManager.disposeServer() dependency from plugin startup, session recovery, and plugin shutdown.
+- Wait for a replacement Dart ClientState and log its DSTerm Session ID before reporting restart success.
+- Bump plugin, package, and lockfile versions together.
+
 ## 0.1.61
 
 - Release any queued pre-initialize LSP messages only after Acode has processed the initialize response and sent its mandatory initialized notification.
