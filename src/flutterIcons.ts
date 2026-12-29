@@ -13,7 +13,7 @@ let enabled = true;
 let inlineEnabled = false;
 let stopped = false;
 let manager: any;
-let fs: Fs;
+let fs: Fs | null = null;
 let logs: DebugConsole;
 let cm: CM;
 let fontFaces: FontFace[] = [];
@@ -52,7 +52,7 @@ function getFileUri(path: string): string | null {
 async function readPath(path: string, encoding?: string): Promise<string | ArrayBuffer | null> {
   const uri = getFileUri(path);
   if (!uri) return null;
-  try { return await (await fs(uri)).readFile(encoding); } catch { return null; }
+  try { if (!fs) return null; return await (await fs(uri)).readFile(encoding); } catch { return null; }
 }
 function parsePackageConfig(raw: string): Array<{ name: string; rootUri: string }> {
   try {
@@ -116,9 +116,9 @@ async function loadMaps(): Promise<void> {
       await loadFont("MaterialIcons", sdkRoot + "/bin/cache/artifacts/material_fonts/MaterialIcons-Regular.otf");
     }
   }
-  const package = config.packages.find(p => p.name === "material_symbols_icons");
-  if (package) {
-    const root = resolveRootUri(package.rootUri, config.path);
+  const symbolsPackage = config.packages.find(p => p.name === "material_symbols_icons");
+  if (symbolsPackage) {
+    const root = resolveRootUri(symbolsPackage.rootUri, config.path);
     if (root) {
       const sourceValue = await readPath(root + "/lib/symbols.dart", "utf-8");
       if (sourceValue) {
@@ -225,6 +225,7 @@ export function startFlutterIcons(l: DebugConsole): () => void {
   logs = l; manager = (globalThis as any).editorManager;
   stopped = false;
   try {
+    fs = (globalThis as any).acode.require("fs") as Fs;
     const state = (globalThis as any).acode.require("@codemirror/state");
     const view = (globalThis as any).acode.require("@codemirror/view");
     cm = {
