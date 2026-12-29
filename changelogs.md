@@ -1,3 +1,8 @@
+## 0.1.87
+
+- Remove LSP transport method wrapping and listener unsubscribe/resubscribe instrumentation; transport diagnostics now observe active client state without intercepting messages or changing listener order.
+- Bump plugin, package, and lockfile versions together.
+
 ## 0.1.86
 
 - Remove all Inlay Hints request interception and the ClientManager extension-fetch hook; diagnostics now observe editor/client state and hint DOM mutations passively without changing LSP request timing or response values.
