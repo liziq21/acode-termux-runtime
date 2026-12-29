@@ -46,6 +46,8 @@ export function createDstermLspTransport(
   let disposed = false;
   let reconnecting = false;
   let sessionLost = false;
+  let initializeRequestId: string | number | null = null;
+  let initializeCompleted = false;
   let connectionCount = 0;
   let activeSession = initialSession;
   let readySettled = false;
@@ -57,17 +59,65 @@ export function createDstermLspTransport(
     rejectReady = reject;
   });
 
+  const parseJsonRpc = (message: string): Record<string, any> | null => {
+    try {
+      const value: unknown = JSON.parse(message);
+      return value && typeof value === "object" && !Array.isArray(value)
+        ? value as Record<string, any>
+        : null;
+    } catch {
+      return null;
+    }
+  };
+
   const flushOutbound = (activeSocket: WebSocket): void => {
     while (outbound.length > 0 && activeSocket.readyState === WebSocket.OPEN) {
+      const nextMessage = outbound[0];
+      const nextRpc = parseJsonRpc(nextMessage);
+      // LSP initialization is a protocol barrier. Never send didOpen, inlay,
+      // completion, cancellation, or other traffic to a process until its
+      // initialize response has been received.
+      if (!initializeCompleted && nextRpc?.method !== "initialize") return;
       const message = outbound.shift()!;
       try {
         activeSocket.send(message);
         outboundBytes -= message.length * 2;
+        if (!initializeCompleted && nextRpc?.method === "initialize") return;
       } catch (error) {
         outbound.unshift(message);
         console.error("[DSTerm LSP] Failed to flush queued editor message", error);
         activeSocket.close();
         return;
+      }
+    }
+  };
+
+  const invalidateSession = (reason: string, cause?: unknown): void => {
+    if (disposed || sessionLost) return;
+    sessionLost = true;
+    outbound.length = 0;
+    outboundBytes = 0;
+    const error = new Error(
+      `DSTerm LSP Session ${activeSession.id} is no longer safe to use: ${reason}`,
+    );
+    console.error("[DSTerm LSP] Invalidating the current Acode LSP connection", {
+      sessionId: activeSession.id,
+      reason,
+      cause,
+    });
+    const activeSocket = socket;
+    socket = null;
+    if (activeSocket && activeSocket.readyState < WebSocket.CLOSING) {
+      activeSocket.close(1011, "LSP session requires a full client restart");
+    }
+    if (!readySettled) {
+      readySettled = true;
+      rejectReady(error);
+    } else {
+      try {
+        onSessionLost?.(activeSession.id, error);
+      } catch (callbackError) {
+        console.error("[DSTerm LSP] Session invalidation callback failed", callbackError);
       }
     }
   };
@@ -87,9 +137,33 @@ export function createDstermLspTransport(
       });
       return;
     }
+    const rpc = parseJsonRpc(message);
+    let initializeSucceeded = false;
+    let initializeFailed = false;
+    if (rpc && initializeRequestId !== null && rpc.id === initializeRequestId) {
+      if (Object.prototype.hasOwnProperty.call(rpc, "result") && !rpc.error) {
+        initializeCompleted = true;
+        initializeRequestId = null;
+        initializeSucceeded = true;
+        console.info("[DSTerm LSP] Dart Analysis Server initialize handshake completed", {
+          sessionId: activeSession.id,
+        });
+      } else if (rpc.error) {
+        initializeFailed = true;
+      }
+    }
+
     for (const listener of listeners) {
       try { listener(message); }
       catch (error) { console.error("[DSTerm LSP] Message subscriber failed", error); }
+    }
+
+    if (initializeFailed) {
+      invalidateSession("Dart Analysis Server rejected the initialize request", rpc?.error);
+    } else if (rpc?.error?.code === -32002) {
+      invalidateSession("Dart Analysis Server reported a request before initialize completed", rpc.error);
+    } else if (initializeSucceeded && socket?.readyState === WebSocket.OPEN) {
+      flushOutbound(socket);
     }
   };
 
@@ -165,12 +239,20 @@ export function createDstermLspTransport(
         resolve(false);
       }
       if (wasCurrent && !disposed) {
+        if (initializeRequestId !== null && !initializeCompleted) {
+          invalidateSession("WebSocket disconnected before the initialize response; delivery is ambiguous", {
+            code: event.code,
+            reason: event.reason,
+          });
+          return;
+        }
         console.warn("[DSTerm LSP] WebSocket disconnected; reconnecting the existing server session", {
           sessionId: session.id,
           code: event.code,
           reason: event.reason,
           queuedMessages: outbound.length,
           queuedMessageBytes: outboundBytes,
+          initializeCompleted,
         });
         setTimeout(() => void reconnectLoop(false), 0);
       }
@@ -192,26 +274,7 @@ export function createDstermLspTransport(
             } catch (error) {
               const message = error instanceof Error ? error.message : String(error);
               if (/HTTP 404\\b/.test(message)) {
-                sessionLost = true;
-                outbound.length = 0;
-                outboundBytes = 0;
-                const sessionError = new Error(
-                  `DSTerm LSP Session ${activeSession.id} no longer exists. The Acode LSP client must be restarted so a new Session receives a fresh initialize handshake.`,
-                );
-                console.error("[DSTerm LSP] Server-side session expired; refusing to attach the existing initialized client to a new process", {
-                  sessionId: activeSession.id,
-                  error,
-                });
-                if (!readySettled) {
-                  readySettled = true;
-                  rejectReady(sessionError);
-                } else {
-                  try {
-                    onSessionLost?.(activeSession.id, sessionError);
-                  } catch (callbackError) {
-                    console.error("[DSTerm LSP] Session-loss callback failed", callbackError);
-                  }
-                }
+                invalidateSession("the server-side process session no longer exists", error);
                 return;
               }
               throw error;
@@ -249,8 +312,45 @@ export function createDstermLspTransport(
     send(message: string): void {
       if (disposed) throw new Error("DSTerm LSP transport is disposed.");
       if (sessionLost) {
-        throw new Error("DSTerm LSP Session expired; Acode must restart the LSP client before sending more requests.");
+        throw new Error("DSTerm LSP Session is invalid; Acode must restart the LSP client before sending more messages.");
       }
+
+      const rpc = parseJsonRpc(message);
+      const isInitialize = rpc?.method === "initialize";
+      if (isInitialize) {
+        if (initializeRequestId !== null || initializeCompleted || rpc.id == null) {
+          throw new Error("Unexpected or duplicate LSP initialize request on a live DSTerm transport.");
+        }
+        initializeRequestId = rpc.id as string | number;
+      }
+
+      const enqueue = (front = false): void => {
+        const messageBytes = message.length * 2;
+        if (outbound.length >= MAX_QUEUED_MESSAGES ||
+            outboundBytes + messageBytes > MAX_QUEUED_MESSAGE_BYTES) {
+          const error = new Error("DSTerm LSP reconnect queue is full; refusing to silently drop an LSP message.");
+          console.error("[DSTerm LSP]", error, {
+            sessionId: activeSession.id,
+            queueCapacity: MAX_QUEUED_MESSAGES,
+            queuedMessages: outbound.length,
+            queuedMessageBytes: outboundBytes,
+            queueByteLimit: MAX_QUEUED_MESSAGE_BYTES,
+          });
+          throw error;
+        }
+        if (front) outbound.unshift(message);
+        else outbound.push(message);
+        outboundBytes += messageBytes;
+      };
+
+      // Hold every pre-initialize message. If initialize arrives after an
+      // unexpected early notification, place it first so the server always
+      // sees the protocol handshake before document and feature traffic.
+      if (!initializeCompleted && !isInitialize) {
+        enqueue();
+        return;
+      }
+
       if (socket?.readyState === WebSocket.OPEN) {
         try {
           socket.send(message);
@@ -259,21 +359,7 @@ export function createDstermLspTransport(
           console.warn("[DSTerm LSP] Send failed; queuing message for reconnect", error);
         }
       }
-      const messageBytes = message.length * 2;
-      if (outbound.length >= MAX_QUEUED_MESSAGES ||
-          outboundBytes + messageBytes > MAX_QUEUED_MESSAGE_BYTES) {
-        const error = new Error("DSTerm LSP reconnect queue is full; refusing to silently drop an LSP message.");
-        console.error("[DSTerm LSP]", error, {
-          sessionId: activeSession.id,
-          queueCapacity: MAX_QUEUED_MESSAGES,
-          queuedMessages: outbound.length,
-          queuedMessageBytes: outboundBytes,
-          queueByteLimit: MAX_QUEUED_MESSAGE_BYTES,
-        });
-        throw error;
-      }
-      outbound.push(message);
-      outboundBytes += messageBytes;
+      enqueue(isInitialize);
     },
     subscribe(handler): void {
       listeners.add(handler);
