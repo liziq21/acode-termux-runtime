@@ -1,4 +1,3 @@
-import { createDstermPanel } from "./dstermPanel";
 export type DebugLevel = "debug" | "info" | "warn" | "error";
 export type DebugEntry = { time: string; level: DebugLevel; scope: string; message: string };
 export type ProjectStatus = { title: string; subtitle: string; details: string[] };
@@ -49,7 +48,6 @@ export class DebugConsole {
   private searchInput: HTMLInputElement | null = null;
   private verboseLspToggle: HTMLInputElement | null = null;
   private projectStatusElement: HTMLDivElement | null = null;
-  private destroyDstermPanel: (() => void) | null = null;
   private projectStatus: ProjectStatus = {
     title: "等待项目", subtitle: "打开 Dart / Flutter 文件以识别项目",
     details: ["项目元数据将在这里显示。"],
@@ -58,10 +56,7 @@ export class DebugConsole {
   private persistTimer: ReturnType<typeof setTimeout> | null = null;
   private verboseLsp = false;
 
-  constructor(
-    private version: string,
-    private onRuntimeSettingsChanged?: () => Promise<void> | void,
-  ) {
+  constructor(private version: string) {
     try {
       const saved = localStorage.getItem(STORAGE_KEY);
       if (saved) this.entries = (JSON.parse(saved) as DebugEntry[])
@@ -178,10 +173,7 @@ export class DebugConsole {
     scope.addEventListener("change",()=>{ this.selectedScopes = new Set(Array.from(scope.selectedOptions).map(option=>option.value).filter(Boolean)); this.render(); });
     search.addEventListener("input",()=>this.render());
     verbose.addEventListener("change",()=>{this.verboseLsp=verbose.checked;if(verbose.checked&&this.levelFilter)this.levelFilter.value="debug";this.render();});
-    const dstermPanel = createDstermPanel(this, this.onRuntimeSettingsChanged);
-    this.destroyDstermPanel?.();
-    this.destroyDstermPanel = dstermPanel.destroy;
-    panel.append(heading,dstermPanel.element,projectStatus,filters,toolbar,output);
+    panel.append(heading,projectStatus,filters,toolbar,output);
     this.projectStatusElement=projectStatus;
     container.append(panel);
     this.panel=panel; this.output=output; this.count=count;
@@ -247,8 +239,6 @@ export class DebugConsole {
     this.container=null;this.panel=null;this.output=null;this.count=null;
     this.levelFilter=null;this.scopeFilter=null;this.searchInput=null;this.verboseLspToggle=null;
     this.projectStatusElement=null;
-    this.destroyDstermPanel?.();
-    this.destroyDstermPanel=null;
   }
 
   private persist(): void {
@@ -413,9 +403,6 @@ export class DebugConsole {
   error(scope:string,...values:unknown[]):void{this.log("error",scope,...values);}
 }
 
-export function createDebugConsole(
-  version: string,
-  onRuntimeSettingsChanged?: () => Promise<void> | void,
-): DebugConsole {
-  return new DebugConsole(version, onRuntimeSettingsChanged);
+export function createDebugConsole(version: string): DebugConsole {
+  return new DebugConsole(version);
 }
