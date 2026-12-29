@@ -1,3 +1,9 @@
+## 0.1.84
+
+- Add touch interaction for Flutter icon previews: tap an inline glyph to open its detailed preview and tap elsewhere to dismiss it.
+- Preserve mouse hover behavior and prevent touch taps on preview glyphs from moving the editor cursor.
+- Bump plugin, package, and lockfile versions together.
+
 ## 0.1.83
 
 - Fix Flutter icon preview initialization: collect legacy decorations before installing the new StateField, avoiding a CodeMirror facet/field cyclic dependency.

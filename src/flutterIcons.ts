@@ -391,12 +391,17 @@ function makeExtension(): any {
           // Keep the proven inline-flex glyph in the editor, but show a visual
           // preview on hover. Build the tooltip with DOM APIs (never source HTML).
           let tooltip: HTMLElement | null = null;
+          let outsidePointerListener: ((event: PointerEvent) => void) | null = null;
           const hideTooltip = () => {
             tooltip?.remove();
             tooltip = null;
+            if (outsidePointerListener) {
+              document.removeEventListener("pointerdown", outsidePointerListener);
+              outsidePointerListener = null;
+            }
           };
-          const showTooltip = (event?: PointerEvent) => {
-            if (event?.pointerType === "touch" || !document.body) return;
+          const showTooltip = (event?: PointerEvent, fromTouch = false) => {
+            if ((!fromTouch && event?.pointerType === "touch") || !document.body) return;
             hideTooltip();
             const panel = document.createElement("div");
             panel.className = "tr-flutter-icon-tooltip";
@@ -434,9 +439,27 @@ function makeExtension(): any {
             if (top < margin) top = Math.min(window.innerHeight - bounds.height - margin, rect.bottom + margin);
             panel.style.left = Math.round(left) + "px";
             panel.style.top = Math.round(Math.max(margin, top)) + "px";
+            // Touch screens have no hover state. Keep the preview open after a
+            // tap and dismiss it on the next tap outside the icon.
+            if (fromTouch) {
+              outsidePointerListener = (outsideEvent: PointerEvent) => {
+                if (outsideEvent.target !== span) hideTooltip();
+              };
+              document.addEventListener("pointerdown", outsidePointerListener);
+            }
           };
           span.addEventListener("pointerenter", event => showTooltip(event as PointerEvent));
-          span.addEventListener("pointerleave", hideTooltip);
+          span.addEventListener("pointerleave", event => {
+            if ((event as PointerEvent).pointerType !== "touch") hideTooltip();
+          });
+          span.addEventListener("pointerdown", event => {
+            const pointerEvent = event as PointerEvent;
+            if (pointerEvent.pointerType !== "touch") return;
+            pointerEvent.preventDefault();
+            pointerEvent.stopPropagation();
+            if (tooltip) hideTooltip();
+            else showTooltip(pointerEvent, true);
+          });
           span.addEventListener("blur", hideTooltip);
           return span;
         }
