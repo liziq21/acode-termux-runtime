@@ -1,4 +1,5 @@
 import { DstermClient, getDstermRuntimeOptions } from "./dstermClient";
+import { createDstermLspTransport } from "./dstermLspTransport";
 
 const TERMUX_RUNTIME_ID = "termux";
 const DART_SERVER_ID = "dart-termux";
@@ -304,28 +305,30 @@ export function createTermuxRuntime(): Acode.LspRuntimeProvider {
           command,
         });
         try {
-          const endpoint = new URL(session.ws_path, client.baseUrl);
-          endpoint.protocol = "ws:";
-          if (session.ws_ticket) endpoint.searchParams.set("ticket", session.ws_ticket);
-          console.info("[Termux Runtime] Connecting to DSTerm LSP", {
+          const transportHandle = createDstermLspTransport(client, session);
+          console.info("[Termux Runtime] Starting reconnectable DSTerm LSP transport", {
             sessionId: session.id,
-            wsPath: endpoint.pathname,
             authenticated: client.authenticated,
             hasOneTimeTicket: !!session.ws_ticket,
+            reconnectGraceMs: 30000,
             rootPath,
           });
           notify(`正在连接 DSTerm Dart LSP：${rootPath}`, 5000);
+          await transportHandle.ready;
+          console.info("[Termux Runtime] DSTerm LSP transport ready", {
+            sessionId: session.id,
+            rootPath,
+          });
 
-          // Acode owns the LSP client lifecycle. Its runtime connection dispose
-          // hook must terminate the matching DSTerm process when the client is
-          // replaced, the document/workspace closes, or the plugin is unloaded.
-          // Acode may invoke dispose while replacing clients and during
-          // plugin teardown. Share an in-flight cleanup, but allow a later
-          // retry when the HTTP kill request fails.
+          // Acode owns the LSP client lifecycle. The transport reconnects to
+          // the same server-side session after transient WebSocket loss; this
+          // dispose hook still terminates the process when Acode replaces the
+          // client, closes the workspace, or unloads the plugin.
           let disposePromise: Promise<void> | null = null;
           const dispose = async (): Promise<void> => {
             if (disposePromise) return disposePromise;
             const disposeStartedAt = performance.now();
+            transportHandle.dispose();
             const operation = (async () => {
               try {
                 await client.killLspSession(session.id);
@@ -352,9 +355,9 @@ export function createTermuxRuntime(): Acode.LspRuntimeProvider {
           };
 
           return {
-            kind: "websocket",
+            kind: "transport",
             providerId: TERMUX_RUNTIME_ID,
-            url: endpoint.toString(),
+            transport: transportHandle,
             dispose,
           };
         } catch (error) {
