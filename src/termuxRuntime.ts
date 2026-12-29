@@ -247,7 +247,7 @@ export function createTermuxRuntime(lsp: LspApi): Acode.LspRuntimeProvider {
       const originalDocument = getDocumentUri(context);
       const originalRoot = getRootUri(context);
       const documentUri = getTermuxDocumentUri(originalDocument);
-      const rootUri = toTermuxUri(originalRoot);
+      const rootUri = getTermuxDocumentUri(originalRoot);
 
       // Resolve Termux SAF document IDs using TermuxDocumentsProvider's path-based IDs.
       if (!documentUri) {
@@ -281,8 +281,8 @@ export function createTermuxRuntime(lsp: LspApi): Acode.LspRuntimeProvider {
       const args = server.transport?.args || ["language-server", "--protocol=lsp"];
       const originalRoot = getRootUri(context);
       const originalDocument = getDocumentUri(context);
-      const termuxRoot = toTermuxUri(originalRoot);
-      const termuxDocument = toTermuxUri(originalDocument);
+      const termuxRoot = getTermuxDocumentUri(originalRoot);
+      const termuxDocument = getTermuxDocumentUri(originalDocument);
       const documentPath = termuxDocument ? uriToPath(termuxDocument) : null;
       const rootPath = (termuxRoot ? uriToPath(termuxRoot) : null) ||
         (documentPath ? directoryOf(documentPath) : null);
@@ -724,6 +724,6 @@ export function isActiveEditorDocumentUri(documentUri: string): boolean | null {
 
   if (!candidates.length) return null;
 
-  const mapped = candidates.map((uri) => toTermuxUri(uri) ?? uri);
+  const mapped = candidates.map((uri) => getTermuxDocumentUri(uri) ?? uri);
   return mapped.includes(documentUri);
 }
