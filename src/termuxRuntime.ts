@@ -355,9 +355,12 @@ export function createTermuxRuntime(): Acode.LspRuntimeProvider {
                 error: sessionError,
               });
               const restartWhenActive = (): boolean => {
-                if (!termuxDocument ||
-                    isActiveEditorDocumentUri(termuxDocument) !== true ||
-                    typeof editorManager?.restartLsp !== "function" ||
+                if ((!termuxDocument ||
+                    isActiveEditorDocumentUri(termuxDocument) !== true) &&
+                    !isActiveDartEditorDocument()) {
+                  return false;
+                }
+                if (typeof editorManager?.restartLsp !== "function" ||
                     typeof clientManager?.disposeServer !== "function") {
                   return false;
                 }
@@ -607,6 +610,16 @@ export async function restartTermuxDartLsp(lsp: LspApi): Promise<void> {
  * existing LSP client. null means Acode does not expose enough identity
  * information to make a safe decision; callers should then fail open.
  */
+export function isActiveDartEditorDocument(): boolean {
+  const activeFile = (globalThis as any).editorManager?.activeFile;
+  if (!activeFile) return false;
+  const mode = String(activeFile.mode ?? activeFile.currentMode ?? activeFile.languageId ?? "").toLowerCase();
+  if (mode === "dart") return true;
+  const names = [activeFile.name, activeFile.filename, activeFile.uri, activeFile.file?.uri]
+    .filter((value): value is string => typeof value === "string");
+  return names.some(value => /\\.dart(?:$|[?#])/i.test(value));
+}
+
 export function isActiveEditorDocumentUri(documentUri: string): boolean | null {
   const manager = (globalThis as any).editorManager;
   const activeFile = manager?.activeFile;
