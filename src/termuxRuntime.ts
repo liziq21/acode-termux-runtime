@@ -206,7 +206,7 @@ function getContextDetails(context: Acode.LspRuntimeContext): Record<string, unk
   };
 }
 
-export function createTermuxRuntime(): Acode.LspRuntimeProvider {
+export function createTermuxRuntime(lsp: LspApi): Acode.LspRuntimeProvider {
   return {
     id: TERMUX_RUNTIME_ID,
     label: "Termux",
@@ -519,7 +519,7 @@ export function createTermuxRuntime(): Acode.LspRuntimeProvider {
 export function registerTermuxDartServer(lsp: LspApi): void {
   selectionNotified = false;
   lsp.unregisterRuntimeProvider(TERMUX_RUNTIME_ID);
-  lsp.registerRuntimeProvider(createTermuxRuntime());
+  lsp.registerRuntimeProvider(createTermuxRuntime(lsp));
   console.info("[Termux Runtime] Runtime Provider registered", { providerId: TERMUX_RUNTIME_ID });
   lsp.upsert(lsp.defineServer({
     id: DART_SERVER_ID,
