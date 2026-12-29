@@ -5,7 +5,6 @@ import { startInlayHintsDiagnostics } from "./inlayDiagnostics";
 import { startTransportDiagnostics } from "./transportDiagnostics";
 import { startProjectInspector } from "./projectInspector";
 import { startFormatOnSave, setFormatOnSaveEnabled } from "./formatOnSave";
-import { startFlutterIcons, setFlutterIconsInlineEnabled } from "./flutterIcons";
 import { isActiveDartEditorDocument, registerTermuxDartServer, restartTermuxDartLsp, restartTermuxDartLspWhenReady, setRuntimeUi, unregisterTermuxDartServer } from "./termuxRuntime";
 import { getDstermStoredToken, hasDstermSecretStorage, initializeDstermSecretStorage, setDstermRuntimeOptions } from "./dstermClient";
 
@@ -186,7 +185,7 @@ class AcodePlugin {
     this.stopTransportDiagnostics = startTransportDiagnostics(lsp, logs);
     this.stopProjectInspector = startProjectInspector(logs);
     this.stopFormatOnSave = startFormatOnSave(lsp, logs);
-    this.stopFlutterIcons = startFlutterIcons(logs);
+    logs.info("editor", "Flutter icon CodeMirror extension disabled for Inlay Hints isolation");
     void restartTermuxDartLspWhenReady(lsp).then((restarted) => {
       if (restarted) {
         logs.info("lsp", "reconfigured the restored Dart editor after it became ready");

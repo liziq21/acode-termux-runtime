@@ -1,6 +1,7 @@
-## 0.1.88
+## 0.1.89
 
-- Disable EditorView.setState/dispatch instrumentation to isolate native Inlay Hints behavior; editor diagnostics no longer wrap CodeMirror methods.
+- Disable the Flutter icon CodeMirror extension entirely during Inlay Hints isolation; no icon-preview StateField, Compartment, or editor transactions are installed.
+- Keep the existing icon-preview setting intact for restoration after the isolation test.
 - Bump plugin, package, and lockfile versions together.
 
 ## 0.1.87
