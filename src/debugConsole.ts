@@ -9,6 +9,15 @@ const MAX_ENTRIES = 500;
 const MAX_STORAGE_CHARS = 180_000;
 const LEVEL_WEIGHT: Record<DebugLevel, number> = { debug: 0, info: 1, warn: 2, error: 3 };
 
+function isDebugEntry(value: unknown): value is DebugEntry {
+  if (!value || typeof value !== "object") return false;
+  const entry = value as Partial<DebugEntry>;
+  return typeof entry.time === "string" &&
+    typeof entry.scope === "string" &&
+    typeof entry.message === "string" &&
+    (entry.level === "debug" || entry.level === "info" || entry.level === "warn" || entry.level === "error");
+}
+
 function safeString(value: unknown): string {
   if (typeof value === "string") return value;
   const seen = new WeakSet<object>();
@@ -56,18 +65,23 @@ export class DebugConsole {
   private originalConsole = new Map<DebugLevel, (...args: unknown[]) => void>();
   private persistTimer: ReturnType<typeof setTimeout> | null = null;
   private verboseLsp = false;
-  private renderedEntryCount = 0;
+  private renderedEntries: DebugEntry[] = [];
 
   constructor(private version: string) {
     try {
       const saved = localStorage.getItem(STORAGE_KEY);
-      if (saved) this.entries = (JSON.parse(saved) as DebugEntry[])
-        .filter(entry => {
-          if (entry.scope === "lsp-transport" && entry.level !== "warn" && entry.level !== "error" && !entry.message.startsWith("LSP request superseded")) return false;
-          if (entry.scope === "project" && /Workspace classified|Workspace discovery (started|stopped)/.test(entry.message)) return false;
-          return true;
-        })
-        .slice(-MAX_ENTRIES);
+      if (saved) {
+        const parsed: unknown = JSON.parse(saved);
+        if (Array.isArray(parsed)) {
+          this.entries = parsed.filter(isDebugEntry)
+            .filter(entry => {
+              if (entry.scope === "lsp-transport" && entry.level !== "warn" && entry.level !== "error" && !entry.message.startsWith("LSP request superseded")) return false;
+              if (entry.scope === "project" && /Workspace classified|Workspace discovery (started|stopped)/.test(entry.message)) return false;
+              return true;
+            })
+            .slice(-MAX_ENTRIES);
+        }
+      }
     } catch { /* Storage can be unavailable in restricted WebViews. */ }
   }
 
@@ -101,11 +115,14 @@ export class DebugConsole {
     subtitle.style.cssText = "font-size:12px;opacity:.7;";
     heading.append(title, subtitle);
 
+    const projectLabel = document.createElement("div");
+    projectLabel.textContent = "项目状态";
+    projectLabel.style.cssText = "flex:none;font-size:12px;font-weight:600;opacity:.8;margin-top:2px;";
     const projectStatus = document.createElement("div");
     projectStatus.className = "scroll";
     projectStatus.tabIndex = 0;
     projectStatus.setAttribute("aria-label","可选择、复制和滚动的项目信息");
-    projectStatus.style.cssText = "user-select:text;-webkit-user-select:text;display:flex;flex:0 1 22%;flex-direction:column;gap:4px;padding:7px;min-height:44px;max-height:22%;overflow-x:hidden;overflow-y:auto;overscroll-behavior:contain;touch-action:pan-y;border:1px solid var(--border-color, #8885);border-radius:6px;box-sizing:border-box;";
+    projectStatus.style.cssText = "user-select:text;-webkit-user-select:text;display:flex;flex:0 1 24%;flex-direction:column;gap:4px;padding:7px;min-height:48px;max-height:26%;overflow-x:hidden;overflow-y:auto;overscroll-behavior:contain;touch-action:pan-y;border:1px solid var(--border-color, #8885);border-radius:6px;box-sizing:border-box;";
     const projectTitle = document.createElement("strong");
     projectTitle.style.cssText = "font-size:14px;overflow-wrap:anywhere;";
     const projectSubtitle = document.createElement("div");
@@ -114,7 +131,11 @@ export class DebugConsole {
     projectDetails.style.cssText = "display:flex;flex-direction:column;gap:3px;font-size:12px;overflow-wrap:anywhere;white-space:pre-wrap;user-select:text;-webkit-user-select:text;";
     projectStatus.append(projectTitle, projectSubtitle, projectDetails);
 
+    const logsLabel = document.createElement("div");
+    logsLabel.textContent = "日志";
+    logsLabel.style.cssText = "flex:none;font-size:12px;font-weight:600;opacity:.8;margin-top:2px;";
     const filters = document.createElement("div");
+    filters.setAttribute("aria-label", "日志筛选");
     filters.style.cssText = "display:flex;gap:4px;align-items:center;flex-wrap:wrap;flex:none;min-width:0;";
     const makeSelect = (options: Array<[string,string]>) => {
       const select = document.createElement("select");
@@ -167,7 +188,7 @@ export class DebugConsole {
     level.addEventListener("change",()=>this.render());
     scope.addEventListener("change",()=>{ this.selectedScopes = new Set(Array.from(scope.selectedOptions).map(option=>option.value).filter(Boolean)); this.render(); });
     search.addEventListener("input",()=>this.render());
-    panel.append(heading,projectStatus,filters,toolbar,output);
+    panel.append(heading,projectLabel,projectStatus,logsLabel,filters,toolbar,output);
     this.projectStatusElement=projectStatus;
     container.append(panel);
     this.panel=panel; this.output=output; this.count=count;
@@ -270,7 +291,7 @@ export class DebugConsole {
         const first=args[0];
         // Capture only tagged runtime messages; ordinary Acode/WebView chatter is noise.
         if(typeof first==="string"&&first.startsWith("[Termux Runtime]")&&
-          (level==="warn"||level==="error"||level==="info")){
+          true){
           this.log(level,"runtime-console",...args);
         }
       }) as never;
@@ -302,28 +323,37 @@ export class DebugConsole {
         for(const option of Array.from(this.scopeFilter.options))option.selected=option.value===""?selected.size===0:selected.has(option.value);
       }
     }
+
     const visible=this.filteredEntries();
     this.count.textContent=`${visible.length}/${this.entries.length} 条`;
-    const canAppend = incremental && visible.length === this.entries.length &&
-      this.renderedEntryCount === this.entries.length - 1;
-    if(canAppend){
-      const wasAtBottom=this.output.scrollHeight-this.output.scrollTop-this.output.clientHeight<24;
-      const entry=visible[visible.length-1];
-      const line=`[${entry.time}] [${entry.level.toUpperCase()}] [${entry.scope}] ${entry.message}`;
-      this.output.append(document.createTextNode((this.output.textContent?"\n":"")+line));
-      if(wasAtBottom)this.output.scrollTop=this.output.scrollHeight;
+
+    // Appending a log must not replace the output text node: Android WebView
+    // cancels active long-press selections when textContent is reassigned.
+    // This also avoids a full 500-entry render for logs hidden by active filters.
+    const previous=this.renderedEntries;
+    const appendOnly=incremental&&visible.length>=previous.length&&
+      previous.every((entry,index)=>visible[index]===entry);
+    if(appendOnly){
+      if(visible.length>previous.length){
+        const wasAtBottom=this.output.scrollHeight-this.output.scrollTop-this.output.clientHeight<24;
+        const lines=visible.slice(previous.length).map(entry=>
+          `[${entry.time}] [${entry.level.toUpperCase()}] [${entry.scope}] ${entry.message}`).join("\\n");
+        const prefix=this.output.textContent?"\\n":"";
+        this.output.append(document.createTextNode(prefix+lines));
+        if(wasAtBottom)this.output.scrollTop=this.output.scrollHeight;
+      }
     }else{
       const wasAtBottom=this.output.scrollHeight-this.output.scrollTop-this.output.clientHeight<24;
       const previousScrollTop=this.output.scrollTop;
       this.output.textContent=visible.map(entry=>
-        `[${entry.time}] [${entry.level.toUpperCase()}] [${entry.scope}] ${entry.message}`).join("\n");
+        `[${entry.time}] [${entry.level.toUpperCase()}] [${entry.scope}] ${entry.message}`).join("\\n");
       this.output.scrollTop=wasAtBottom?this.output.scrollHeight:previousScrollTop;
     }
-    this.renderedEntryCount=this.entries.length;
+    this.renderedEntries=visible;
   }
 
   private clear(): void {
-    this.entries=[];this.renderedEntryCount=0;this.persist();this.render();
+    this.entries=[];this.renderedEntries=[];this.persist();this.render();
   }
 
   private async discoverTermuxSdk(): Promise<void> {
@@ -433,11 +463,11 @@ export class DebugConsole {
   }
 
   log(level:DebugLevel,scope:string,...values:unknown[]):void{
-    const message=values.map(safeString).join(" ");
-    this.entries.push({time:new Date().toISOString(),level,scope,message});
+    const message=values.map(safeString).join(" ").slice(0,8_000);
+    this.entries.push({time:new Date().toISOString(),level,scope:scope.slice(0,80),message});
     const trimmed=this.entries.length>MAX_ENTRIES;
     if(trimmed)this.entries.splice(0,this.entries.length-MAX_ENTRIES);
-    this.persist();this.render(!trimmed);
+    this.persist();this.render(true);
   }
   debug(scope:string,...values:unknown[]):void{this.log("debug",scope,...values);}
   info(scope:string,...values:unknown[]):void{this.log("info",scope,...values);}

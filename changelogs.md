@@ -1,3 +1,11 @@
+## 0.1.95
+
+- Rework the sidebar hierarchy with explicit Project Status and Logs sections while retaining independent touch scrolling and selectable project details.
+- Replace log-output full redraws on every event with prefix-checked incremental appends; filtered-out events update counts without touching selectable log text.
+- Preserve scroll position when a filter requires a full redraw and keep automatic scrolling only when the viewer was already at the bottom.
+- Validate persisted log records before loading, capture tagged DEBUG console messages, and bound individual log messages and module names.
+- Bump plugin, package, and lockfile versions together.
+
 ## 0.1.94
 
 - Stop probing Termux private HOME/PREFIX files through Acode SAF after the authenticated DSTerm read path; expected missing .dart_tool ancestor candidates no longer emit WARN logs.
