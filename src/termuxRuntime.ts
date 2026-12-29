@@ -1,5 +1,6 @@
 import { DstermClient, getDstermRuntimeOptions } from "./dstermClient";
 import { createDstermLspTransport } from "./dstermLspTransport";
+import { createTermuxInlayHintsExtension } from "./inlayHintsRenderer";
 
 const TERMUX_RUNTIME_ID = "termux";
 const DART_SERVER_ID = "dart-termux";
@@ -502,24 +503,21 @@ export function registerTermuxDartServer(lsp: LspApi): void {
       command: "dart",
       args: ["language-server", "--protocol=lsp"],
     },
-    // Acode's native Inlay Hints extension advertises dynamicRegistration=true,
-    // but its WebSocket transport currently auto-acknowledges
-    // client/registerCapability without forwarding the registration to the
-    // LSP client. Override that one capability so Dart advertises the static
-    // inlayHintProvider in its initialize response instead.
+    // Use the plugin-owned renderer instead of Acode's native renderer.
+    // Both renderers consume the same LSP client and shared CodeMirror runtime.
     clientConfig: {
       builtinExtensions: {
-        inlayHints: true,
+        inlayHints: false,
       },
-      extensions: [{
-        clientCapabilities: {
-          textDocument: {
-            inlayHint: {
-              dynamicRegistration: false,
-            },
-          },
+      extensions: [createTermuxInlayHintsExtension({
+        getActiveClients: () => (lsp as any).clientManager?.getActiveClients?.() ?? [],
+        getDocumentUri: (view: any) => {
+          const manager = (globalThis as any).editorManager;
+          if (manager?.editor && manager.editor !== view) return null;
+          const file = manager?.activeFile;
+          return getTermuxDocumentUri(file?.uri ?? file?.file?.uri ?? null);
         },
-      }],
+      })],
     },
     startupTimeout: 30000,
   }));
