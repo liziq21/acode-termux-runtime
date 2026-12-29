@@ -1,3 +1,9 @@
+## 0.1.106
+
+- Remove forced `editorManager.reapplyActiveFile()` calls and delayed editor-state rebuilds from Dart mode switching. Let Acode's normal file lifecycle apply the invalidated language mode; do not force-recreate editor states during tab transitions or file loading.
+- Keep Dart mode registration and cache invalidation, but do not manipulate the active document or its Session to refresh syntax highlighting.
+- Bump plugin, package, and lockfile versions together.
+
 ## 0.1.105
 
 - Guard active-editor language reapplication by verifying the CodeMirror document is the same document stored by the active file; never snapshot a previous tab's view into a newly selected file during Acode's switch transition.
