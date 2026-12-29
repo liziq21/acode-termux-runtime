@@ -1,3 +1,9 @@
+## 0.1.54
+
+- Apply DSTerm route, endpoint, token, and local-access security changes to the active Dart LSP immediately by disposing the old Dart clients and asking Acode to initialize a fresh client.
+- Keep wslsp/DSTerm route changes from leaving an old transport active until the user manually reopens a file.
+- Bump plugin, package, and lockfile versions together.
+
 ## 0.1.53
 
 - Dispose the affected Acode Dart server clients before calling restartLsp(), so a stale ClientState cannot be reused; automatically restart when its editor becomes active.
