@@ -136,7 +136,7 @@ function pathToFileUri(path: string): string {
   ).join("/");
 }
 
-function toTermuxUri(uri: string | null | undefined): string | null {
+export function getTermuxDocumentUri(uri: string | null | undefined): string | null {
   if (!uri) return null;
   const safPath = termuxSafUriToPath(uri);
   if (safPath) return pathToFileUri(safPath);
@@ -158,7 +158,7 @@ function toTermuxUri(uri: string | null | undefined): string | null {
 }
 
 export function getTermuxPathForUri(uri: string): string | null {
-  const mapped = toTermuxUri(uri);
+  const mapped = getTermuxDocumentUri(uri);
   return mapped ? uriToPath(mapped) : null;
 }
 
@@ -246,7 +246,7 @@ export function createTermuxRuntime(lsp: LspApi): Acode.LspRuntimeProvider {
     resolveUris(_server, context) {
       const originalDocument = getDocumentUri(context);
       const originalRoot = getRootUri(context);
-      const documentUri = toTermuxUri(originalDocument);
+      const documentUri = getTermuxDocumentUri(originalDocument);
       const rootUri = toTermuxUri(originalRoot);
 
       // Resolve Termux SAF document IDs using TermuxDocumentsProvider's path-based IDs.
