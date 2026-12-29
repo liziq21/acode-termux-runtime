@@ -5,7 +5,7 @@ import { startEditorDiagnostics } from "./editorDiagnostics";
 import { startInlayHintsDiagnostics } from "./inlayDiagnostics";
 import { startTransportDiagnostics } from "./transportDiagnostics";
 import { startProjectInspector } from "./projectInspector";
-import { registerTermuxDartServer, restartTermuxDartLsp, setRuntimeUi, unregisterTermuxDartServer } from "./termuxRuntime";
+import { isActiveDartEditorDocument, registerTermuxDartServer, restartTermuxDartLsp, setRuntimeUi, unregisterTermuxDartServer } from "./termuxRuntime";
 import { initializeDstermSecretStorage, setDstermRuntimeOptions } from "./dstermClient";
 
 type SidebarAppsApi = {
@@ -52,6 +52,18 @@ class AcodePlugin {
       logs.error("settings", "could not migrate the saved Inlay Hints setting; manifest default remains enabled", error);
     }
     registerTermuxDartServer(lsp);
+    if (isActiveDartEditorDocument()) {
+      try {
+        // The plugin can be loaded after a Dart file has already acquired a
+        // client from another runtime. Reconfigure the active Dart editor now
+        // so the newly registered Termux provider is selected without asking
+        // the user to close and reopen the file.
+        await restartTermuxDartLsp(lsp);
+        logs.info("lsp", "reconfigured the already-open Dart editor after Runtime Provider registration");
+      } catch (error) {
+        logs.error("lsp", "could not reconfigure the already-open Dart editor", error);
+      }
+    }
     this.stopEditorDiagnostics = startEditorDiagnostics(logs);
     this.stopInlayDiagnostics = startInlayHintsDiagnostics(lsp, logs);
     this.stopTransportDiagnostics = startTransportDiagnostics(lsp, logs);
