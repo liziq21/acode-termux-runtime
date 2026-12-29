@@ -202,7 +202,7 @@ async function loadMaps(): Promise<void> {
       const raw = await readPath(iconsPath, "utf-8");
       if (raw) {
         const source = text(raw);
-        const re = /static const IconData\s+([A-Za-z0-9_]+)\s*=\s*IconData\(0x([0-9a-fA-F]+)/g;
+        const re = /static\s+const\s+IconData\s+([A-Za-z0-9_]+)\s*=\s*IconData\s*\(\s*0x([0-9a-fA-F]+)\s*,\s*fontFamily\s*:\s*(['"])(MaterialSymbols(?:Outlined|Rounded|Sharp))\3/g;
         let match: RegExpExecArray | null;
         while ((match = re.exec(source))) builtins.set(match[1], parseInt(match[2], 16));
       }
@@ -260,7 +260,7 @@ function maskDartNonCode(source: string): string {
     }
     const rawPrefix = (source[i] === "r" || source[i] === "R") &&
       (source[i + 1] === "'" || source[i + 1] === '"') &&
-      (i === 0 || !/[\\w$]/.test(source[i - 1]));
+      (i === 0 || !/[\w$]/.test(source[i - 1]));
     const quoteIndex = rawPrefix ? i + 1 : i;
     const quote = source[quoteIndex];
     if (quote === "'" || quote === '"') {
@@ -290,7 +290,7 @@ function detect(source: string): Ref[] {
   if (!enabled || !inlineEnabled || source.length > MAX_SCAN_CHARS) return [];
   const searchable = maskDartNonCode(source);
   const out: Ref[] = [];
-  const re = /(^|[^\\w$.])((Icons|Symbols)\\.([A-Za-z_]\\w*))/g;
+  const re = /(^|[^\w$.])((Icons|Symbols)\.([A-Za-z_]\w*))/g;
   let match: RegExpExecArray | null;
   while ((match = re.exec(searchable)) && out.length < 1200) {
     const kind = match[3], name = match[4];
