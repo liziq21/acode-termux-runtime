@@ -161,7 +161,7 @@ export function createDstermLspTransport(
           reason: event.reason,
           queuedMessages: outbound.length,
         });
-        void reconnectLoop(false);
+        setTimeout(() => void reconnectLoop(false), 0);
       }
     };
   });
