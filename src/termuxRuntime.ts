@@ -347,6 +347,7 @@ export function createTermuxRuntime(): Acode.LspRuntimeProvider {
                 ? isActiveEditorDocumentUri(termuxDocument)
                 : null;
               const editorManager = (globalThis as any).editorManager;
+              const clientManager = (lsp as any)?.clientManager;
               console.error("[Termux Runtime] DSTerm session expired; requesting a full Acode LSP client restart", {
                 sessionId: lostSessionId,
                 rootPath,
@@ -356,7 +357,8 @@ export function createTermuxRuntime(): Acode.LspRuntimeProvider {
               const restartWhenActive = (): boolean => {
                 if (!termuxDocument ||
                     isActiveEditorDocumentUri(termuxDocument) !== true ||
-                    typeof editorManager?.restartLsp !== "function") {
+                    typeof editorManager?.restartLsp !== "function" ||
+                    typeof clientManager?.disposeServer !== "function") {
                   return false;
                 }
                 // A replacement Dart Analysis Server is a new LSP process.
@@ -364,14 +366,19 @@ export function createTermuxRuntime(): Acode.LspRuntimeProvider {
                 // performs a fresh Runtime start + initialize handshake.
                 setTimeout(() => {
                   try {
-                    const result = editorManager.restartLsp();
-                    Promise.resolve(result).catch((restartError: unknown) => {
-                      console.error("[Termux Runtime] Acode LSP restart failed after DSTerm session loss", {
-                        sessionId: lostSessionId,
-                        error: restartError,
+                    // restartLsp() alone only reconfigures the active file and
+                    // may reuse the existing ClientState. Dispose every client
+                    // for this server first, including pending initializations,
+                    // then let Acode construct a new Client and send initialize.
+                    Promise.resolve(clientManager.disposeServer(DART_SERVER_ID))
+                      .then(() => editorManager.restartLsp())
+                      .catch((restartError: unknown) => {
+                        console.error("[Termux Runtime] Acode LSP restart failed after DSTerm session loss", {
+                          sessionId: lostSessionId,
+                          error: restartError,
+                        });
+                        notify("DSTerm LSP 会话恢复失败，请重新打开 Dart 文件。", 8000);
                       });
-                      notify("DSTerm LSP 会话恢复失败，请重新打开 Dart 文件。", 8000);
-                    });
                   } catch (restartError) {
                     console.error("[Termux Runtime] Could not request Acode LSP restart", {
                       sessionId: lostSessionId,
