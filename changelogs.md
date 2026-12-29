@@ -1,3 +1,10 @@
+## 0.1.91
+
+- Replace Acode's native Inlay Hints renderer for the Termux Dart server with a plugin-owned copy adapted from Acode's MIT-licensed implementation.
+- Use Acode's shared CodeMirror modules to avoid bundling duplicate CodeMirror state/view singletons.
+- Map stored hint positions and existing decorations through every document change; map in-flight LSP results from the request snapshot into the current document and discard hints whose positions were deleted.
+- Bump plugin, package, and lockfile versions together.
+
 ## 0.1.89
 
 - Disable the Flutter icon CodeMirror extension entirely during Inlay Hints isolation; no icon-preview StateField, Compartment, or editor transactions are installed.
