@@ -1,3 +1,10 @@
+## 0.1.53
+
+- Dispose the affected Acode Dart server clients before calling restartLsp(), so a stale ClientState cannot be reused; automatically restart when its editor becomes active.
+- Await Dart client disposal when the plugin unloads, and release queued Inlay request promises when their client is removed.
+- Keep the DSTerm Session ID observable through Acode's wrapped transport, including safe pre-initialize Session replacement.
+- Bump plugin, package, and lockfile versions together.
+
 ## 0.1.52
 
 - Rebuild the Acode LSP client when the DSTerm server-side session expires; never attach an already-initialized client to a replacement Dart Analysis Server process.
