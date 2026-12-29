@@ -115,7 +115,7 @@ async function readPath(path: string, encoding?: string): Promise<string | Array
     try {
       const bytes = await client.readRuntimeFile(path);
       if (encoding) return new TextDecoder().decode(bytes);
-      return bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength);
+      return bytes.slice().buffer as ArrayBuffer;
     } catch (error) {
       logs.warn("flutter-icons", "Could not read Termux file through authenticated DSTerm runtime", {
         path, error: describeError(error),
