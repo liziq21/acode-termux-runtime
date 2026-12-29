@@ -169,39 +169,6 @@ export class DstermClient {
     }
   }
 
-  /** Read a Termux-owned file through DSTerm's authenticated, path-restricted API. */
-  async readRuntimeFile(path: string): Promise<string | ArrayBuffer> {
-    if (!path.startsWith("/") || path.includes("\\") || path.includes("\0")) {
-      throw new Error("DSTerm runtime file path must be an absolute Termux path.");
-    }
-    const response = await this.request(
-      "/runtime/read-file?path=" + encodeURIComponent(path),
-      { method: "GET" },
-      10000,
-    );
-    const body = await response.text();
-    if (!response.ok) {
-      throw new Error(`DSTerm /runtime/read-file returned HTTP ${response.status}: ${body.slice(0, 300)}`);
-    }
-    let parsed: unknown;
-    try { parsed = JSON.parse(body); }
-    catch { throw new Error("DSTerm runtime file response was not valid JSON."); }
-    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
-      throw new Error("DSTerm runtime file response has an invalid shape.");
-    }
-    const value = parsed as Record<string, unknown>;
-    if (value.encoding === "utf-8" && typeof value.content === "string") {
-      return value.content;
-    }
-    if (value.encoding === "base64" && typeof value.content === "string") {
-      const binary = atob(value.content);
-      const bytes = new Uint8Array(binary.length);
-      for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
-      return bytes.buffer;
-    }
-    throw new Error("DSTerm runtime file response has an unsupported encoding.");
-  }
-
   async startLspSession(
     id: string,
     cwd?: string,
@@ -303,45 +270,6 @@ export class DstermClient {
     if (!Array.isArray(killed) || (killed.length > 0 && !killed.includes(id))) {
       throw new Error("DSTerm returned an unexpected LSP kill confirmation.");
     }
-  }
-  async executeReadOnlyProbe(): Promise<SilentExecResult> {
-    const id = `acode-probe-${Date.now().toString(36)}`;
-    // Fixed, read-only probe. Never interpolate user input into this shell command.
-    const command = [
-      "printf 'DSTERM_OK\\n'",
-      "printf 'PATH=%s\\n' \"$PATH\"",
-      "printf 'DART='; command -v dart || true",
-      "printf 'FLUTTER='; command -v flutter || true",
-    ].join("\n");
-    const response = await this.request("/silent-exec", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        type: "silent_exec",
-        id,
-        command,
-        timeout_ms: 15000,
-      }),
-    }, 18000);
-    const body = await response.text();
-    if (!response.ok) {
-      throw new Error(`DSTerm /silent-exec 返回 HTTP ${response.status}: ${body.slice(0, 400)}`);
-    }
-
-    let result: unknown;
-    try { result = JSON.parse(body); }
-    catch { throw new Error("DSTerm /silent-exec 返回了非 JSON 响应。"); }
-    if (!result || typeof result !== "object") {
-      throw new Error("DSTerm /silent-exec 响应格式无效。");
-    }
-    const value = result as Record<string, unknown>;
-    if (value.type !== "silent_exec_result" || value.id !== id ||
-        typeof value.success !== "boolean" || typeof value.exit_code !== "number" ||
-        typeof value.stdout !== "string" || typeof value.stderr !== "string" ||
-        typeof value.timed_out !== "boolean") {
-      throw new Error("DSTerm /silent-exec 响应缺少必要字段或 request ID 不匹配。");
-    }
-    return value as SilentExecResult;
   }
   async executeSdkDiscoveryProbe(): Promise<SilentExecResult> {
     const id = `acode-sdk-discovery-${Date.now().toString(36)}`;
