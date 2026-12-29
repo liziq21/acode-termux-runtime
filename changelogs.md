@@ -1,3 +1,8 @@
+## 0.1.103
+
+- Use an empty CodeMirror `StreamLanguage` wrapped in `LanguageSupport` for Dart instead of an empty extension array. This keeps Acode's language facet satisfied without emitting syntax-highlight tokens, avoiding repeated language reconfiguration while preserving the `dart` LSP language ID.
+- Bump plugin, package, and lockfile versions together.
+
 ## 0.1.102
 
 - Replace Acode's Dart syntax mode with an empty CodeMirror language extension while preserving the canonical `dart` language ID, making LSP Semantic Tokens the primary and sole Dart syntax highlighter.

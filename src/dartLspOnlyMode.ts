@@ -26,6 +26,22 @@ type EditorLanguagesApi = {
 };
 
 let restoreMode: (() => void) | null = null;
+let emptyDartLanguageExtension: any = null;
+
+function createEmptyDartLanguageExtension(): any {
+  if (emptyDartLanguageExtension) return emptyDartLanguageExtension;
+  const language = (globalThis as any).acode?.require?.("@codemirror/language");
+  if (!language?.StreamLanguage?.define || !language?.LanguageSupport) {
+    throw new Error("Acode's shared @codemirror/language module does not expose StreamLanguage and LanguageSupport");
+  }
+  // A language facet without token tags satisfies Acode's language lifecycle
+  // while producing no syntax colors. Semantic Token decorations own colors.
+  const parser = language.StreamLanguage.define({
+    token: () => null,
+  });
+  emptyDartLanguageExtension = new language.LanguageSupport(parser);
+  return emptyDartLanguageExtension;
+}
 
 function reapplyModeToOpenDartFiles(manager: any): void {
   const files: any[] = Array.isArray(manager?.files) ? manager.files : [];
@@ -71,7 +87,12 @@ export function startDartLspOnlyMode(): () => void {
 
   // Acode's modelist lets later registrations take precedence. Keeping the
   // name "dart" ensures its LSP resolver still selects the Dart server.
-  languages.register("dart", ["dart"], "Dart (LSP Semantic Tokens)", () => []);
+  languages.register(
+    "dart",
+    ["dart"],
+    "Dart (LSP Semantic Tokens)",
+    createEmptyDartLanguageExtension,
+  );
   const manager = (globalThis as any).editorManager;
   reapplyModeToOpenDartFiles(manager);
   console.info("[Termux Runtime] Native Dart syntax highlighting disabled; LSP Semantic Tokens are the primary highlighter", {
