@@ -1,3 +1,10 @@
+## 0.1.110
+
+- Add a Canvas View `WidgetType.toCanvas()` renderer for Flutter Material Icons and Material Symbols, drawing glyphs with their already-loaded font families instead of the editor's default text font.
+- Preserve the existing DOM widget renderer and tooltip behavior for Acode's DOM renderer; keep the Canvas implementation isolated to the icon widget.
+- Match the existing inline icon spacing and size, and derive the Canvas glyph color from the active editor theme.
+- Bump plugin, package, and lockfile versions together.
+
 ## 0.1.109
 
 - Request Dart Semantic Tokens immediately when the active editor URI changes; keep a short 100ms debounce for edits instead of the previous 240ms delay.

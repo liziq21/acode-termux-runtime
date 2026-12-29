@@ -493,6 +493,31 @@ function makeExtension(): any {
           span.addEventListener("blur", hideTooltip);
           return span;
         }
+        toCanvas(view: any): any {
+          // Canvas View cannot preserve the DOM widget's font-family. Draw the
+          // already-loaded Flutter icon font explicitly instead of letting the
+          // editor's ordinary text atlas render the private-use glyph as a box.
+          let color = "#808080";
+          try {
+            if (view?.dom) color = getComputedStyle(view.dom).color || color;
+          } catch { /* Keep a visible neutral fallback if theme lookup is unavailable. */ }
+          const glyph = String.fromCodePoint(ref.codepoint);
+          return {
+            text: "",
+            // Preserve the DOM widget's 0.28em leading gap and approximately
+            // 1.41em icon box (1.25em minimum width plus horizontal padding).
+            cells: 1.69,
+            padLeft: 0.28,
+            key: [ref.kind, ref.family, ref.codepoint, color].join(":"),
+            draw: (cx: any, width: number, height: number) => {
+              cx.font = `normal ${Math.max(1, Math.round(height * 0.82))}px "${ref.family}"`;
+              cx.textAlign = "center";
+              cx.textBaseline = "middle";
+              cx.fillStyle = color;
+              cx.fillText(glyph, width / 2, height / 2);
+            },
+          };
+        }
         eq(other: any): boolean {
           return other?.ref?.kind === ref.kind && other?.ref?.name === ref.name &&
             other?.ref?.codepoint === ref.codepoint && other?.ref?.family === ref.family;
