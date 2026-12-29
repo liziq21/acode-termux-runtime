@@ -9,13 +9,14 @@ export type DstermLspMessageTransport = {
 export type DstermLspTransportHandle = {
   transport: DstermLspMessageTransport;
   ready: Promise<void>;
+  getSessionId(): string;
   dispose(): void;
 };
 
 const MAX_QUEUED_MESSAGES = 512;
 const MAX_QUEUED_MESSAGE_BYTES = 16 * 1024 * 1024;
 const CONNECT_ATTEMPT_TIMEOUT_MS = 5000;
-const RECONNECT_WINDOW_MS = 25_000;
+const INITIAL_CONNECT_WINDOW_MS = 25_000;
 
 function sleep(ms: number): Promise<void> {
   return new Promise(resolve => setTimeout(resolve, ms));
@@ -36,6 +37,7 @@ function websocketUrl(client: DstermClient, session: DstermLspSession): string {
 export function createDstermLspTransport(
   client: DstermClient,
   initialSession: DstermLspSession,
+  recoverSession?: () => Promise<DstermLspSession>,
 ): DstermLspTransportHandle {
   const listeners = new Set<(message: string) => void>();
   const outbound: string[] = [];
@@ -44,6 +46,7 @@ export function createDstermLspTransport(
   let disposed = false;
   let reconnecting = false;
   let connectionCount = 0;
+  let activeSession = initialSession;
   let readySettled = false;
   let resolveReady!: () => void;
   let rejectReady!: (error: Error) => void;
@@ -174,15 +177,29 @@ export function createDstermLspTransport(
   const reconnectLoop = async (useInitialSession: boolean): Promise<void> => {
     if (reconnecting || disposed) return;
     reconnecting = true;
-    const deadline = Date.now() + RECONNECT_WINDOW_MS;
+    const initialDeadline = Date.now() + INITIAL_CONNECT_WINDOW_MS;
     let attempt = 0;
     let first = useInitialSession;
     try {
-      while (!disposed && Date.now() < deadline) {
-        let session = initialSession;
+      while (!disposed) {
         try {
-          if (!first) session = await client.reconnectLspSession(initialSession.id);
-          if (await connectOnce(session)) {
+          if (!first) {
+            try {
+              activeSession = await client.reconnectLspSession(activeSession.id);
+            } catch (error) {
+              const message = error instanceof Error ? error.message : String(error);
+              if (recoverSession && /HTTP 404/.test(message)) {
+                console.warn("[DSTerm LSP] Existing server session no longer exists; starting a replacement session", {
+                  sessionId: activeSession.id,
+                });
+                activeSession = await recoverSession();
+              } else {
+                throw error;
+              }
+            }
+          }
+          first = false;
+          if (await connectOnce(activeSession)) {
             if (!readySettled) {
               readySettled = true;
               resolveReady();
@@ -191,24 +208,18 @@ export function createDstermLspTransport(
           }
         } catch (error) {
           console.warn("[DSTerm LSP] Reconnect attempt failed", {
-            sessionId: initialSession.id,
+            sessionId: activeSession.id,
             attempt: attempt + 1,
             error,
           });
         }
-        first = false;
         attempt += 1;
+        if (!readySettled && Date.now() >= initialDeadline) {
+          readySettled = true;
+          rejectReady(new Error("DSTerm LSP WebSocket did not become ready within the initial connection window."));
+          return;
+        }
         await sleep(Math.min(250 * (2 ** Math.min(attempt, 3)), 2000));
-      }
-      if (!disposed && !readySettled) {
-        readySettled = true;
-        rejectReady(new Error("DSTerm LSP WebSocket did not become ready within the reconnect window."));
-      } else if (!disposed) {
-        console.error("[DSTerm LSP] Reconnect window expired; the server session may have been reaped", {
-          sessionId: initialSession.id,
-          reconnectWindowMs: RECONNECT_WINDOW_MS,
-          attempts: attempt,
-        });
       }
     } finally {
       reconnecting = false;
@@ -231,7 +242,7 @@ export function createDstermLspTransport(
           outboundBytes + messageBytes > MAX_QUEUED_MESSAGE_BYTES) {
         const error = new Error("DSTerm LSP reconnect queue is full; refusing to silently drop an LSP message.");
         console.error("[DSTerm LSP]", error, {
-          sessionId: initialSession.id,
+          sessionId: activeSession.id,
           queueCapacity: MAX_QUEUED_MESSAGES,
           queuedMessages: outbound.length,
           queuedMessageBytes: outboundBytes,
@@ -255,6 +266,7 @@ export function createDstermLspTransport(
   return {
     transport,
     ready,
+    getSessionId: () => activeSession.id,
     dispose(): void {
       if (disposed) return;
       disposed = true;
