@@ -1,3 +1,11 @@
+## 0.1.83
+
+- Fix Flutter icon preview initialization: collect legacy decorations before installing the new StateField, avoiding a CodeMirror facet/field cyclic dependency.
+- Preserve legacy icon positions across document edits while keeping migration deduplication outside StateField initialization.
+- Append new log entries incrementally without replacing the entire log output, preserving scroll position during live updates.
+- Flush pending debug logs synchronously when the plugin is destroyed so the final debounced batch is not lost.
+- Bump plugin, package, and lockfile versions together.
+
 ## 0.1.82
 
 - Use a per-plugin-instance identity for preview widgets so a reloaded plugin can recognize decorations retained by an earlier instance without mistaking its own widgets for legacy ones.

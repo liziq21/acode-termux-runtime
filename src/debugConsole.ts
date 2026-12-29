@@ -56,6 +56,7 @@ export class DebugConsole {
   private originalConsole = new Map<DebugLevel, (...args: unknown[]) => void>();
   private persistTimer: ReturnType<typeof setTimeout> | null = null;
   private verboseLsp = false;
+  private renderedEntryCount = 0;
 
   constructor(private version: string) {
     try {
@@ -235,6 +236,7 @@ export class DebugConsole {
     this.originalConsole.clear();
     if(this.persistTimer)clearTimeout(this.persistTimer);
     this.persistTimer=null;
+    this.persistNow();
     this.container=null;this.panel=null;this.output=null;this.count=null;
     this.levelFilter=null;this.scopeFilter=null;this.searchInput=null;
     this.projectStatusElement=null;
@@ -244,14 +246,19 @@ export class DebugConsole {
     if(this.persistTimer)clearTimeout(this.persistTimer);
     this.persistTimer=setTimeout(()=>{
       this.persistTimer=null;
-      try{
-        let data=JSON.stringify(this.entries);
-        while(data.length>MAX_STORAGE_CHARS&&this.entries.length>20){
-          this.entries.splice(0,Math.ceil(this.entries.length/5));data=JSON.stringify(this.entries);
-        }
-        localStorage.setItem(STORAGE_KEY,data);
-      }catch{/* bounded in-memory buffer remains */}
+      this.persistNow();
     },400);
+  }
+
+  private persistNow(): void {
+    try{
+      let data=JSON.stringify(this.entries);
+      while(data.length>MAX_STORAGE_CHARS&&this.entries.length>20){
+        this.entries.splice(0,Math.ceil(this.entries.length/5));
+        data=JSON.stringify(this.entries);
+      }
+      localStorage.setItem(STORAGE_KEY,data);
+    }catch{/* bounded in-memory buffer remains */}
   }
 
   private captureConsole(): void {
@@ -280,7 +287,7 @@ export class DebugConsole {
       (!query||`${entry.time} ${entry.level} ${entry.scope} ${entry.message}`.toLowerCase().includes(query)));
   }
 
-  private render(): void {
+  private render(incremental = false): void {
     if(!this.output||!this.count)return;
     const scopes=[...new Set(this.entries.map(entry=>entry.scope))].sort();
     const selected=this.selectedScopes;
@@ -297,12 +304,26 @@ export class DebugConsole {
     }
     const visible=this.filteredEntries();
     this.count.textContent=`${visible.length}/${this.entries.length} 条`;
-    this.output.textContent=visible.map(entry=>
-      `[${entry.time}] [${entry.level.toUpperCase()}] [${entry.scope}] ${entry.message}`).join("\n");
+    const canAppend = incremental && visible.length === this.entries.length &&
+      this.renderedEntryCount === this.entries.length - 1;
+    if(canAppend){
+      const wasAtBottom=this.output.scrollHeight-this.output.scrollTop-this.output.clientHeight<24;
+      const entry=visible[visible.length-1];
+      const line=`[${entry.time}] [${entry.level.toUpperCase()}] [${entry.scope}] ${entry.message}`;
+      this.output.append(document.createTextNode((this.output.textContent?"\n":"")+line));
+      if(wasAtBottom)this.output.scrollTop=this.output.scrollHeight;
+    }else{
+      const wasAtBottom=this.output.scrollHeight-this.output.scrollTop-this.output.clientHeight<24;
+      const previousScrollTop=this.output.scrollTop;
+      this.output.textContent=visible.map(entry=>
+        `[${entry.time}] [${entry.level.toUpperCase()}] [${entry.scope}] ${entry.message}`).join("\n");
+      this.output.scrollTop=wasAtBottom?this.output.scrollHeight:previousScrollTop;
+    }
+    this.renderedEntryCount=this.entries.length;
   }
 
   private clear(): void {
-    this.entries=[];this.persist();this.render();
+    this.entries=[];this.renderedEntryCount=0;this.persist();this.render();
   }
 
   private async discoverTermuxSdk(): Promise<void> {
@@ -414,8 +435,9 @@ export class DebugConsole {
   log(level:DebugLevel,scope:string,...values:unknown[]):void{
     const message=values.map(safeString).join(" ");
     this.entries.push({time:new Date().toISOString(),level,scope,message});
-    if(this.entries.length>MAX_ENTRIES)this.entries.splice(0,this.entries.length-MAX_ENTRIES);
-    this.persist();this.render();
+    const trimmed=this.entries.length>MAX_ENTRIES;
+    if(trimmed)this.entries.splice(0,this.entries.length-MAX_ENTRIES);
+    this.persist();this.render(!trimmed);
   }
   debug(scope:string,...values:unknown[]):void{this.log("debug",scope,...values);}
   info(scope:string,...values:unknown[]):void{this.log("info",scope,...values);}

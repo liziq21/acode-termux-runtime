@@ -305,30 +305,62 @@ function detect(source: string): Ref[] {
   }
   return out;
 }
+function collectLegacyKeys(state: any): Set<string> {
+  const keys = new Set<string>();
+  // Inspect the existing state before installing our field. Reading this
+  // facet from StateField.create() would depend on the field's own provided
+  // facet and creates a CodeMirror cyclic dependency.
+  try {
+    for (const source of state.facet(cm.EditorView.decorations) ?? []) {
+      if (!source || typeof source === "function" || typeof source.iter !== "function") continue;
+      const cursor = source.iter();
+      while (cursor.value) {
+        const ref = cursor.value.spec?.widget?.ref;
+        if (ref && ref.owner !== PREVIEW_OWNER &&
+            (ref.kind === "Icons" || ref.kind === "Symbols") &&
+            typeof ref.name === "string") {
+          keys.add(cursor.from + ":" + ref.kind + "." + ref.name);
+        }
+        cursor.next();
+      }
+    }
+  } catch (error) {
+    logs.warn("flutter-icons", "Could not inspect legacy icon decorations before installation", describeError(error));
+  }
+  return keys;
+}
+
+function mapLegacyKeys(keys: Set<string>, changes: any): Set<string> {
+  const mapped = new Set<string>();
+  for (const key of keys) {
+    const match = /^(\\d+):(Icons|Symbols)\\.(.+)$/.exec(key);
+    if (!match) continue;
+    mapped.add(changes.mapPos(Number(match[1]), 1) + ":" + match[2] + "." + match[3]);
+  }
+  return mapped;
+}
+
 function makeExtension(): any {
   const refreshEffect = cm.StateEffect.define();
+  const legacyKeysByState = new WeakMap<object, Set<string>>();
+  let pendingLegacyKeys = new Set<string>();
   const field = cm.StateField.define({
-    create: (state: any) => buildDecorations(state),
-    update: (decorations: any, transaction: any) => transaction.docChanged || transaction.effects.some((effect: any) => effect.is(refreshEffect)) ? buildDecorations(transaction.state) : decorations,
+    create: (state: any) => {
+      const keys = pendingLegacyKeys;
+      pendingLegacyKeys = new Set<string>();
+      legacyKeysByState.set(state, keys);
+      return buildDecorations(state, keys);
+    },
+    update: (decorations: any, transaction: any) => {
+      let keys = legacyKeysByState.get(transaction.startState) ?? new Set<string>();
+      if (transaction.docChanged) keys = mapLegacyKeys(keys, transaction.changes);
+      legacyKeysByState.set(transaction.state, keys);
+      return transaction.docChanged || transaction.effects.some((effect: any) => effect.is(refreshEffect))
+        ? buildDecorations(transaction.state, keys) : decorations;
+    },
     provide: (f: any) => cm.EditorView.decorations.from(f),
   });
-  function buildDecorations(state: any): any {
-    const legacyKeys = new Set<string>();
-    // 0.1.80 appended a bare StateField. It may survive an in-place plugin
-    // update, so do not render a second glyph at the same reference.
-    try {
-      for (const source of state.facet(cm.EditorView.decorations) ?? []) {
-        if (!source || typeof source === "function" || typeof source.iter !== "function") continue;
-        const cursor = source.iter();
-        while (cursor.value) {
-          const ref = cursor.value.spec?.widget?.ref;
-          if (ref && ref.owner !== PREVIEW_OWNER && (ref.kind === "Icons" || ref.kind === "Symbols") && typeof ref.name === "string") {
-            legacyKeys.add(cursor.from + ":" + ref.kind + "." + ref.name);
-          }
-          cursor.next();
-        }
-      }
-    } catch { /* Fall back to normal rendering if a reduced CM build omits the facet. */ }
+  function buildDecorations(state: any, legacyKeys: Set<string>): any {
     const refs = detect(state.doc.toString()).filter(ref =>
       !legacyKeys.has(ref.to + ":" + ref.kind + "." + ref.name));
     const widgets = refs.map(ref => cm.Decoration.widget({
@@ -417,7 +449,7 @@ function makeExtension(): any {
     }).range(ref.to));
     return cm.Decoration.set(widgets, true);
   }
-  return { field, refreshEffect };
+  return { field, refreshEffect, setLegacyKeys: (keys: Set<string>) => { pendingLegacyKeys = keys; } };
 }
 const PREVIEW_OWNER = {};
 let compartment: any = null;
@@ -447,6 +479,7 @@ function installInEditor(view: any): boolean {
       syncFileSession(view);
       return false;
     }
+    extension.setLegacyKeys(collectLegacyKeys(view.state));
     view.dispatch({ effects: cm.StateEffect.appendConfig.of(compartment.of(extension.field)) });
     installedViews.add(view);
     syncFileSession(view);
