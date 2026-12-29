@@ -1,3 +1,9 @@
+## 0.1.69
+
+- Add opt-in inline previews for Flutter `Icons.*` and `material_symbols_icons` `Symbols.*` references in Dart source using CodeMirror decorations; source text is never modified.
+- Resolve icon codepoints and font files from the active Pub package configuration and Flutter SDK, and cache lookups for the current workspace.
+- Keep inline rendering disabled by default and release loaded font resources when the plugin unloads.
+
 ## 0.1.68
 
 - Add Dart format-on-save, enabled by default and configurable under Settings → Plugins → Termux Runtime.
