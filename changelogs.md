@@ -1,3 +1,11 @@
+## 0.1.104
+
+- Invalidate Acode's per-file language signature and cached preload when replacing the Dart mode under the unchanged `dart` language ID; the old native parser can no longer survive in a reused EditorState.
+- Reapply the active Dart file through Acode's `editorManager.reapplyActiveFile()` without switching files, and reassert the LSP-only mode if a later file switch exposes an older loader.
+- Bind semantic-token and Inlay Hints document URIs to the active pane's owning file, and reject stale editor/file combinations during tab transitions.
+- Restore the original Dart mode and rebuild the active editor state when the plugin unloads.
+- Bump plugin, package, and lockfile versions together.
+
 ## 0.1.103
 
 - Use an empty CodeMirror `StreamLanguage` wrapped in `LanguageSupport` for Dart instead of an empty extension array. This keeps Acode's language facet satisfied without emitting syntax-highlight tokens, avoiding repeated language reconfiguration while preserving the `dart` LSP language ID.

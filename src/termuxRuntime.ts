@@ -504,9 +504,19 @@ export function registerTermuxDartServer(lsp: LspApi): void {
     (lsp as any).clientManager?.getActiveClients?.() ?? [];
   const getDocumentUri = (view: any): string | null => {
     const manager = (globalThis as any).editorManager;
-    if (manager?.editor && manager.editor !== view) return null;
-    const file = manager?.activeFile;
-    return getTermuxDocumentUri(file?.uri ?? file?.file?.uri ?? null);
+    if (!manager || !view || manager.editor !== view) return null;
+
+    // Bind the URI to the file that actually owns this EditorView. During
+    // tab/pane transitions activeFile and the visible view can briefly differ;
+    // never send semantic-token requests for one file using another file's doc.
+    const pane = manager.activePane;
+    if (pane?.editor && pane.editor !== view) return null;
+    const file = pane?.activeFile ?? manager.activeFile;
+    if (!file || file.type !== "editor" || file.loading || file.loaded === false) return null;
+    if (manager.activeFile?.id && manager.activeFile.id !== file.id) return null;
+    if (pane?.activeFile?.id && pane.activeFile.id !== file.id) return null;
+
+    return getTermuxDocumentUri(file.uri ?? file.file?.uri ?? null);
   };
   const inlayHintsExtension = createTermuxInlayHintsExtension({
     getActiveClients,

@@ -502,12 +502,26 @@ export function startTermuxSemanticTokensEditorExtension(extension: {
   let disposed = false;
   const attach = (): void => {
     if (disposed) return;
+
     const editor = manager.editor;
-    if (!editor || !extension.getDocumentUri(editor)) return;
+    const pane = manager.activePane;
+    const file = pane?.activeFile ?? manager.activeFile;
+    if (!editor || !file || file.type !== "editor" || file.loading || file.loaded === false) return;
+    if (pane?.editor && pane.editor !== editor) return;
+    if (pane?.activeFile?.id && pane.activeFile.id !== file.id) return;
+    if (manager.activeFile?.id && manager.activeFile.id !== file.id) return;
+
+    // Re-check after reading the active file: an event callback may have been
+    // queued for the previous tab while Acode is applying the next EditorState.
+    const documentUri = extension.getDocumentUri(editor);
+    if (!documentUri || manager.editor !== editor ||
+        manager.activeFile?.id !== file.id ||
+        manager.activePane?.activeFile?.id !== file.id) return;
+
     const attached = extension.attachToEditor(editor);
     if (attached) {
       console.info("[Termux Runtime] Semantic-token editor extension attached", {
-        documentUri: extension.getDocumentUri(editor),
+        documentUri,
         documentLength: editor.state.doc.length,
       });
     }

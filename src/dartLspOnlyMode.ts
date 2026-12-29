@@ -2,6 +2,11 @@
  * Replace Acode's Dart syntax parser with an empty CodeMirror language
  * extension while preserving the canonical "dart" language name. LSP
  * Semantic Tokens then become the sole source of Dart syntax colors.
+ *
+ * Acode caches language extensions per EditorFile. Its current language
+ * signature contains the mode name and editor-extension signature, but not
+ * the language-loader identity. Re-registering a mode under the same name
+ * therefore does not invalidate an already-cached parser by itself.
  */
 type EditorLanguageMode = {
   name: string;
@@ -25,6 +30,16 @@ type EditorLanguagesApi = {
   unregister(name: string): void;
 };
 
+type EditorManagerApi = {
+  files?: any[];
+  activeFile?: any;
+  activePane?: { activeFile?: any; editor?: any } | null;
+  editor?: any;
+  reapplyActiveFile?: () => void;
+  on?: (event: string, listener: (file: any) => void) => void;
+  off?: (event: string, listener: (file: any) => void) => void;
+};
+
 let restoreMode: (() => void) | null = null;
 let emptyDartLanguageExtension: any = null;
 
@@ -34,8 +49,8 @@ function createEmptyDartLanguageExtension(): any {
   if (!language?.StreamLanguage?.define || !language?.LanguageSupport) {
     throw new Error("Acode's shared @codemirror/language module does not expose StreamLanguage and LanguageSupport");
   }
-  // A language facet without token tags satisfies Acode's language lifecycle
-  // while producing no syntax colors. Semantic Token decorations own colors.
+  // Keep a language facet so Acode's language lifecycle remains stable, but
+  // emit no token tags. The LSP Semantic Tokens renderer owns foregrounds.
   const parser = language.StreamLanguage.define({
     token: () => null,
   });
@@ -43,19 +58,81 @@ function createEmptyDartLanguageExtension(): any {
   return emptyDartLanguageExtension;
 }
 
-function reapplyModeToOpenDartFiles(manager: any): void {
+function isDartFile(file: any): boolean {
+  if (!file || file.type !== "editor") return false;
+  const name = String(file.filename ?? file.name ?? file.uri ?? "");
+  return /\.dart(?:$|[?#])/i.test(name);
+}
+
+/**
+ * Invalidate Acode's per-file language caches after changing a loader without
+ * changing the mode name. These fields are Acode's current CodeMirror cache
+ * bookkeeping; without clearing the language signature, shouldApplyLanguage
+ * can incorrectly reuse the old Dart parser.
+ */
+function invalidateCachedLanguage(file: any): void {
+  file.__cmLanguageSignature = null;
+  file.__cmLanguageReady = false;
+  file.__cmCachedLanguageExtension = null;
+  file.__cmCachedLanguageSignature = null;
+  file.__cmLastLanguage = null;
+  // A preload may still be resolving the original parser. It must not be
+  // consumed when Acode next applies this file's replacement language.
+  file.__cmPreloadedLanguage = null;
+}
+
+function applyDartMode(file: any, loader: () => any): boolean {
+  if (!isDartFile(file) || typeof file.setMode !== "function") return false;
+  const alreadyUsingLoader =
+    String(file.currentMode ?? "").toLowerCase() === "dart" &&
+    file.currentLanguageExtension === loader;
+  if (alreadyUsingLoader) return false;
+
+  file.setMode("dart", { recommend: false });
+  // setMode updates currentLanguageExtension and clears the extension cache,
+  // but Acode's shouldApplyLanguage also checks this separate signature.
+  invalidateCachedLanguage(file);
+  return true;
+}
+
+function reapplyActiveDartFile(manager: EditorManagerApi, expectedFileId?: unknown): void {
+  const activeFile = manager.activeFile;
+  const activePaneFile = manager.activePane?.activeFile;
+  if (!isDartFile(activeFile) ||
+      (expectedFileId != null && activeFile.id !== expectedFileId) ||
+      (activePaneFile && activePaneFile.id !== activeFile.id) ||
+      activeFile.loaded !== true || activeFile.loading) {
+    return;
+  }
+
+  if (typeof manager.reapplyActiveFile === "function") {
+    // Acode exposes this method on editorManager. It preserves the active
+    // file's session and asks Acode to rebuild the current EditorState using
+    // the newly selected language extension; it does not switch tabs/files.
+    manager.reapplyActiveFile();
+  } else {
+    console.warn("[Termux Runtime] Acode cannot immediately reapply the active Dart language mode; it will take effect on the next file switch");
+  }
+}
+
+function reapplyModeToOpenDartFiles(
+  manager: EditorManagerApi,
+  loader: () => any,
+): number {
   const files: any[] = Array.isArray(manager?.files) ? manager.files : [];
+  let changed = 0;
   for (const file of files) {
-    const name = String(file?.filename ?? file?.name ?? file?.uri ?? "");
-    if (!/\.dart(?:$|[?#])/i.test(name)) continue;
+    if (!isDartFile(file)) continue;
     try {
-      file.setMode?.("dart", { recommend: false });
+      if (applyDartMode(file, loader)) changed++;
     } catch (error) {
       console.warn("[Termux Runtime] Could not reapply Dart language mode", {
+        fileId: file?.id ?? null,
         error: error instanceof Error ? error.message : String(error),
       });
     }
   }
+  return changed;
 }
 
 export function startDartLspOnlyMode(): () => void {
@@ -74,6 +151,12 @@ export function startDartLspOnlyMode(): () => void {
     return () => {};
   }
 
+  const manager = (globalThis as any).editorManager as EditorManagerApi | undefined;
+  if (!manager) {
+    console.error("[Termux Runtime] Acode editorManager is unavailable; cannot invalidate cached Dart language states");
+    return () => {};
+  }
+
   const original = languages.get("dart") ?? languages.get("Dart");
   const originalSnapshot = original ? {
     name: original.name,
@@ -85,25 +168,39 @@ export function startDartLspOnlyMode(): () => void {
     loader: original.getExtension?.() ?? null,
   } : null;
 
-  // Acode's modelist lets later registrations take precedence. Keeping the
-  // name "dart" ensures its LSP resolver still selects the Dart server.
   languages.register(
     "dart",
     ["dart"],
     "Dart (LSP Semantic Tokens)",
     createEmptyDartLanguageExtension,
   );
-  const manager = (globalThis as any).editorManager;
-  reapplyModeToOpenDartFiles(manager);
+
+  const changedFiles = reapplyModeToOpenDartFiles(manager, createEmptyDartLanguageExtension);
+  // Rebuild only the active Dart editor. Inactive files retain their document,
+  // selection, and scroll state and will receive the replacement on next tab
+  // activation because their language signatures were invalidated.
+  reapplyActiveDartFile(manager);
+
+  const onSwitchFile = (file: any): void => {
+    if (!isDartFile(file)) return;
+    if (applyDartMode(file, createEmptyDartLanguageExtension)) {
+      const fileId = file.id;
+      setTimeout(() => reapplyActiveDartFile(manager, fileId), 0);
+    }
+  };
+  manager.on?.("switch-file", onSwitchFile);
+
   console.info("[Termux Runtime] Native Dart syntax highlighting disabled; LSP Semantic Tokens are the primary highlighter", {
     previousModeFound: !!originalSnapshot,
     languageId: "dart",
+    invalidatedOpenDartFiles: changedFiles,
   });
 
   let stopped = false;
   const restore = (): void => {
     if (stopped) return;
     stopped = true;
+    manager.off?.("switch-file", onSwitchFile);
     try {
       languages.unregister("dart");
       if (originalSnapshot) {
@@ -118,14 +215,16 @@ export function startDartLspOnlyMode(): () => void {
             ...(originalSnapshot.formatAs ? { formatAs: originalSnapshot.formatAs } : {}),
           },
         );
+        reapplyModeToOpenDartFiles(manager, originalSnapshot.loader ?? (() => []));
+        reapplyActiveDartFile(manager);
       }
-      reapplyModeToOpenDartFiles(manager);
       console.info("[Termux Runtime] Restored Acode's original Dart syntax mode");
     } catch (error) {
       console.error("[Termux Runtime] Could not restore Acode's original Dart syntax mode", error);
     }
     if (restoreMode === restore) restoreMode = null;
   };
+
   restoreMode = restore;
   return restore;
 }
