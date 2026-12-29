@@ -1,5 +1,6 @@
 import type { DebugConsole } from "./debugConsole";
 import { getTermuxPathForUri } from "./termuxRuntime";
+import { DstermClient, getDstermRuntimeOptions } from "./dstermClient";
 import { getAccessibleTermuxRoots, getEntryName, getEntryUrl } from "./projectDiscovery";
 
 type Fs = (url: string) => Promise<{ readFile(encoding?: string): Promise<string | ArrayBuffer>; lsDir?(): Promise<any[]> }>;
@@ -95,8 +96,21 @@ async function resolveFileUri(path: string): Promise<string | null> {
   return null;
 }
 async function readPath(path: string, encoding?: string): Promise<string | ArrayBuffer | null> {
-  // Use only Acode-granted document URIs here. DSTerm's workspace filesystem
-  // API is intentionally not enabled or widened just to read SDK assets.
+  // Termux private HOME/PREFIX files are not necessarily visible through Acode SAF.
+  // Reuse the authenticated DSTerm command channel without enabling /fs/*.
+  const runtimeOptions = getDstermRuntimeOptions();
+  if (runtimeOptions) {
+    try {
+      const bytes = await new DstermClient(runtimeOptions).readRuntimeFile(path);
+      if (encoding) return new TextDecoder().decode(bytes);
+      return bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength);
+    } catch (error) {
+      logs.warn("flutter-icons", "Could not read Termux file through authenticated DSTerm runtime", {
+        path, error: describeError(error),
+      });
+    }
+  }
+  // Keep Acode-granted SAF as a fallback for accessible shared-storage files.
   if (!fs) return null;
   const uri = await resolveFileUri(path);
   if (!uri) {
