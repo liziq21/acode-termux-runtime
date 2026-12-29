@@ -577,8 +577,13 @@ export function registerTermuxDartServer(lsp: LspApi): void {
   }
 }
 
-export function unregisterTermuxDartServer(lsp: LspApi): void {
+export async function unregisterTermuxDartServer(lsp: LspApi): Promise<void> {
   clearPendingEditorRestarts();
+  try {
+    await (lsp as any).clientManager?.disposeServer?.(DART_SERVER_ID);
+  } catch (error) {
+    console.error("[Termux Runtime] Failed to dispose active Dart LSP clients during plugin shutdown", error);
+  }
   lsp.servers.unregister(DART_SERVER_ID);
   lsp.unregisterRuntimeProvider(TERMUX_RUNTIME_ID);
 }
