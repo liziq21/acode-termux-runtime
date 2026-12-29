@@ -118,7 +118,7 @@ export function startProjectInspector(logs: DebugConsole): () => void {
         const optionsUri = getUriForPathFromRoot(project.uri, project.path, project.path + "/analysis_options.yaml");
         const optionsText = getText(await (await fs(optionsUri)).readFile("utf-8"));
         for (const exclusion of parseAnalysisExclusions(optionsText)) {
-          analysisExclusions.push(project.path.replace(/\/$/,"") + "/" + exclusion.replace(/^\//,""));
+          analysisExclusions.push(exclusion.startsWith("/") ? exclusion : project.path.replace(/\/$/,"") + "/" + exclusion.replace(/^\//,""));
         }
       } catch { /* analysis_options.yaml is optional */ }
     }
