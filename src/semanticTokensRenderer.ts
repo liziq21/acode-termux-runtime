@@ -55,9 +55,13 @@ export function createTermuxSemanticTokensExtension(options: SemanticRendererOpt
       const typeIndex = data[index + 3];
       const modifierBits = data[index + 4];
       // Validate in the decoding pass; avoid a separate full-array .every().
-      if (![deltaLine, deltaStart, length, typeIndex, modifierBits].every(
-        item => Number.isInteger(item) && item >= 0 && item <= 0xffffffff,
-      )) return null;
+      if (!Number.isInteger(deltaLine) || deltaLine < 0 || deltaLine > 0xffffffff ||
+          !Number.isInteger(deltaStart) || deltaStart < 0 || deltaStart > 0xffffffff ||
+          !Number.isInteger(length) || length < 0 || length > 0xffffffff ||
+          !Number.isInteger(typeIndex) || typeIndex < 0 || typeIndex > 0xffffffff ||
+          !Number.isInteger(modifierBits) || modifierBits < 0 || modifierBits > 0xffffffff) {
+        return null;
+      }
       if (deltaLine > 0) {
         lineNumber += deltaLine;
         character = deltaStart;
@@ -177,6 +181,15 @@ export function createTermuxSemanticTokensExtension(options: SemanticRendererOpt
         }
       }
 
+      hasSameRenderedData(doc: any, data: number[]): boolean {
+        const previous = this.lastRenderedData;
+        if (this.lastRenderedDoc !== doc || !previous || previous.length !== data.length) return false;
+        for (let index = 0; index < data.length; index++) {
+          if (previous[index] !== data[index]) return false;
+        }
+        return true;
+      }
+
       reportOnce(key: string, message: string, details: Record<string, unknown> = {}): void {
         if (this.lastStatus === key) return;
         this.lastStatus = key;
@@ -235,7 +248,7 @@ export function createTermuxSemanticTokensExtension(options: SemanticRendererOpt
             this.reportOnce("malformed-response", "Dart LSP returned malformed Semantic Tokens data");
             return;
           }
-          if (this.lastRenderedDoc === snapshotDoc && this.lastRenderedData === data) return;
+          if (this.hasSameRenderedData(snapshotDoc, data)) return;
           const decorations = buildDecorations(snapshotDoc, data, legend);
           if (decorations === null) {
             this.reportOnce("malformed-response", "Dart LSP returned malformed Semantic Tokens data");
