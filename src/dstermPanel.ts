@@ -12,7 +12,10 @@ export type DstermPanelLogger = {
   error(scope: string, message: string, ...args: unknown[]): void;
 };
 
-export function createDstermPanel(logs: DstermPanelLogger): { element: HTMLDivElement; destroy(): void } {
+export function createDstermPanel(
+  logs: DstermPanelLogger,
+  onRuntimeSettingsChanged?: () => Promise<void> | void,
+): { element: HTMLDivElement; destroy(): void } {
   const section = document.createElement("div");
   section.style.cssText = "display:flex;flex:none;flex-direction:column;gap:5px;padding:7px;border:1px solid var(--border-color, #8885);border-radius:6px;min-width:0;box-sizing:border-box;";
 
@@ -110,6 +113,7 @@ export function createDstermPanel(logs: DstermPanelLogger): { element: HTMLDivEl
 
   let disposed = false;
   let busy = false;
+  let restartTimer: ReturnType<typeof setTimeout> | null = null;
   const setBusy = (value: boolean) => {
     busy = value;
     for (const button of Array.from(actions.querySelectorAll("button"))) button.disabled = value;
@@ -121,18 +125,47 @@ export function createDstermPanel(logs: DstermPanelLogger): { element: HTMLDivEl
     allowUnauthenticated: unsafe.checked,
     allowTokenLoggingRisk: tokenSafe.checked,
   });
-  for (const input of [endpoint, token]) input.addEventListener("input", syncRuntimeOptions);
-  for (const input of [unsafe, tokenSafe]) input.addEventListener("change", syncRuntimeOptions);
+  const applyRuntimeSettings = (reason: string) => {
+    if (restartTimer) clearTimeout(restartTimer);
+    restartTimer = setTimeout(() => {
+      restartTimer = null;
+      if (!onRuntimeSettingsChanged) {
+        status.textContent = reason + "；将在下次创建 Dart LSP 连接时生效。";
+        return;
+      }
+      status.textContent = reason + " 正在清理旧 Dart LSP 并重新连接…";
+      Promise.resolve()
+        .then(() => onRuntimeSettingsChanged())
+        .then(() => {
+          if (!disposed) status.textContent = reason + " 当前 Dart LSP 已重新配置。";
+        })
+        .catch(error => {
+          const message = error instanceof Error ? error.message : String(error);
+          if (!disposed) status.textContent = "Dart LSP 重新配置失败：" + message;
+          logs.error("lsp-migration", "could not restart Dart LSP after runtime settings changed", error);
+        });
+    }, 250);
+  };
+  for (const input of [endpoint, token]) {
+    input.addEventListener("input", syncRuntimeOptions);
+    input.addEventListener("change", () => {
+      syncRuntimeOptions();
+      applyRuntimeSettings("DSTerm 连接参数已更新。");
+    });
+  }
+  for (const input of [unsafe, tokenSafe]) input.addEventListener("change", () => {
+    syncRuntimeOptions();
+    applyRuntimeSettings("DSTerm 安全设置已更新。");
+  });
   useDsterm.addEventListener("change", () => {
     syncRuntimeOptions();
     const enabled = useDsterm.checked;
-    const message = enabled
-      ? "已强制选择 DSTerm。下一次启动 Dart LSP 时只会连接 DSTerm；任何配置或连接错误都会直接显示，不会回退到 wslsp。当前已运行的 LSP 连接不会自动切换。"
-      : "已选择 wslsp。此设置只影响下一次新建 LSP 连接；当前连接不会自动切换。";
-    status.textContent = message;
+    applyRuntimeSettings(enabled
+      ? "已强制选择 DSTerm；新连接不会回退到 wslsp。"
+      : "已选择 wslsp。");
     logs.info("lsp-migration", "DSTerm route preference changed", {
       enabled,
-      appliesTo: "next LSP connection only",
+      appliesTo: "current and future Dart LSP connections",
       restartRequired: true,
     });
   });
@@ -255,6 +288,8 @@ export function createDstermPanel(logs: DstermPanelLogger): { element: HTMLDivEl
   section.append(heading, settings, actions, status, output);
   const destroy = () => {
     disposed = true;
+    if (restartTimer) clearTimeout(restartTimer);
+    restartTimer = null;
     token.value = "";
     section.replaceChildren();
   };
