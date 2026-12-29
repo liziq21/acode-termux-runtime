@@ -1,3 +1,9 @@
+## 0.1.76
+
+- Stop treating shell `test -r` as the file-read authority; attempt the bounded Base64 read directly so actual read errors are returned by the command.
+- Separate non-regular-file detection from read failures and preserve the underlying Base64 command error in DSTerm diagnostics.
+- Keep package, plugin manifest, and lockfile versions synchronized.
+
 ## 0.1.75
 
 - Fix authenticated Termux file reads by validating canonical paths against the HOME reported by DSTerm and the canonical Termux PREFIX, rather than relying on shell HOME/PREFIX variables.
