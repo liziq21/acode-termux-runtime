@@ -28,13 +28,6 @@ function semanticClassName(value: string): string {
   return value.replace(/([a-z0-9])([A-Z])/g, "$1-$2")
     .toLowerCase().replace(/[^a-z0-9-]/g, "-");
 }
-function isSemanticTokensResponse(value: unknown): value is { data: number[] } {
-  if (!value || typeof value !== "object") return false;
-  const data = (value as { data?: unknown }).data;
-  return Array.isArray(data) && data.length % 5 === 0 &&
-    data.every(item => Number.isInteger(item) && item >= 0 && item <= 0xffffffff);
-}
-
 export function createTermuxSemanticTokensExtension(options: SemanticRendererOptions): any {
   const acodeApi = (globalThis as any).acode;
   const state = acodeApi?.require?.("@codemirror/state");
@@ -47,47 +40,55 @@ export function createTermuxSemanticTokensExtension(options: SemanticRendererOpt
   const { Decoration, EditorView, ViewPlugin } = view;
   const setDecorations = StateEffect.define();
 
-  function buildDecorations(doc: any, data: number[], legend: SemanticTokenLegend): any {
+  function buildDecorations(doc: any, data: number[], legend: SemanticTokenLegend): any | null {
+    if (!Array.isArray(data) || data.length % 5 !== 0 || data.length > 500_000) return null;
     if (!data.length) return Decoration.none;
     const ranges: any[] = [];
+    const marks = new Map<string, any>();
     let lineNumber = 0;
     let character = 0;
     let previousEnd = -1;
-    const tokenCount = Math.min(data.length / 5, 100_000);
-    for (let index = 0; index < tokenCount * 5; index += 5) {
+    for (let index = 0; index < data.length; index += 5) {
       const deltaLine = data[index];
       const deltaStart = data[index + 1];
       const length = data[index + 2];
       const typeIndex = data[index + 3];
       const modifierBits = data[index + 4];
-      if (![deltaLine, deltaStart, length, typeIndex, modifierBits].every(Number.isInteger) ||
-          deltaLine < 0 || deltaStart < 0 || length <= 0) continue;
+      // Validate in the decoding pass; avoid a separate full-array .every().
+      if (![deltaLine, deltaStart, length, typeIndex, modifierBits].every(
+        item => Number.isInteger(item) && item >= 0 && item <= 0xffffffff,
+      )) return null;
       if (deltaLine > 0) {
         lineNumber += deltaLine;
         character = deltaStart;
       } else {
         character += deltaStart;
       }
-      if (lineNumber >= doc.lines || typeIndex < 0 ||
-          typeIndex >= legend.tokenTypes.length) continue;
+      if (lineNumber >= doc.lines || typeIndex >= legend.tokenTypes.length) continue;
       // LSP positions and CodeMirror offsets both use UTF-16 code units.
       // Never clamp malformed tokens into a different source range.
       const line = doc.line(lineNumber + 1);
-      if (character < 0 || character + length > line.length) continue;
+      if (character + length > line.length) continue;
       const from = line.from + character;
       const to = from + length;
       // Dart Analysis Server promises single-line, non-overlapping tokens.
       if (from < previousEnd || to > doc.length) continue;
-      const classes = [
-        "cm-dart-semantic-token",
-        "cm-dart-semantic-" + semanticClassName(legend.tokenTypes[typeIndex]),
-      ];
-      for (let bit = 0; bit < legend.tokenModifiers.length && bit < 32; bit++) {
-        if (((modifierBits >>> bit) & 1) !== 0) {
-          classes.push("cm-dart-semantic-mod-" + semanticClassName(legend.tokenModifiers[bit]));
+      const key = typeIndex + ":" + modifierBits;
+      let mark = marks.get(key);
+      if (!mark) {
+        const classes = [
+          "cm-dart-semantic-token",
+          "cm-dart-semantic-" + semanticClassName(legend.tokenTypes[typeIndex]),
+        ];
+        for (let bit = 0; bit < legend.tokenModifiers.length && bit < 32; bit++) {
+          if (((modifierBits >>> bit) & 1) !== 0) {
+            classes.push("cm-dart-semantic-mod-" + semanticClassName(legend.tokenModifiers[bit]));
+          }
         }
+        mark = Decoration.mark({ class: classes.join(" ") });
+        marks.set(key, mark);
       }
-      ranges.push(Decoration.mark({ class: classes.join(" ") }).range(from, to));
+      ranges.push(mark.range(from, to));
       previousEnd = to;
     }
     return ranges.length ? RangeSet.of(ranges, true) : Decoration.none;
@@ -99,13 +100,19 @@ export function createTermuxSemanticTokensExtension(options: SemanticRendererOpt
       timer: ReturnType<typeof setTimeout> | null = null;
       revision = 0;
       requestId = 0;
+      documentUri: string | null;
+      lastRenderedDoc: any = null;
+      lastRenderedData: number[] | null = null;
       destroyed = false;
       requestInFlight = false;
       refreshAfterRequest = false;
       retryDelay = 1000;
       lastStatus = "";
 
-      constructor(readonly editor: any) { this.schedule(0); }
+      constructor(readonly editor: any) {
+        this.documentUri = options.getDocumentUri(this.editor);
+        this.schedule(0);
+      }
 
       update(update: any): void {
         let received = false;
@@ -120,13 +127,27 @@ export function createTermuxSemanticTokensExtension(options: SemanticRendererOpt
         }
         if (received) this.decorations = next;
         else if (update.docChanged) this.decorations = this.decorations.map(update.changes);
-        if (update.docChanged) {
+
+        const nextUri = options.getDocumentUri(this.editor);
+        const uriChanged = nextUri !== this.documentUri;
+        if (uriChanged) {
+          this.documentUri = nextUri;
           this.revision++;
-          this.schedule(240);
+          this.requestId++;
+          this.decorations = Decoration.none;
+          this.lastRenderedDoc = null;
+          this.lastRenderedData = null;
+          // File switches are latency-sensitive: do not inherit edit debounce.
+          this.schedule(0);
+        } else if (update.docChanged) {
+          this.revision++;
+          this.lastRenderedDoc = null;
+          this.lastRenderedData = null;
+          this.schedule(100);
         }
       }
 
-      schedule(delay = 240): void {
+      schedule(delay = 100): void {
         if (this.destroyed) return;
         if (this.requestInFlight) {
           this.refreshAfterRequest = true;
@@ -208,12 +229,20 @@ export function createTermuxSemanticTokensExtension(options: SemanticRendererOpt
               this.findClient(uri) !== client) return;
 
           const data = response == null ? [] :
-            isSemanticTokensResponse(response) ? response.data : null;
+            typeof response === "object" && Array.isArray((response as any).data)
+              ? (response as { data: number[] }).data : null;
           if (data === null) {
             this.reportOnce("malformed-response", "Dart LSP returned malformed Semantic Tokens data");
             return;
           }
+          if (this.lastRenderedDoc === snapshotDoc && this.lastRenderedData === data) return;
           const decorations = buildDecorations(snapshotDoc, data, legend);
+          if (decorations === null) {
+            this.reportOnce("malformed-response", "Dart LSP returned malformed Semantic Tokens data");
+            return;
+          }
+          this.lastRenderedDoc = snapshotDoc;
+          this.lastRenderedData = data;
           // A private StateEffect refreshes decorations only; it carries no
           // document changes, selection changes, or EditorState replacement.
           this.editor.dispatch({ effects: setDecorations.of(decorations) });
