@@ -1,3 +1,10 @@
+## 0.1.101
+
+- Replace the one-color semantic-token fallback with type- and modifier-aware Dart semantic highlighting; unclassified and placeholder tokens retain Acode's syntax colors.
+- Advertise Dart Analysis Server's custom semantic token types and modifiers, and include privacy-safe per-type/modifier counts in the first response diagnostic.
+- Keep nested syntax spans inheriting semantic colors only when a semantic category explicitly overrides the foreground.
+- Bump plugin, package, and lockfile versions together.
+
 ## 0.1.98
 
 - Keep semantic-token capability diagnostics to one record per editor session instead of repeating them after every document edit.

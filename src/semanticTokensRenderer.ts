@@ -21,11 +21,16 @@ const TOKEN_TYPES = [
   "typeParameter", "parameter", "variable", "property", "enumMember",
   "event", "function", "method", "macro", "keyword", "modifier",
   "comment", "string", "number", "regexp", "operator", "decorator",
+  // Dart Analysis Server custom semantic token types.
+  "annotation", "boolean", "label", "source",
 ];
 
 const TOKEN_MODIFIERS = [
   "declaration", "definition", "readonly", "static", "deprecated",
   "abstract", "async", "modification", "documentation", "defaultLibrary",
+  // Dart Analysis Server custom semantic token modifiers.
+  "annotation", "control", "importPrefix", "label", "constructor",
+  "wildcard", "escape", "interpolation", "instance", "void",
 ];
 
 function tokenClassName(value: string): string {
@@ -61,13 +66,25 @@ export function createTermuxSemanticTokensExtension(options: SemanticRendererOpt
     doc: any,
     data: number[],
     legend: SemanticTokenLegend,
-  ): { decorations: any; count: number } {
+  ): {
+    decorations: any;
+    count: number;
+    tokenTypeCounts: Record<string, number>;
+    tokenModifierCounts: Record<string, number>;
+  } {
     if (!data.length || data.length % 5 !== 0 ||
         !Array.isArray(legend.tokenTypes) || !Array.isArray(legend.tokenModifiers)) {
-      return { decorations: Decoration.none, count: 0 };
+      return {
+        decorations: Decoration.none,
+        count: 0,
+        tokenTypeCounts: {},
+        tokenModifierCounts: {},
+      };
     }
 
     const ranges: any[] = [];
+    const tokenTypeCounts: Record<string, number> = {};
+    const tokenModifierCounts: Record<string, number> = {};
     let lineNumber = 0;
     let character = 0;
     const tokenLimit = Math.min(data.length / 5, 100_000);
@@ -97,11 +114,15 @@ export function createTermuxSemanticTokensExtension(options: SemanticRendererOpt
       const to = Math.min(line.to, from + length);
       if (from < line.from || from >= line.to || to <= from || to > doc.length) continue;
 
-      const type = tokenClassName(legend.tokenTypes[typeIndex]);
+      const tokenType = legend.tokenTypes[typeIndex];
+      const type = tokenClassName(tokenType);
+      tokenTypeCounts[tokenType] = (tokenTypeCounts[tokenType] ?? 0) + 1;
       const classes = ["cm-dart-semantic-token", `cm-dart-semantic-${type}`];
       for (let bit = 0; bit < legend.tokenModifiers.length && bit < 32; bit++) {
         if ((modifierBits & (1 << bit)) !== 0) {
-          classes.push(`cm-dart-semantic-mod-${tokenClassName(legend.tokenModifiers[bit])}`);
+          const modifier = legend.tokenModifiers[bit];
+          tokenModifierCounts[modifier] = (tokenModifierCounts[modifier] ?? 0) + 1;
+          classes.push(`cm-dart-semantic-mod-${tokenClassName(modifier)}`);
         }
       }
       ranges.push(Decoration.mark({ class: classes.join(" ") }).range(from, to));
@@ -110,6 +131,8 @@ export function createTermuxSemanticTokensExtension(options: SemanticRendererOpt
     return {
       decorations: ranges.length ? RangeSet.of(ranges, true) : Decoration.none,
       count: ranges.length,
+      tokenTypeCounts,
+      tokenModifierCounts,
     };
   }
 
@@ -291,6 +314,8 @@ export function createTermuxSemanticTokensExtension(options: SemanticRendererOpt
             console.info("[Termux Runtime] Semantic-token response applied to CodeMirror", {
               tokenCount: response.data.length / 5,
               decorationCount: result.count,
+              tokenTypeCounts: result.tokenTypeCounts,
+              tokenModifierCounts: result.tokenModifierCounts,
               documentLength: snapshotDoc.length,
               documentLines: snapshotDoc.lines,
             });
@@ -373,25 +398,48 @@ export function createTermuxSemanticTokensExtension(options: SemanticRendererOpt
 
     EditorView.baseTheme({
       ".cm-dart-semantic-token": { fontWeight: "inherit" },
-      // A generic semantic color guarantees Dart-specific token types
-      // unknown to this renderer's named palette remain visibly distinguished.
-      "&light .cm-dart-semantic-token": { color: "#356ac3" },
-      "&dark .cm-dart-semantic-token": { color: "#82b1ff" },
-      "&light .cm-dart-semantic-class, &light .cm-dart-semantic-type, &light .cm-dart-semantic-interface, &light .cm-dart-semantic-enum, &light .cm-dart-semantic-struct, &light .cm-dart-semantic-mixin, &light .cm-dart-semantic-extension, &light .cm-dart-semantic-type-alias, &light .cm-dart-semantic-type-parameter": { color: "#267f99" },
-      "&light .cm-dart-semantic-function, &light .cm-dart-semantic-method, &light .cm-dart-semantic-constructor, &light .cm-dart-semantic-static-method": { color: "#795e26" },
-      "&light .cm-dart-semantic-parameter, &light .cm-dart-semantic-property, &light .cm-dart-semantic-variable, &light .cm-dart-semantic-field, &light .cm-dart-semantic-local-variable, &light .cm-dart-semantic-top-level-variable, &light .cm-dart-semantic-static-field": { color: "#001080" },
-      "&light .cm-dart-semantic-enum-member, &light .cm-dart-semantic-enum-constant, &light .cm-dart-semantic-namespace, &light .cm-dart-semantic-annotation": { color: "#267f99" },
+      // Only semantic categories with an intentional palette override the
+      // syntax highlighter. Unknown and placeholder ("source") tokens retain
+      // Acode's native syntax colors instead of receiving one generic tint.
+      "&light .cm-dart-semantic-class, &light .cm-dart-semantic-type, &light .cm-dart-semantic-interface, &light .cm-dart-semantic-enum, &light .cm-dart-semantic-struct, &light .cm-dart-semantic-type-parameter, &light .cm-dart-semantic-namespace": { color: "#267f99" },
+      "&light .cm-dart-semantic-function, &light .cm-dart-semantic-method, &light .cm-dart-semantic-event": { color: "#795e26" },
+      "&light .cm-dart-semantic-parameter": { color: "#001080" },
+      "&light .cm-dart-semantic-variable": { color: "#0070c1" },
+      "&light .cm-dart-semantic-property, &light .cm-dart-semantic-enum-member": { color: "#af00db" },
+      "&light .cm-dart-semantic-boolean": { color: "#0000ff" },
+      "&light .cm-dart-semantic-annotation": { color: "#795e26", fontWeight: "600" },
+      "&light .cm-dart-semantic-label": { color: "#267f99" },
+      "&light .cm-dart-semantic-keyword": { color: "#af00db" },
+      "&light .cm-dart-semantic-mod-constructor": { color: "#267f99", fontWeight: "600" },
+      "&light .cm-dart-semantic-mod-instance": { fontStyle: "italic" },
+      "&light .cm-dart-semantic-mod-static": { fontWeight: "600" },
       "&light .cm-dart-semantic-mod-readonly": { fontStyle: "italic" },
+      "&light .cm-dart-semantic-mod-abstract": { fontStyle: "italic" },
       "&light .cm-dart-semantic-mod-deprecated": { textDecoration: "line-through" },
-      "&dark .cm-dart-semantic-class, &dark .cm-dart-semantic-type, &dark .cm-dart-semantic-interface, &dark .cm-dart-semantic-enum, &dark .cm-dart-semantic-struct, &dark .cm-dart-semantic-mixin, &dark .cm-dart-semantic-extension, &dark .cm-dart-semantic-type-alias, &dark .cm-dart-semantic-type-parameter": { color: "#4ec9b0" },
-      "&dark .cm-dart-semantic-function, &dark .cm-dart-semantic-method, &dark .cm-dart-semantic-constructor, &dark .cm-dart-semantic-static-method": { color: "#dcdcaa" },
-      "&dark .cm-dart-semantic-parameter, &dark .cm-dart-semantic-property, &dark .cm-dart-semantic-variable, &dark .cm-dart-semantic-field, &dark .cm-dart-semantic-local-variable, &dark .cm-dart-semantic-top-level-variable, &dark .cm-dart-semantic-static-field": { color: "#9cdcfe" },
-      "&dark .cm-dart-semantic-enum-member, &dark .cm-dart-semantic-enum-constant, &dark .cm-dart-semantic-namespace, &dark .cm-dart-semantic-annotation": { color: "#4ec9b0" },
+      "&light .cm-dart-semantic-mod-control": { color: "#af00db" },
+      "&light .cm-dart-semantic-mod-annotation": { fontWeight: "600" },
+      "&light .cm-dart-semantic-mod-wildcard": { opacity: "0.72" },
+      "&dark .cm-dart-semantic-class, &dark .cm-dart-semantic-type, &dark .cm-dart-semantic-interface, &dark .cm-dart-semantic-enum, &dark .cm-dart-semantic-struct, &dark .cm-dart-semantic-type-parameter, &dark .cm-dart-semantic-namespace": { color: "#4ec9b0" },
+      "&dark .cm-dart-semantic-function, &dark .cm-dart-semantic-method, &dark .cm-dart-semantic-event": { color: "#dcdcaa" },
+      "&dark .cm-dart-semantic-parameter": { color: "#9cdcfe" },
+      "&dark .cm-dart-semantic-variable": { color: "#4fc1ff" },
+      "&dark .cm-dart-semantic-property, &dark .cm-dart-semantic-enum-member": { color: "#c586c0" },
+      "&dark .cm-dart-semantic-boolean": { color: "#569cd6" },
+      "&dark .cm-dart-semantic-annotation": { color: "#dcdcaa", fontWeight: "600" },
+      "&dark .cm-dart-semantic-label": { color: "#4ec9b0" },
+      "&dark .cm-dart-semantic-keyword": { color: "#c586c0" },
+      "&dark .cm-dart-semantic-mod-constructor": { color: "#4ec9b0", fontWeight: "600" },
+      "&dark .cm-dart-semantic-mod-instance": { fontStyle: "italic" },
+      "&dark .cm-dart-semantic-mod-static": { fontWeight: "600" },
       "&dark .cm-dart-semantic-mod-readonly": { fontStyle: "italic" },
+      "&dark .cm-dart-semantic-mod-abstract": { fontStyle: "italic" },
       "&dark .cm-dart-semantic-mod-deprecated": { textDecoration: "line-through" },
-      // Syntax highlighting may create nested spans inside our mark. Force
-      // those inner spans to inherit the semantic token's foreground color;
-      // otherwise their more-specific syntax color hides the LSP color.
+      "&dark .cm-dart-semantic-mod-control": { color: "#c586c0" },
+      "&dark .cm-dart-semantic-mod-annotation": { fontWeight: "600" },
+      "&dark .cm-dart-semantic-mod-wildcard": { opacity: "0.72" },
+      // Nested syntax spans must inherit the semantic color when a semantic
+      // category deliberately overrides it; unstyled tokens inherit Acode's
+      // existing foreground because the outer mark has no color declaration.
       "&light .cm-dart-semantic-token *": { color: "inherit" },
       "&dark .cm-dart-semantic-token *": { color: "inherit" },
     }),
