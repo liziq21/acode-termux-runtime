@@ -5,6 +5,7 @@
 - Serialize in-flight Inlay Hints requests per document and coalesce superseded queued requests, preventing viewport churn from piling up concurrent analysis requests.
 - Restart the active Acode LSP client through editorManager.restartLsp() after a session becomes invalid, and log Runtime Provider start lifecycle context.
 - Expose the active DSTerm Session ID in client and Inlay diagnostics so logs distinguish a real DSTerm transport from a stale or differently routed Dart client.
+- Track multiple Dart clients independently in diagnostics and defer session recovery until the affected editor becomes active, then restart it automatically.
 - Bump plugin, package, and lockfile versions together.
 
 ## 0.1.51
