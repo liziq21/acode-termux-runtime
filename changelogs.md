@@ -1,3 +1,11 @@
+## 0.1.67
+
+- Retire the Jobians wslsp fallback entirely; DSTerm is now the only Runtime Provider transport for this plugin. Remove the obsolete opt-in switch and legacy localStorage route preference.
+- Parse pubspec.yaml and analysis_options.yaml with a real YAML parser, correctly handling nested analyzer exclusions, dependency maps, SDK constraints, and Pub Workspace member lists.
+- Match Dart-Code's package_config semantics when resolving the Flutter package's rootUri + packageUri, including root URIs without a trailing slash.
+- Reuse SAF directory-entry URL/name resolution for package_config.json; preserve real packages named build while pruning generated build output, deduplicate queued folders, and enforce scan limits.
+- Keep plugin, package, manifest, and lockfile versions synchronized.
+
 ## 0.1.66
 
 - Fix the native plugin settings type mismatch that prevented the TypeScript typecheck from completing.
