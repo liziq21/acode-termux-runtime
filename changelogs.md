@@ -1,3 +1,9 @@
+## 0.1.73
+
+- Verify the DSTerm wire-protocol compatibility range and advertised LSP capability before starting a Dart LSP session; fail with an actionable message instead of using an incompatible daemon.
+- Announce the plugin's supported DSTerm protocol level through the standard `X-DS-Protocol` request header.
+- Keep package, plugin manifest, and lockfile versions synchronized.
+
 ## 0.1.72
 
 - Remove the redundant DSTerm `/runtime/read-file` endpoint and its plugin client method; keep file access within Acode-granted SAF URIs rather than adding a parallel filesystem surface.
