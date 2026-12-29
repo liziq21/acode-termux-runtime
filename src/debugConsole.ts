@@ -66,7 +66,7 @@ export class DebugConsole {
       const saved = localStorage.getItem(STORAGE_KEY);
       if (saved) this.entries = (JSON.parse(saved) as DebugEntry[])
         .filter(entry => {
-          if (entry.scope === "lsp-transport" && entry.level !== "warn" && entry.level !== "error") return false;
+          if (entry.scope === "lsp-transport" && entry.level !== "warn" && entry.level !== "error" && !entry.message.startsWith("LSP request superseded")) return false;
           if (entry.scope === "project" && /Workspace classified|Workspace discovery (started|stopped)/.test(entry.message)) return false;
           return true;
         })
