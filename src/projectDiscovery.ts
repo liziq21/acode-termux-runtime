@@ -9,7 +9,7 @@ export type ProjectFolder = {
   depth: number;
 };
 
-type FsEntry = {
+export type FsEntry = {
   name?: string;
   url?: string;
   isDirectory?: boolean;
@@ -121,13 +121,13 @@ function getRoots(activeUri:string,addedFolders:Array<{url:string}>):Array<{path
   return [...roots.values()].filter(root=>!!root.uri);
 }
 
-function entryUrl(entry:FsEntry):string|null {
+export function getEntryUrl(entry:FsEntry):string|null {
   return entry.url??entry.stat?.url??null;
 }
-function entryName(entry:FsEntry):string|null {
+export function getEntryName(entry:FsEntry):string|null {
   if(entry.name)return entry.name;
   if(entry.stat?.name)return entry.stat.name;
-  const path=getTermuxPathForUri(entryUrl(entry)??"");
+  const path=getTermuxPathForUri(getEntryUrl(entry)??"");
   if(path)return path.split("/").filter(Boolean).pop()??null;
   const url=entryUrl(entry);
   if(url){
@@ -140,11 +140,11 @@ function entryName(entry:FsEntry):string|null {
   return null;
 }
 function findEntry(entries:FsEntry[],name:string):FsEntry|undefined {
-  return entries.find(entry=>entryName(entry)?.toLowerCase()===name.toLowerCase());
+  return entries.find(entry=>getEntryName(entry)?.toLowerCase()===name.toLowerCase());
 }
 async function hasFlutterSdkMarkers(fs:FileSystem,entries:FsEntry[]):Promise<boolean>{
   const bin=findEntry(entries,"bin");
-  const binUrl=bin&&isDirectory(bin)?entryUrl(bin):null;
+  const binUrl=bin&&isDirectoryEntry(bin)?entryUrl(bin):null;
   if(!binUrl)return false;
   try{
     const binEntries=await(await fs(binUrl)).lsDir?.()??[];
@@ -158,7 +158,7 @@ async function hasFlutterSdkMarkers(fs:FileSystem,entries:FsEntry[]):Promise<boo
     return !!dartSdk&&isDirectory(dartSdk);
   }catch{return false;}
 }
-function isDirectory(entry:FsEntry):boolean {
+export function isDirectoryEntry(entry:FsEntry):boolean {
   return entry.isDirectory===true||entry.stat?.isDirectory===true;
 }
 function shouldSkipDirectory(name:string):boolean {
@@ -177,7 +177,7 @@ export async function discoverProjects(
   // Use the exact child URLs returned by Acode for file metadata reads. Do not
   // synthesize sibling document URIs from a SAF tree URI.
   const queue=roots.map(root=>({...root,depth:1}));
-  const visited=new Set<string>();
+  const visited=new Set<string>();\n  const scheduled=new Set(roots.map(root=>normalizePath(root.path)));
   const projects:ProjectFolder[]=[];
   let scanned=0,listed=0,listedEntries=0,emptyListings=0,listFailures=0,pubspecReadFailures=0,entriesWithoutNames=0;
   let pubspecEntriesFound=0,pubspecEntryUriMissing=0,pubspecFilesFound=0,pubspecFilesEmpty=0,pubspecReadSucceeded=0;
@@ -186,7 +186,7 @@ export async function discoverProjects(
   const failureSamples:string[]=[];
 
   while(queue.length&&scanned<MAX_DIRECTORIES&&projects.length<MAX_PROJECTS){
-    const batch=queue.splice(0,8);
+    const batch=queue.splice(0,Math.min(8,MAX_DIRECTORIES-scanned));
     const results=await Promise.all(batch.map(async item=>{
       const path=normalizePath(item.path);
       if(visited.has(path))return null;
@@ -197,7 +197,7 @@ export async function discoverProjects(
         if(typeof directory.lsDir!=="function")throw new Error("Acode fs object has no lsDir()");
         entries=await directory.lsDir();listed++;listedEntries+=entries.length;if(entries.length===0)emptyListings++;
         const names=entries.map(entryName).filter((name):name is string=>!!name);
-        if(item.depth===1)rootEntryNames=names.slice(0,80);
+        if(item.depth===1&&rootEntryNames.length===0)rootEntryNames=names.slice(0,80);
         pubspecNameCandidates+=names.filter(name=>name.toLowerCase().includes("pubspec")).length;
       }catch(error){
         listFailures++;
@@ -206,7 +206,7 @@ export async function discoverProjects(
 
       let pubspec:string|null=null;
       const pubspecEntry=findEntry(entries,"pubspec.yaml");
-      if(pubspecEntry){
+      if(pubspecEntry&&isFileEntry(pubspecEntry)){
         pubspecEntriesFound++;
         const pubspecUri=entryUrl(pubspecEntry);
         if(!pubspecUri){
@@ -227,7 +227,7 @@ export async function discoverProjects(
           }
         }
       }
-      const hasFlutterCreate=!!findEntry(entries,"flutter.create");
+      const flutterCreateEntry=findEntry(entries,"flutter.create");\n       const hasFlutterCreate=!!flutterCreateEntry&&isFileEntry(flutterCreateEntry);
       const sdkMarkersFound=await hasFlutterSdkMarkers(fs,entries);
       return {...item,path,pubspec,hasFlutterCreate,hasFlutterSdkMarkers:sdkMarkersFound,entries};
     }));
@@ -253,7 +253,7 @@ export async function discoverProjects(
   }
 
   log("Workspace project scan completed",{
-    scannerVersion:"0.1.22",activePath:getTermuxPathForUri(activeUri)||null,rootEntryNames,pubspecNameCandidates,
+    scannerVersion:"0.1.67",activePath:getTermuxPathForUri(activeUri)||null,rootEntryNames,pubspecNameCandidates,
     roots:roots.map(root=>({path:root.path,uriScheme:(()=>{try{return new URL(root.uri).protocol;}catch{return "invalid";}})()})),
     scannedDirectories:scanned,listedDirectories:listed,listedEntries,emptyDirectoryListings:emptyListings,listFailures,pubspecReadFailures,entriesWithoutNames,
     pubspecEntriesFound,pubspecEntryUriMissing,pubspecFilesFound,pubspecFilesEmpty,pubspecReadSucceeded,
