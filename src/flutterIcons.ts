@@ -159,9 +159,10 @@ function detect(source: string): Ref[] {
   return out;
 }
 function makeExtension(): any {
+  const refreshEffect = cm.StateEffect.define();
   const field = cm.StateField.define({
     create: (state: any) => buildDecorations(state),
-    update: (decorations: any, transaction: any) => transaction.docChanged ? buildDecorations(transaction.state) : decorations,
+    update: (decorations: any, transaction: any) => transaction.docChanged || transaction.effects.some((effect: any) => effect.is(refreshEffect)) ? buildDecorations(transaction.state) : decorations,
     provide: (f: any) => cm.EditorView.decorations.from(f),
   });
   function buildDecorations(state: any): any {
@@ -187,7 +188,7 @@ function makeExtension(): any {
     }).range(ref.to));
     return cm.Decoration.set(widgets, true);
   }
-  return field;
+  return { field, refreshEffect };
 }
 let installedView: any = null;
 let extension: any = null;
@@ -197,8 +198,9 @@ function attachToView(): void {
   const view = manager.editor;
   if (view === installedView && extension) return;
   installedView = view;
-  extension = makeExtension();
-  try { view.dispatch({ effects: cm.StateEffect.appendConfig.of(extension) }); }
+  const created = makeExtension();
+  extension = created;
+  try { view.dispatch({ effects: cm.StateEffect.appendConfig.of(created.field) }); }
   catch (error) { logs.warn("flutter-icons", "Could not attach CodeMirror icon decorations", error); }
 }
 async function refresh(): Promise<void> {
@@ -208,7 +210,7 @@ async function refresh(): Promise<void> {
   attachToView();
   const view = manager?.editor;
   if (view?.dispatch && extension) {
-    try { view.dispatch({ effects: cm.StateEffect.reconfigure.of([extension]) }); } catch { /* existing field remains active */ }
+    try { view.dispatch({ effects: extension.refreshEffect.of(null) }); } catch { /* editor may have been replaced */ }
   }
 }
 function schedule(): void {
