@@ -1,3 +1,8 @@
+## 0.1.60
+
+- Install the Inlay request scheduler before reconfiguring an already-open Dart editor, ensuring the first native Inlay request is covered during plugin startup.
+- Bump plugin, package, and lockfile versions together.
+
 ## 0.1.59
 
 - Reconfigure an already-open Dart editor when the plugin registers its Runtime Provider, preventing a pre-existing ClientState from continuing on the old runtime until the file is reopened.
