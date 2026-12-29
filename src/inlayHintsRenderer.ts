@@ -50,7 +50,7 @@ export function createTermuxInlayHintsExtension(options: InlayRendererOptions): 
     throw new Error("Acode shared CodeMirror modules are unavailable; cannot install the Termux Inlay Hints renderer.");
   }
 
-  const { StateEffect, StateField, RangeSet, MapMode } = state;
+  const { StateEffect, RangeSet, MapMode } = state;
   const { Decoration, EditorView, ViewPlugin, WidgetType } = view;
   const setHints = StateEffect.define();
 

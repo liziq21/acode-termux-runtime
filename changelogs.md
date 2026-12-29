@@ -1,3 +1,9 @@
+## 0.1.93
+
+- Remove the obsolete one-time migration that enabled Acode's native Inlay Hints for the Termux server; the plugin-owned renderer is now the sole renderer, avoiding duplicate decorations from a persisted native override.
+- Remove the unused StateField import from the optimized renderer.
+- Bump plugin, package, and lockfile versions together.
+
 ## 0.1.92
 
 - Remove investigation-only Inlay Hints DOM/client polling and transport/editor instrumentation; keep normal LSP behavior free of diagnostic observers.

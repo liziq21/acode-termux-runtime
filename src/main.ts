@@ -1,6 +1,5 @@
 import plugin from "../plugin.json";
 import { createDebugConsole } from "./debugConsole";
-import { migrateLegacyInlayHintsSetting } from "./lspSettingsMigration";
 import { startProjectInspector } from "./projectInspector";
 import { startFlutterIcons, setFlutterIconsInlineEnabled } from "./flutterIcons";
 import { startFormatOnSave, setFormatOnSaveEnabled } from "./formatOnSave";
@@ -163,13 +162,6 @@ class AcodePlugin {
     }
 
     setRuntimeUi({ toast, alert });
-    try {
-      const settings = acode.require("settings");
-      const migrationMessage = await migrateLegacyInlayHintsSetting(settings);
-      logs.info("settings", migrationMessage);
-    } catch (error) {
-      logs.error("settings", "could not migrate the saved Inlay Hints setting; manifest default remains enabled", error);
-    }
     applyDstermSettings();
     registerTermuxDartServer(lsp);
     // Acode may restore the previous editor after plugin initialization.
