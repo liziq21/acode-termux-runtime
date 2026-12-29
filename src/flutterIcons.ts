@@ -56,13 +56,13 @@ async function resolveFileUri(path: string): Promise<string | null> {
   const addedFolders = ((globalThis as any).addedFolder ?? []) as Array<{ url: string }>;
   const roots = getAccessibleTermuxRoots(activeUri, addedFolders)
     .filter(root => target === normalize(root.path) ||
-      target.startsWith(normalize(root.path).replace(/\\/$/, "") + "/"))
+      target.startsWith(normalize(root.path).replace(/\/$/, "") + "/"))
     .sort((a, b) => b.path.length - a.path.length);
   for (const root of roots) {
     let currentPath = normalize(root.path);
     let currentUri = root.uri;
     if (currentPath === target) return currentUri;
-    const relative = target.slice(currentPath.replace(/\\/$/, "").length).split("/").filter(Boolean);
+    const relative = target.slice(currentPath.replace(/\/$/, "").length).split("/").filter(Boolean);
     let failed = false;
     for (const segment of relative) {
       const cachedChild = resolvedUris.get(currentPath + "/" + segment);
