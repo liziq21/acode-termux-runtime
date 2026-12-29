@@ -99,6 +99,10 @@ export function setDstermRuntimeOptions(options: DstermRuntimeOptions | null): v
   }
 }
 
+export function hasDstermSecretStorage(): boolean {
+  return secretStore !== null;
+}
+
 export function getDstermStoredToken(): string {
   return persistedToken;
 }
