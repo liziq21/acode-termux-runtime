@@ -10,6 +10,8 @@ type CM = { StateField: any; StateEffect: any; Decoration: any; EditorView: any;
 const SERVER_ID = "dart-termux";
 const MAX_SCAN_CHARS = 250_000;
 const DEBOUNCE_MS = 180;
+const PACKAGE_CONFIG_FOUND_TTL_MS = 30_000;
+const PACKAGE_CONFIG_MISSING_TTL_MS = 8_000;
 let enabled = true;
 let inlineEnabled = false;
 let stopped = false;
@@ -36,6 +38,13 @@ function normalize(path: string): string {
   return "/" + parts.join("/");
 }
 const resolvedUris = new Map<string, string>();
+type PackageConfigResult = { path: string; packages: Array<{ name: string; rootUri: string }> } | null;
+const packageConfigCache = new Map<string, { expiresAt: number; result: PackageConfigResult }>();
+function isTermuxPrivatePath(path: string): boolean {
+  const normalized = normalize(path);
+  return normalized === "/data/data/com.termux/files" ||
+    normalized.startsWith("/data/data/com.termux/files/");
+}
 function getRuntimeClient(): DstermClient | null {
   const options = getDstermRuntimeOptions();
   if (!options) { runtimeClient = null; runtimeClientKey = ""; return null; }
@@ -120,15 +129,22 @@ async function readPath(path: string, encoding?: string): Promise<string | Array
       const message = describeError(error);
       // Missing ancestor .dart_tool candidates are expected while walking up
       // from a Pub Workspace member; keep the console focused on real failures.
-      if (!message.includes("No such file or directory") && !message.includes("command exited 3")) {
+      const expectedMissingCandidate =
+        message.includes("No such file or directory") ||
+        message.includes("command exited 3") ||
+        message.includes("__TR_FILE_ERROR__not_a_regular_file") ||
+        message.includes("command exited 4");
+      if (!expectedMissingCandidate) {
         logs.warn("flutter-icons", "Could not read Termux file through authenticated DSTerm runtime", {
           path, error: message,
         });
       }
     }
   }
-  // Keep Acode-granted SAF as a fallback for accessible shared-storage files.
-  if (!fs) return null;
+  // Acode SAF cannot enumerate Termux's private HOME/PREFIX tree reliably.
+  // Do not retry the same private path through SAF after the authenticated
+  // runtime has already established that this candidate is absent.
+  if (isTermuxPrivatePath(path) || !fs) return null;
   const uri = await resolveFileUri(path);
   if (!uri) {
     logs.warn("flutter-icons", "Could not resolve Termux file through granted Acode directory entries", {
@@ -158,17 +174,28 @@ function resolveRootUri(rootUri: string, configPath: string): string | null {
     return normalize(pathDir(configPath) + "/" + decodeURIComponent(rootUri));
   } catch { return null; }
 }
-async function findPackageConfig(activePath: string): Promise<{ path: string; packages: Array<{name:string;rootUri:string}> } | null> {
+async function findPackageConfig(activePath: string): Promise<PackageConfigResult> {
+  const cached = packageConfigCache.get(activePath);
+  if (cached && cached.expiresAt > Date.now()) return cached.result;
+
   let dir = pathDir(activePath);
+  let result: PackageConfigResult = null;
   for (let i = 0; i < 14; i++) {
     const configPath = dir + "/.dart_tool/package_config.json";
     const raw = await readPath(configPath, "utf-8");
-    if (raw) return { path: configPath, packages: parsePackageConfig(text(raw)) };
+    if (raw) {
+      result = { path: configPath, packages: parsePackageConfig(text(raw)) };
+      break;
+    }
     const parent = pathDir(dir);
     if (parent === dir || parent === "/") break;
     dir = parent;
   }
-  return null;
+  packageConfigCache.set(activePath, {
+    expiresAt: Date.now() + (result ? PACKAGE_CONFIG_FOUND_TTL_MS : PACKAGE_CONFIG_MISSING_TTL_MS),
+    result,
+  });
+  return result;
 }
 async function loadFont(family: string, path: string): Promise<boolean> {
   if (packageFonts.has(family)) return true;
@@ -186,7 +213,10 @@ async function loadFont(family: string, path: string): Promise<boolean> {
 async function loadMaps(): Promise<void> {
   const activeUri = manager?.activeFile?.uri;
   const activePath = typeof activeUri === "string" ? getTermuxPathForUri(activeUri) : null;
-  if (!activePath) { logs.warn("flutter-icons", "Active editor URI is not a readable Termux path", { uri: activeUri ?? null }); return; }
+  if (!activePath) return;
+  // Icon references are Dart syntax. Avoid probing the workspace filesystem
+  // whenever the active editor is a JS/TS/other non-Dart file.
+  if (!activePath.toLowerCase().endsWith(".dart")) return;
   const config = await findPackageConfig(activePath);
   if (!config) { logs.warn("flutter-icons", "Could not locate .dart_tool/package_config.json from active Dart file", { activePath }); return; }
   const key = config.path + ":" + config.packages.map(p => p.name + "=" + p.rootUri).join("|");
@@ -584,7 +614,13 @@ export function startFlutterIcons(l: DebugConsole): () => void {
   }
   compartment = new cm.Compartment();
   extension = makeExtension();
-  const listener = () => schedule();
+  const listener = (file?: any) => {
+    if (file?.filename?.toLowerCase?.().endsWith(".dart") ||
+        file?.uri?.toLowerCase?.().includes(".dart_tool/package_config.json")) {
+      packageConfigCache.clear();
+    }
+    schedule();
+  };
   for (const event of ["switch-file", "file-loaded", "new-file", "save-file"]) manager?.on?.(event, listener);
   void refresh();
   logs.info("flutter-icons", "Flutter icon preview initialized", { inlineEnabled, hasActiveFile: !!manager?.activeFile, hasEditor: !!manager?.editor, filesystemApi: !!fs });
@@ -611,7 +647,7 @@ export function startFlutterIcons(l: DebugConsole): () => void {
     }
     installedViews.clear();
     for (const face of fontFaces) { try { document.fonts.delete(face); } catch { /* ignore */ } }
-    fontFaces = []; packageFonts.clear(); builtins.clear(); symbols.clear(); resolvedUris.clear();
+    fontFaces = []; packageFonts.clear(); builtins.clear(); symbols.clear(); resolvedUris.clear(); packageConfigCache.clear();
     compartment = null; extension = null;
     logs.info("flutter-icons", "Flutter icon preview resources released");
   };

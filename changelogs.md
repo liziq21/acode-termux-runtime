@@ -1,3 +1,11 @@
+## 0.1.94
+
+- Stop probing Termux private HOME/PREFIX files through Acode SAF after the authenticated DSTerm read path; expected missing .dart_tool ancestor candidates no longer emit WARN logs.
+- Cache successful and unsuccessful package-config lookups briefly to avoid repeating the same upward filesystem probes on editor refreshes; invalidate on Dart file and package-config events.
+- Run Flutter icon metadata discovery only for active Dart files, not JS/TS or other workspace files.
+- Demote the expected non-Dart-active-file/outside-Dart-package project state from WARN to INFO; retain WARN diagnostics for Dart files that genuinely fail project discovery.
+- Bump plugin, package, and lockfile versions together.
+
 ## 0.1.93
 
 - Remove the obsolete one-time migration that enabled Acode's native Inlay Hints for the Termux server; the plugin-owned renderer is now the sole renderer, avoiding duplicate decorations from a persisted native override.

@@ -137,11 +137,20 @@ export function startProjectInspector(logs: DebugConsole): () => void {
       const diagnosticKey = `none:${activePath}:${classified.length}`;
       if (lastClassificationKey !== diagnosticKey) {
         lastClassificationKey = diagnosticKey;
-        logs.warn("project", "Active file is not inside a discovered Dart/Flutter package", {
+        const details = {
           activePath, activeFile: fileName, workspaceRoots: rootRefs.map(root=>root.path),
           discoveredProjects: classified.map(project=>({path:project.path,kind:project.kind})),
-          hint: "检查扫描汇总中的 listFailures、pubspecReadFailures、roots 和 failureSamples；如果扫描目录为 0，检查 Acode 工作区文件夹与 SAF 授权。",
-        });
+        };
+        if (isDartFile) {
+          logs.warn("project", "Active Dart file is not inside a discovered Dart/Flutter package", {
+            ...details,
+            hint: "检查扫描汇总中的 listFailures、pubspecReadFailures、roots 和 failureSamples；如果扫描目录为 0，检查 Acode 工作区文件夹与 SAF 授权。",
+          });
+        } else {
+          // Mixed-language workspaces commonly have JS/TS tooling files at
+          // their root; this is informational, not a project-discovery failure.
+          logs.info("project", "Active non-Dart file is outside discovered Dart/Flutter packages", details);
+        }
       }
       logs.setProjectStatus({
         title:classified.length ? "已发现 Dart / Flutter 项目" : (isDartFile ? "Dart 文件 · 未发现 Package" : "未识别到 Dart / Flutter 项目"),
