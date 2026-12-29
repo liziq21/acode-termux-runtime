@@ -5,7 +5,7 @@ import { startEditorDiagnostics } from "./editorDiagnostics";
 import { startInlayHintsDiagnostics } from "./inlayDiagnostics";
 import { startTransportDiagnostics } from "./transportDiagnostics";
 import { startProjectInspector } from "./projectInspector";
-import { isActiveDartEditorDocument, registerTermuxDartServer, restartTermuxDartLsp, setRuntimeUi, unregisterTermuxDartServer } from "./termuxRuntime";
+import { registerTermuxDartServer, restartTermuxDartLspWhenReady, setRuntimeUi, unregisterTermuxDartServer } from "./termuxRuntime";
 import { initializeDstermSecretStorage, setDstermRuntimeOptions } from "./dstermClient";
 
 type SidebarAppsApi = {
@@ -54,18 +54,20 @@ class AcodePlugin {
     registerTermuxDartServer(lsp);
     this.stopEditorDiagnostics = startEditorDiagnostics(logs);
     this.stopInlayDiagnostics = startInlayHintsDiagnostics(lsp, logs);
-    if (isActiveDartEditorDocument()) {
-      try {
-        // Install the ClientManager hook before restarting so the Inlay
-        // scheduler is attached before Acode applies the new native extension.
-        await restartTermuxDartLsp(lsp);
-        logs.info("lsp", "reconfigured the already-open Dart editor after Runtime Provider registration");
-      } catch (error) {
-        logs.error("lsp", "could not reconfigure the already-open Dart editor", error);
-      }
-    }
+    // Acode may restore the previous editor after plugin initialization.
+    // restartLsp() is a no-op while the active file is still loading, so wait
+    // until the restored Dart document and its EditorView are ready.
     this.stopTransportDiagnostics = startTransportDiagnostics(lsp, logs);
     this.stopProjectInspector = startProjectInspector(logs);
+    void restartTermuxDartLspWhenReady(lsp).then((restarted) => {
+      if (restarted) {
+        logs.info("lsp", "reconfigured the restored Dart editor after it became ready");
+      } else {
+        logs.info("lsp", "startup LSP recovery was cancelled because the plugin was unloaded");
+      }
+    }).catch((error) => {
+      logs.error("lsp", "could not reconfigure the restored Dart editor", error);
+    });
     toast(`Termux Runtime v${plugin.version} 已加载。请从侧边栏打开 Termux 面板。`, 5000);
     logs.info("plugin", "Dart / Flutter LSP server registered");
   }

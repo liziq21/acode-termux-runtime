@@ -1,3 +1,10 @@
+## 0.1.63
+
+- Wait for Acode to finish restoring the active Dart file and attach its EditorView before restarting LSP during plugin startup; avoid the silent no-op when `restartLsp()` runs while the file is still loading.
+- Keep startup recovery active while Acode restores the editor, log readiness-state transitions, and cancel the pending wait cleanly when the plugin is unloaded.
+- Guard explicit LSP restarts against unloaded or detached editor state so a no-op cannot be mistaken for a successful restart.
+- Bump plugin, package, and lockfile versions together.
+
 ## 0.1.62
 
 - Fix active Dart LSP startup and recovery on Acode builds that expose only the documented ClientManager.getActiveClients() API. Dispose matching ClientState instances through their dispose() method, then use editorManager.restartLsp() to trigger a fresh Runtime start and initialize handshake.

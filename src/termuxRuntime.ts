@@ -590,6 +590,7 @@ async function disposeActiveDartClients(lsp: LspApi): Promise<number> {
 }
 
 export async function unregisterTermuxDartServer(lsp: LspApi): Promise<void> {
+  cancelPendingStartupDartLspRestart();
   clearPendingEditorRestarts();
   try {
     await disposeActiveDartClients(lsp);
@@ -610,6 +611,11 @@ export async function restartTermuxDartLsp(lsp: LspApi): Promise<void> {
     throw new Error("Cannot restart the Termux Dart LSP because the active editor is not a Dart document.");
   }
   const editorManager = (globalThis as any).editorManager;
+  const activeFile = editorManager?.activeFile;
+  if (activeFile?.type !== "editor" || activeFile.loaded !== true ||
+      activeFile.loading === true || !editorManager?.editor) {
+    throw new Error("Cannot restart the Termux Dart LSP before Acode finishes loading the active Dart editor.");
+  }
   if (typeof editorManager?.restartLsp !== "function") {
     throw new Error("Acode editorManager.restartLsp() is unavailable.");
   }
@@ -655,6 +661,74 @@ export function isActiveDartEditorDocument(): boolean {
   const names = [activeFile.name, activeFile.filename, activeFile.uri, activeFile.file?.uri]
     .filter((value): value is string => typeof value === "string");
   return names.some(value => /\\.dart(?:$|[?#])/i.test(value));
+}
+
+let startupRestartGeneration = 0;
+
+/**
+ * Wait for Acode to finish restoring its active editor before asking it to
+ * configure LSP. On cold app starts, the active EditorFile can exist before
+ * it is loaded and attached to an EditorView; restartLsp() silently returns
+ * in that state.
+ *
+ * Returns false only when the plugin is unloaded while waiting.
+ */
+export async function restartTermuxDartLspWhenReady(
+  lsp: LspApi,
+  timeoutMs = 90000,
+): Promise<boolean> {
+  const generation = ++startupRestartGeneration;
+  const startedAt = Date.now();
+  const deadline = startedAt + timeoutMs;
+  let lastState = "";
+
+  console.info("[Termux Runtime] Waiting for Acode to restore the active Dart editor", {
+    timeoutMs,
+  });
+
+  while (generation === startupRestartGeneration && Date.now() < deadline) {
+    const manager = (globalThis as any).editorManager;
+    const file = manager?.activeFile;
+    const ready = isActiveDartEditorDocument() &&
+      file?.type === "editor" &&
+      file.loaded === true &&
+      file.loading !== true &&
+      !!manager?.editor;
+
+    const state = {
+      isDart: isActiveDartEditorDocument(),
+      fileType: file?.type ?? null,
+      loaded: file?.loaded ?? null,
+      loading: file?.loading ?? null,
+      hasEditorView: !!manager?.editor,
+      fileUri: file?.uri ?? null,
+    };
+    const signature = JSON.stringify(state);
+    if (signature !== lastState) {
+      lastState = signature;
+      console.info("[Termux Runtime] Startup editor readiness", state);
+    }
+
+    if (ready) {
+      console.info("[Termux Runtime] Restored Dart editor is ready; starting LSP recovery", {
+        waitElapsedMs: Date.now() - startedAt,
+        fileUri: file.uri,
+      });
+      if (generation !== startupRestartGeneration) return false;
+      await restartTermuxDartLsp(lsp);
+      return true;
+    }
+
+    await new Promise(resolve => setTimeout(resolve, 200));
+  }
+
+  if (generation !== startupRestartGeneration) return false;
+  throw new Error(`Timed out after ${timeoutMs}ms waiting for Acode to finish restoring the active Dart editor.`);
+}
+
+/** Cancel a pending startup recovery when the plugin is unloaded. */
+export function cancelPendingStartupDartLspRestart(): void {
+  startupRestartGeneration++;
 }
 
 /**
