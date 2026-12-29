@@ -307,7 +307,16 @@ export function createTermuxRuntime(lsp: LspApi): Acode.LspRuntimeProvider {
         rootPath,
       });
       const client = new DstermClient(runtimeOptions);
-        const sessionId = createDstermSessionId();
+      // Do not spawn a language server until the daemon proves that it speaks
+      // a compatible control-plane protocol and advertises the LSP capability.
+      const status = await client.assertCompatible(["lsp"]);
+      console.info("[Termux Runtime] DSTerm compatibility verified", {
+        dstermVersion: status.version,
+        protocolVersion: status.protocol_version,
+        minimumClientProtocol: status.min_client_protocol,
+        capabilities: status.capabilities,
+      });
+      const sessionId = createDstermSessionId();
         const sessionStartRequestedAt = performance.now();
         const session = await client.startLspSession(sessionId, rootPath, command, args).catch(async error => {
           await client.killLspSession(sessionId).catch(cleanupError => {
