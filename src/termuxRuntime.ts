@@ -347,7 +347,6 @@ export function createTermuxRuntime(lsp: LspApi): Acode.LspRuntimeProvider {
                 ? isActiveEditorDocumentUri(termuxDocument)
                 : null;
               const editorManager = (globalThis as any).editorManager;
-              const clientManager = (lsp as any)?.clientManager;
               console.error("[Termux Runtime] DSTerm session expired; requesting a full Acode LSP client restart", {
                 sessionId: lostSessionId,
                 rootPath,
@@ -360,35 +359,21 @@ export function createTermuxRuntime(lsp: LspApi): Acode.LspRuntimeProvider {
                     !isActiveDartEditorDocument()) {
                   return false;
                 }
-                if (typeof editorManager?.restartLsp !== "function" ||
-                    typeof clientManager?.disposeServer !== "function") {
+                if (typeof editorManager?.restartLsp !== "function") {
+                  console.error("[Termux Runtime] Acode editorManager.restartLsp() is unavailable");
                   return false;
                 }
-                // A replacement Dart Analysis Server is a new LSP process.
-                // Restart through Acode so it disposes this transport and
-                // performs a fresh Runtime start + initialize handshake.
+                // Use only Acode's public ClientManager API. The documented
+                // surface exposes getActiveClients(); disposeServer() is an
+                // internal method and is not available in production builds.
                 setTimeout(() => {
-                  try {
-                    // restartLsp() alone only reconfigures the active file and
-                    // may reuse the existing ClientState. Dispose every client
-                    // for this server first, including pending initializations,
-                    // then let Acode construct a new Client and send initialize.
-                    Promise.resolve(clientManager.disposeServer(DART_SERVER_ID))
-                      .then(() => editorManager.restartLsp())
-                      .catch((restartError: unknown) => {
-                        console.error("[Termux Runtime] Acode LSP restart failed after DSTerm session loss", {
-                          sessionId: lostSessionId,
-                          error: restartError,
-                        });
-                        notify("DSTerm LSP 会话恢复失败，请重新打开 Dart 文件。", 8000);
-                      });
-                  } catch (restartError) {
-                    console.error("[Termux Runtime] Could not request Acode LSP restart", {
+                  void restartTermuxDartLsp(lsp).catch((restartError: unknown) => {
+                    console.error("[Termux Runtime] Acode LSP restart failed after DSTerm session loss", {
                       sessionId: lostSessionId,
                       error: restartError,
                     });
-                    notify("DSTerm LSP 会话恢复失败，请重新打开 Dart 文件。", 8000);
-                  }
+                    notify("DSTerm LSP 会话恢复失败，请检查日志。", 8000);
+                  });
                 }, 0);
                 return true;
               };
@@ -580,10 +565,34 @@ export function registerTermuxDartServer(lsp: LspApi): void {
   }
 }
 
+async function disposeActiveDartClients(lsp: LspApi): Promise<number> {
+  const clientManager = (lsp as any)?.clientManager;
+  if (typeof clientManager?.getActiveClients !== "function") {
+    throw new Error("Acode clientManager.getActiveClients() is unavailable.");
+  }
+  const states = clientManager.getActiveClients().filter((state: any) =>
+    String(state?.server?.id ?? "").toLowerCase() === DART_SERVER_ID.toLowerCase()
+  );
+  const results = await Promise.allSettled(states.map(async (state: any) => {
+    if (typeof state?.dispose !== "function") {
+      throw new Error("Acode returned a Dart ClientState without its dispose() method.");
+    }
+    await state.dispose();
+  }));
+  const failures = results.filter(result => result.status === "rejected");
+  if (failures.length) {
+    throw new Error(`Failed to dispose ${failures.length} of ${states.length} active Dart LSP clients.`);
+  }
+  console.info("[Termux Runtime] Disposed active Dart LSP clients using getActiveClients()", {
+    count: states.length,
+  });
+  return states.length;
+}
+
 export async function unregisterTermuxDartServer(lsp: LspApi): Promise<void> {
   clearPendingEditorRestarts();
   try {
-    await (lsp as any).clientManager?.disposeServer?.(DART_SERVER_ID);
+    await disposeActiveDartClients(lsp);
   } catch (error) {
     console.error("[Termux Runtime] Failed to dispose active Dart LSP clients during plugin shutdown", error);
   }
@@ -591,17 +600,49 @@ export async function unregisterTermuxDartServer(lsp: LspApi): Promise<void> {
   lsp.unregisterRuntimeProvider(TERMUX_RUNTIME_ID);
 }
 
-/** Dispose stale Dart clients before asking Acode to resolve the active file again. */
+/**
+ * Dispose active ClientState objects through Acode's documented
+ * getActiveClients() API, then recreate the active file's LSP extensions.
+ * Do not assume the private clientManager.disposeServer() method exists.
+ */
 export async function restartTermuxDartLsp(lsp: LspApi): Promise<void> {
-  const clientManager = (lsp as any)?.clientManager;
-  if (typeof clientManager?.disposeServer !== "function") {
-    throw new Error("Acode clientManager.disposeServer() is unavailable; refusing to reuse a possibly stale Dart client.");
+  if (!isActiveDartEditorDocument()) {
+    throw new Error("Cannot restart the Termux Dart LSP because the active editor is not a Dart document.");
   }
-  await clientManager.disposeServer(DART_SERVER_ID);
   const editorManager = (globalThis as any).editorManager;
-  if (isActiveDartEditorDocument() && typeof editorManager?.restartLsp === "function") {
-    editorManager.restartLsp();
+  if (typeof editorManager?.restartLsp !== "function") {
+    throw new Error("Acode editorManager.restartLsp() is unavailable.");
   }
+  const clientManager = (lsp as any)?.clientManager;
+  if (typeof clientManager?.getActiveClients !== "function") {
+    throw new Error("Acode clientManager.getActiveClients() is unavailable.");
+  }
+  const previousStates = new Set(clientManager.getActiveClients().filter((state: any) =>
+    String(state?.server?.id ?? "").toLowerCase() === DART_SERVER_ID.toLowerCase()
+  ));
+  await disposeActiveDartClients(lsp);
+  console.info("[Termux Runtime] Requesting Acode to recreate the active Dart LSP client");
+  editorManager.restartLsp();
+
+  // restartLsp() returns void; wait until the replacement ClientState exists
+  // so the caller can distinguish a real restart from a no-op.
+  const deadline = Date.now() + 45000;
+  while (Date.now() < deadline) {
+    const active = clientManager.getActiveClients().find((state: any) =>
+      String(state?.server?.id ?? "").toLowerCase() === DART_SERVER_ID.toLowerCase() &&
+      !previousStates.has(state)
+    );
+    if (active) {
+      console.info("[Termux Runtime] Acode created a fresh Dart LSP ClientState", {
+        serverId: active.server?.id,
+        dstermSessionId: active.transport?.getDstermSessionId?.() ??
+          active.transport?.dstermSessionId ?? null,
+      });
+      return;
+    }
+    await new Promise(resolve => setTimeout(resolve, 100));
+  }
+  throw new Error("Timed out waiting for Acode to create a fresh Dart LSP ClientState after restartLsp().");
 }
 
 
