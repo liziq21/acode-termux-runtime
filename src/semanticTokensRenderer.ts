@@ -68,7 +68,7 @@ export function createTermuxSemanticTokensExtension(options: SemanticRendererOpt
       } else {
         character += deltaStart;
       }
-      if (lineNumber >= doc.lines || typeIndex >= legend.tokenTypes.length) continue;
+      if (length === 0 || lineNumber >= doc.lines || typeIndex >= legend.tokenTypes.length) continue;
       // LSP positions and CodeMirror offsets both use UTF-16 code units.
       // Never clamp malformed tokens into a different source range.
       const line = doc.line(lineNumber + 1);
