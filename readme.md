@@ -4,25 +4,25 @@ An Acode plugin that registers a Termux runtime provider for Acode's built-in Co
 
 ## Current scope
 
-The plugin registers the Dart Analysis Server from Termux for Dart and Flutter projects. It keeps Acode's native LSP client and supports both the existing Jobians WebSocket LSP Bridge (wslsp) and an experimental, opt-in DSTerm LSP transport. wslsp remains the default until DSTerm is validated on the physical device.
+The plugin registers the Dart Analysis Server from Termux for Dart and Flutter projects. It keeps Acode's native LSP client and uses DSTerm as its only LSP process and transport backend. The legacy Jobians WebSocket bridge and its fallback path have been removed.
 
-The experimental DSTerm route authenticates its HTTP control request with the long-lived token and uses a short-lived, single-use, session-bound ticket for the native WebSocket upgrade. The token is never placed in the WebSocket URL or plugin logs.
+The DSTerm route authenticates HTTP control requests with the long-lived token and uses a short-lived, single-use, session-bound ticket for the native WebSocket upgrade. The token is never placed in the WebSocket URL or plugin logs.
 
 The plugin includes its own persistent debug console inside an Acode sidebar app named **Termux**. It observes Acode's existing LSP client without opening a second connection, stores bounded logs locally, and provides live viewing, copying, and clearing without a floating overlay.
 
-## Project status (0.1.36)
+## Project status (0.1.67)
 
 Project discovery scans down from Acode workspace folders and also walks upward from the active file (up to 12 ancestors). The second path is important when Acode opens an individual Dart file or does not expose a usable added-folder root. Directory entries are handled whether Acode supplies a `name` field or only a URL/stat object. The scan is bounded (depth 5, 500 directories, 100 project folders) and emits one summary containing the roots used, directories visited/listed, listing and metadata read failures, discovered project paths, and a small number of failure samples.
 
 Project metadata is read using the exact file URLs returned by Acode's directory listing; the scanner does not synthesize sibling SAF document URIs. Diagnostics are tagged with the scanner version and distinguish listed pubspec entries, missing entry URLs, successful reads, empty files, and read failures; bounded root-entry name samples and pubspec-like filename counts help identify Acode SAF entry-name mismatches. The active package remains distinct from its Pub Workspace root. Dart/Flutter classification, supported folder exclusions, special workspace markers, and project-local SDK marker checks remain as described below. Termux `PATH` and configured SDK-command discovery still require a dedicated safe command channel.
 
-## Experimental DSTerm LSP route (0.1.36)
+## DSTerm LSP Runtime (0.1.67)
 
-Open **Settings → Plugins → Termux Runtime** to configure the loopback DSTerm endpoint, set the token, acknowledge the server-side header-redaction requirement, and enable **使用 DSTerm 承载 Dart LSP**. The token is stored only in Acode encrypted plugin Secret Storage; it is never written to ordinary plugin settings or displayed after saving. If the option is disabled, Acode continues using wslsp.
+Open **Settings → Plugins → Termux Runtime** to configure the loopback DSTerm endpoint, set the token, and acknowledge the server-side header-redaction requirement. DSTerm is always the selected runtime; there is no legacy transport toggle. The token is stored only in Acode encrypted plugin Secret Storage; it is never written to ordinary plugin settings or displayed after saving.
 
 When enabled, the native Acode Runtime Provider requests `POST /lsp/start` through the authenticated HTTP client, passes the Termux project root as the process working directory, and connects to the returned `/lsp/{id}` WebSocket using the short-lived, single-use `ticket` query parameter. The long-lived token is never placed in the WebSocket URL or logged. DSTerm must be running with `--token`; do not enable the unauthenticated local-access option except when you explicitly accept its cross-app risk.
 
-Closing the Acode LSP WebSocket lets DSTerm clean up the owned Dart process. The 30-second ticket is scoped to its session and cannot be reused. This is an opt-in integration slice; completion, diagnostics, and Inlay Hints still require physical-device acceptance before wslsp can be retired.
+Closing the Acode LSP WebSocket lets DSTerm clean up the owned Dart process. The 30-second ticket is scoped to its session and cannot be reused. DSTerm is now the sole transport implementation. Continue validating completion, diagnostics, and Inlay Hints on the physical device; failures must be surfaced rather than hidden by a fallback.
 
 ## Logs and diagnostics (0.1.23)
 
@@ -35,7 +35,7 @@ High-volume LSP packet traces are disabled by default. Enable **LSP 详细日志
 - Acode with the plugin LSP Runtime Provider API.
 - Termux installed separately.
 - Dart SDK available in Termux (dart on PATH).
-- Either Jobians WebSocket LSP Bridge (`wslsp`) for the default fallback, or DSTerm running on loopback for the experimental route.
+- DSTerm running on loopback with the configured authentication mode.
 - Open the project in Acode from Android shared storage or a supported Termux SAF location.
 
 ## Build and install
@@ -50,7 +50,7 @@ Then install `plugin.zip` in Acode via Plugins → + → LOCAL.
 
 ## Inlay Hints compatibility workaround (0.1.5)
 
-Acode's built-in Inlay Hints extension advertises `textDocument.inlayHint.dynamicRegistration: true`. However, Acode's current WebSocket transport auto-acknowledges `client/registerCapability` without forwarding the registration to its LSP client. The Termux Runtime therefore overrides this single client capability to `false`, making Dart Analysis Server advertise `inlayHintProvider` statically in the `initialize` response. This is a server-specific client capability override; it does not modify Acode, the Dart SDK, or the `wslsp` bridge.
+Acode's built-in Inlay Hints extension advertises `textDocument.inlayHint.dynamicRegistration: true`. However, Acode's current WebSocket transport auto-acknowledges `client/registerCapability` without forwarding the registration to its LSP client. The Termux Runtime therefore overrides this single client capability to `false`, making Dart Analysis Server advertise `inlayHintProvider` statically in the `initialize` response. This is a server-specific client capability override; it does not modify Acode or the Dart SDK.
 
 The workaround has been validated on-device: the Dart server advertises `inlayHintProvider` and native Inlay Hints are displayed by Acode. Since 0.1.12, the plugin explicitly enables Acode's native Inlay Hints editor extension for this server (`clientConfig.builtinExtensions.inlayHints: true`); Acode otherwise defaults that extension to disabled.
 
@@ -104,12 +104,12 @@ For Pub Workspace members, the shared `.dart_tool/package_config.json` is read f
 
 ## DSTerm runtime architecture decision (0.1.25)
 
-The preferred next-step backend is DSTerm, a unified Termux-side daemon for command execution, LSP process sessions, and later PTY sessions. This is a conditional architecture decision: authenticated WebSocket access from Acode is still an unresolved gate. The plugin must not disable authentication or put a long-lived token in a WebSocket URL to bypass it. See [the architecture decision](docs/TERMUX_RUNTIME_ARCHITECTURE.md) and [the compatibility spike](docs/DSTERM_COMPATIBILITY_SPIKE.md) for the API contract, security constraints, and manual Termux smoke test. The current wslsp path remains in place until DSTerm passes physical-device validation.
+DSTerm is the selected unified Termux-side daemon for command execution, LSP process sessions, and later PTY sessions. The authenticated WebSocket handoff is implemented with a short-lived, session-bound ticket; the long-lived token is never placed in a WebSocket URL. See [the architecture decision](docs/TERMUX_RUNTIME_ARCHITECTURE.md) for the current topology and security constraints.
 
 
 ### Experimental DSTerm connection (0.1.26)
 
-The Termux sidebar now includes a loopback-only DSTerm connection panel. It can check `/status` and run a fixed read-only probe for Termux PATH, Dart, and Flutter using `/silent-exec`. The token is held only in memory; sending it also requires explicit confirmation that the running DSTerm build redacts request headers, because the reviewed upstream source currently traces headers. Unauthenticated mode requires explicit acknowledgement of its security risk. This is an experimental HTTP-only slice: the current wslsp LSP transport is unchanged, and physical-device validation is still required. See [DSTerm compatibility spike](docs/DSTERM_COMPATIBILITY_SPIKE.md).
+The Termux sidebar now includes a loopback-only DSTerm connection panel. It can check `/status` and run a fixed read-only probe for Termux PATH, Dart, and Flutter using `/silent-exec`. The token is held only in memory; sending it also requires explicit confirmation that the running DSTerm build redacts request headers, because the reviewed upstream source currently traces headers. Unauthenticated mode requires explicit acknowledgement of its security risk. This milestone initially added only the HTTP control plane; the LSP transport was migrated later. See [DSTerm compatibility spike](docs/DSTERM_COMPATIBILITY_SPIKE.md).
 
 
 ## Termux SDK discovery (0.1.30)
@@ -128,6 +128,6 @@ Corrected the mismatch between the SDK probe's shell marker labels and the parse
 
 ## DSTerm LSP migration progress (0.1.35)
 
-The DSTerm client now exposes authenticated /lsp/start and /lsp/kill control operations. The sidebar action **验证 DSTerm LSP 会话** starts a temporary Dart Analysis Server process, validates the returned session ID and same-origin WebSocket path, and attempts to terminate that exact session in a finally cleanup path. This verifies only the HTTP control plane; it does not connect Acode to the returned WebSocket or replace the existing wslsp route.
+The DSTerm client now exposes authenticated /lsp/start and /lsp/kill control operations. The sidebar action **验证 DSTerm LSP 会话** starts a temporary Dart Analysis Server process, validates the returned session ID and same-origin WebSocket path, and attempts to terminate that exact session in a finally cleanup path. This verifies only the HTTP control plane; it does not connect Acode to the returned WebSocket; the production Runtime Provider now uses that authenticated DSTerm session.
 
-The production migration remains blocked until Acode can authenticate the DSTerm WebSocket upgrade without putting a long-lived token in the URL or disabling authentication. The existing wslsp route remains the active fallback. Connection settings now expand in normal document flow and no longer use an overlay.
+The production migration was completed after DSTerm added the session-bound one-time WebSocket ticket. DSTerm is now the only Runtime Provider transport. Connection settings now live in Acode's native plugin settings page.
