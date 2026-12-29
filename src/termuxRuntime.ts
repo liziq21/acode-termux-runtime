@@ -24,6 +24,19 @@ type RuntimeUi = {
 let runtimeUi: RuntimeUi | null = null;
 let selectionNotified = false;
 
+type PendingEditorRestart = { manager: any; listener: () => void };
+const pendingEditorRestarts = new Set<PendingEditorRestart>();
+
+function clearPendingEditorRestarts(): void {
+  for (const pending of pendingEditorRestarts) {
+    try {
+      pending.manager.off?.("switch-file", pending.listener);
+      pending.manager.off?.("file-loaded", pending.listener);
+    } catch { /* editor manager may already be disposed */ }
+  }
+  pendingEditorRestarts.clear();
+}
+
 export function setRuntimeUi(ui: RuntimeUi): void {
   runtimeUi = ui;
 }
@@ -332,32 +345,56 @@ export function createTermuxRuntime(): Acode.LspRuntimeProvider {
                 activeDocumentMatches,
                 error: sessionError,
               });
-              if (activeDocumentMatches !== true || typeof editorManager?.restartLsp !== "function") {
-                notify("DSTerm LSP 会话已失效。请重新打开对应 Dart 文件以重建 LSP 会话。", 8000);
-                return;
-              }
-              // A replacement Dart Analysis Server is a new LSP process. Reusing
-              // the old CodeMirror client would skip initialize and cause
-              // -32002 responses. Restart through Acode so it disposes this
-              // transport and performs a fresh Runtime start + initialize.
-              setTimeout(() => {
-                try {
-                  const result = editorManager.restartLsp();
-                  Promise.resolve(result).catch((restartError: unknown) => {
-                    console.error("[Termux Runtime] Acode LSP restart failed after DSTerm session loss", {
+              const restartWhenActive = (): boolean => {
+                if (!termuxDocument ||
+                    isActiveEditorDocumentUri(termuxDocument) !== true ||
+                    typeof editorManager?.restartLsp !== "function") {
+                  return false;
+                }
+                // A replacement Dart Analysis Server is a new LSP process.
+                // Restart through Acode so it disposes this transport and
+                // performs a fresh Runtime start + initialize handshake.
+                setTimeout(() => {
+                  try {
+                    const result = editorManager.restartLsp();
+                    Promise.resolve(result).catch((restartError: unknown) => {
+                      console.error("[Termux Runtime] Acode LSP restart failed after DSTerm session loss", {
+                        sessionId: lostSessionId,
+                        error: restartError,
+                      });
+                      notify("DSTerm LSP 会话恢复失败，请重新打开 Dart 文件。", 8000);
+                    });
+                  } catch (restartError) {
+                    console.error("[Termux Runtime] Could not request Acode LSP restart", {
                       sessionId: lostSessionId,
                       error: restartError,
                     });
                     notify("DSTerm LSP 会话恢复失败，请重新打开 Dart 文件。", 8000);
-                  });
-                } catch (restartError) {
-                  console.error("[Termux Runtime] Could not request Acode LSP restart", {
-                    sessionId: lostSessionId,
-                    error: restartError,
-                  });
-                  notify("DSTerm LSP 会话恢复失败，请重新打开 Dart 文件。", 8000);
+                  }
+                }, 0);
+                return true;
+              };
+
+              if (!restartWhenActive()) {
+                if (typeof editorManager?.on === "function" &&
+                    typeof editorManager?.off === "function" && termuxDocument) {
+                  const pending: PendingEditorRestart = {
+                    manager: editorManager,
+                    listener: () => {
+                      if (!restartWhenActive()) return;
+                      editorManager.off("switch-file", pending.listener);
+                      editorManager.off("file-loaded", pending.listener);
+                      pendingEditorRestarts.delete(pending);
+                    },
+                  };
+                  pendingEditorRestarts.add(pending);
+                  editorManager.on("switch-file", pending.listener);
+                  editorManager.on("file-loaded", pending.listener);
+                  notify("DSTerm LSP 会话已失效。切回对应 Dart 文件时将自动重建 LSP 会话。", 8000);
+                } else {
+                  notify("DSTerm LSP 会话已失效。请重新打开对应 Dart 文件以重建 LSP 会话。", 8000);
                 }
-              }, 0);
+              }
             },
           );
           transportHandle = createdTransport;
@@ -514,6 +551,7 @@ export function registerTermuxDartServer(lsp: LspApi): void {
 }
 
 export function unregisterTermuxDartServer(lsp: LspApi): void {
+  clearPendingEditorRestarts();
   lsp.servers.unregister(DART_SERVER_ID);
   lsp.unregisterRuntimeProvider(TERMUX_RUNTIME_ID);
 }
