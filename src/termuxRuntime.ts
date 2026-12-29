@@ -306,10 +306,50 @@ export function createTermuxRuntime(): Acode.LspRuntimeProvider {
         });
         let transportHandle: ReturnType<typeof createDstermLspTransport> | null = null;
         try {
+          let sessionRestartRequested = false;
           const createdTransport = createDstermLspTransport(
             client,
             session,
-            () => client.startLspSession(createDstermSessionId(), rootPath, command, args),
+            (lostSessionId, sessionError) => {
+              if (sessionRestartRequested) return;
+              sessionRestartRequested = true;
+              const activeDocumentMatches = termuxDocument
+                ? isActiveEditorDocumentUri(termuxDocument)
+                : null;
+              const editorManager = (globalThis as any).editorManager;
+              console.error("[Termux Runtime] DSTerm session expired; requesting a full Acode LSP client restart", {
+                sessionId: lostSessionId,
+                rootPath,
+                activeDocumentMatches,
+                error: sessionError,
+              });
+              if (activeDocumentMatches !== true || typeof editorManager?.restartLsp !== "function") {
+                notify("DSTerm LSP 会话已失效。请重新打开对应 Dart 文件以重建 LSP 会话。", 8000);
+                return;
+              }
+              // A replacement Dart Analysis Server is a new LSP process. Reusing
+              // the old CodeMirror client would skip initialize and cause
+              // -32002 responses. Restart through Acode so it disposes this
+              // transport and performs a fresh Runtime start + initialize.
+              setTimeout(() => {
+                try {
+                  const result = editorManager.restartLsp();
+                  Promise.resolve(result).catch((restartError: unknown) => {
+                    console.error("[Termux Runtime] Acode LSP restart failed after DSTerm session loss", {
+                      sessionId: lostSessionId,
+                      error: restartError,
+                    });
+                    notify("DSTerm LSP 会话恢复失败，请重新打开 Dart 文件。", 8000);
+                  });
+                } catch (restartError) {
+                  console.error("[Termux Runtime] Could not request Acode LSP restart", {
+                    sessionId: lostSessionId,
+                    error: restartError,
+                  });
+                  notify("DSTerm LSP 会话恢复失败，请重新打开 Dart 文件。", 8000);
+                }
+              }, 0);
+            },
           );
           transportHandle = createdTransport;
           console.info("[Termux Runtime] Starting reconnectable DSTerm LSP transport", {
