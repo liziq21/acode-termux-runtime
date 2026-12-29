@@ -1,3 +1,10 @@
+## 0.1.72
+
+- Remove the redundant DSTerm `/runtime/read-file` endpoint and its plugin client method; keep file access within Acode-granted SAF URIs rather than adding a parallel filesystem surface.
+- Remove the unused first-generation SDK probe; retain the validated Termux PATH and version discovery flow through `/silent-exec`.
+- Remove unused tooltip CSS that did not implement hover or completion previews.
+- Keep package, plugin manifest, and lockfile versions synchronized.
+
 ## 0.1.71
 
 - Prefer DSTerm's authenticated `/runtime/read-file` bridge for Flutter icon metadata and font assets, with Acode SAF as a fallback.
