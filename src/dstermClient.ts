@@ -23,11 +23,9 @@ export type DstermClientOptions = {
   allowTokenLoggingRisk?: boolean;
 };
 
-export type DstermRuntimeOptions = DstermClientOptions & { enabled: boolean };
+export type DstermRuntimeOptions = DstermClientOptions;
 
-const DSTERM_PREFERENCE_KEY = "liziq.termux-runtime.dsterm-enabled.v1";
 const DSTERM_TOKEN_SECRET_KEY = "dsterm_loopback_token";
-const DSTERM_HEADER_REDACTION_ACK_KEY = "liziq.termux-runtime.dsterm-header-redaction-ack.v1";
 type DstermSecretStore = {
   getSecret(key: string, defaultValue?: string): Promise<string>;
   setSecret(key: string, value: string): Promise<void>;
@@ -75,16 +73,6 @@ function persistDstermToken(token: string): void {
   }, 350);
 }
 
-function readDstermEnabledPreference(): boolean {
-  try { return localStorage.getItem(DSTERM_PREFERENCE_KEY) === "true"; }
-  catch { return false; }
-}
-
-function readDstermHeaderRedactionAcknowledgement(): boolean {
-  try { return localStorage.getItem(DSTERM_HEADER_REDACTION_ACK_KEY) === "true"; }
-  catch { return false; }
-}
-
 /** Keep an in-memory runtime snapshot; Acode plugin settings persist non-secret preferences. */
 export function setDstermRuntimeOptions(options: DstermRuntimeOptions | null): void {
   runtimeOptions = options ? { ...options, token: options.token ?? persistedToken } : null;
@@ -94,8 +82,6 @@ export function setDstermRuntimeOptions(options: DstermRuntimeOptions | null): v
       persistedToken = token;
       persistDstermToken(token);
     }
-    // Non-secret preferences are persisted through Acode Plugin Settings.
-    // Keep legacy localStorage reads only for migration in main.ts.
   }
 }
 
@@ -108,17 +94,7 @@ export function getDstermStoredToken(): string {
 }
 
 export function getDstermRuntimeOptions(): DstermRuntimeOptions | null {
-  if (runtimeOptions) return { ...runtimeOptions };
-  if (!readDstermEnabledPreference()) return null;
-  // The token is loaded asynchronously from Acode's encrypted secret store
-  // during plugin initialization, before the runtime provider is registered.
-  return {
-    enabled: true,
-    baseUrl: "http://127.0.0.1:8767",
-    token: persistedToken,
-    allowUnauthenticated: false,
-    allowTokenLoggingRisk: readDstermHeaderRedactionAcknowledgement(),
-  };
+  return runtimeOptions ? { ...runtimeOptions } : null;
 }
 
 export function normalizeDstermBaseUrl(value: string): string {
