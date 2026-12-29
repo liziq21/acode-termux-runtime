@@ -1,5 +1,6 @@
 import type { DebugConsole } from "./debugConsole";
 import { getTermuxPathForUri } from "./termuxRuntime";
+import { DstermClient, getDstermRuntimeOptions } from "./dstermClient";
 import { getAccessibleTermuxRoots, getEntryName, getEntryUrl } from "./projectDiscovery";
 
 type Fs = (url: string) => Promise<{ readFile(encoding?: string): Promise<string | ArrayBuffer>; lsDir?(): Promise<any[]> }>;
@@ -95,6 +96,18 @@ async function resolveFileUri(path: string): Promise<string | null> {
   return null;
 }
 async function readPath(path: string, encoding?: string): Promise<string | ArrayBuffer | null> {
+  // Termux owns these files. Prefer DSTerm's authenticated filesystem bridge;
+  // Acode SAF remains a fallback for setups where the runtime API is unavailable.
+  const options = getDstermRuntimeOptions();
+  if (options?.token?.trim() && options.allowTokenLoggingRisk) {
+    try {
+      return await new DstermClient(options).readRuntimeFile(path);
+    } catch (error) {
+      logs.warn("flutter-icons", "DSTerm runtime read failed; trying Acode SAF fallback", {
+        path, error: describeError(error),
+      });
+    }
+  }
   if (!fs) return null;
   const uri = await resolveFileUri(path);
   if (!uri) {
