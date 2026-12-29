@@ -1,3 +1,8 @@
+## 0.1.66
+
+- Fix the native plugin settings type mismatch that prevented the TypeScript typecheck from completing.
+- Match the Acode Settings update signature, persist settings asynchronously, and remove legacy preferences only after the settings update succeeds.
+
 ## 0.1.65
 
 - Move DSTerm route, loopback endpoint, security acknowledgements, and the verbose LSP logging preference from the Termux sidebar into Acode's native Settings → Plugins page.
