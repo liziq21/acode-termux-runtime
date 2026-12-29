@@ -6,6 +6,7 @@ import { startInlayHintsDiagnostics } from "./inlayDiagnostics";
 import { startTransportDiagnostics } from "./transportDiagnostics";
 import { startProjectInspector } from "./projectInspector";
 import { startFormatOnSave, setFormatOnSaveEnabled } from "./formatOnSave";
+import { startFlutterIcons, setFlutterIconsInlineEnabled } from "./flutterIcons";
 import { isActiveDartEditorDocument, registerTermuxDartServer, restartTermuxDartLsp, restartTermuxDartLspWhenReady, setRuntimeUi, unregisterTermuxDartServer } from "./termuxRuntime";
 import { getDstermStoredToken, hasDstermSecretStorage, initializeDstermSecretStorage, setDstermRuntimeOptions } from "./dstermClient";
 
@@ -17,9 +18,9 @@ type SidebarAppsApi = {
 const SIDEBAR_APP_ID = "termux-runtime";
 const DEFAULT_DSTERM_URL = "http://127.0.0.1:8767";
 type PluginSettingsApi = { value?: Record<string, any>; update(values: any, showToast: boolean, save: boolean): Promise<void> };
-type DstermPluginSettings = { baseUrl: string; allowUnauthenticated: boolean; allowTokenLoggingRisk: boolean; verboseLsp: boolean; formatOnSave: boolean };
+type DstermPluginSettings = { baseUrl: string; allowUnauthenticated: boolean; allowTokenLoggingRisk: boolean; verboseLsp: boolean; formatOnSave: boolean; flutterIconInline: boolean };
 let pluginSettingsApi: PluginSettingsApi | null = null;
-let dstermSettings: DstermPluginSettings = { baseUrl: DEFAULT_DSTERM_URL, allowUnauthenticated: false, allowTokenLoggingRisk: false, verboseLsp: false, formatOnSave: true };
+let dstermSettings: DstermPluginSettings = { baseUrl: DEFAULT_DSTERM_URL, allowUnauthenticated: false, allowTokenLoggingRisk: false, verboseLsp: false, formatOnSave: true, flutterIconInline: false };
 let debugConsoleInstance: ReturnType<typeof createDebugConsole> | null = null;
 
 function readInitialDstermSettings(settings: PluginSettingsApi): DstermPluginSettings {
@@ -34,6 +35,7 @@ function readInitialDstermSettings(settings: PluginSettingsApi): DstermPluginSet
     allowTokenLoggingRisk: typeof saved.allowTokenLoggingRisk === "boolean" ? saved.allowTokenLoggingRisk : legacyAcknowledgement,
     verboseLsp: saved.verboseLsp === true,
     formatOnSave: saved.formatOnSave !== false,
+    flutterIconInline: saved.flutterIconInline === true,
   };
 }
 function persistDstermSettings(): void {
@@ -54,6 +56,7 @@ function applyDstermSettings(): void {
   const token = getDstermStoredToken();
   setDstermRuntimeOptions({ ...dstermSettings, token });
   setFormatOnSaveEnabled(dstermSettings.formatOnSave);
+  setFlutterIconsInlineEnabled(dstermSettings.flutterIconInline);
 }
 function restartActiveDartLspAfterSettingsChange(): void {
   if (!isActiveDartEditorDocument()) {
@@ -95,6 +98,12 @@ function handlePluginSettingChange(key: string, value: unknown): void {
     setFormatOnSaveEnabled(dstermSettings.formatOnSave);
     return;
   }
+  if (key === "flutterIconInline") {
+    dstermSettings.flutterIconInline = value === true;
+    persistDstermSettings();
+    setFlutterIconsInlineEnabled(dstermSettings.flutterIconInline);
+    return;
+  }
   if (key === "verboseLsp") {
     dstermSettings.verboseLsp = value === true;
     persistDstermSettings();
@@ -121,6 +130,7 @@ function createPluginSettings(settings: PluginSettingsApi) {
       { key: "allowTokenLoggingRisk", text: "确认 DSTerm 服务端已脱敏请求 Header", info: "只有确认服务端不会记录 X-Dsterm-Loopback 的值后，才允许发送长期 Token。", checkbox: dstermSettings.allowTokenLoggingRisk, value: dstermSettings.allowTokenLoggingRisk, category: "安全" },
       { key: "allowUnauthenticated", text: "允许无 Token 的本机访问（不安全）", info: "仅在 DSTerm 未启用 Token 时使用；明确接受本机跨应用访问风险。", checkbox: dstermSettings.allowUnauthenticated, value: dstermSettings.allowUnauthenticated, category: "安全" },
       { key: "formatOnSave", text: "Dart 保存时自动格式化", info: "保存 Dart 文件前调用当前 DSTerm Dart Analysis Server 的 LSP 格式化能力；格式化失败不会阻止正常保存。", checkbox: dstermSettings.formatOnSave, value: dstermSettings.formatOnSave, category: "Dart / Flutter" },
+      { key: "flutterIconInline", text: "Dart / Flutter 图标内联预览", info: "在 Icons.* 和 Symbols.* 引用后显示实际 Material 图标；使用项目 Flutter SDK 与 material_symbols_icons 字体。", checkbox: dstermSettings.flutterIconInline, value: dstermSettings.flutterIconInline, category: "Dart / Flutter" },
       { key: "verboseLsp", text: "LSP 详细日志", info: "仅在排查 LSP 协议问题时启用；会增加日志量。", checkbox: dstermSettings.verboseLsp, value: dstermSettings.verboseLsp, category: "诊断" },
     ],
     cb: handlePluginSettingChange,
@@ -134,6 +144,7 @@ class AcodePlugin {
   stopTransportDiagnostics: (() => void) | null = null;
   stopProjectInspector: (() => void) | null = null;
   stopFormatOnSave: (() => void) | null = null;
+  stopFlutterIcons: (() => void) | null = null;
   debugConsole: ReturnType<typeof createDebugConsole> | null = null;
   sidebarApps: SidebarAppsApi | null = null;
 
@@ -176,6 +187,7 @@ class AcodePlugin {
     this.stopTransportDiagnostics = startTransportDiagnostics(lsp, logs);
     this.stopProjectInspector = startProjectInspector(logs);
     this.stopFormatOnSave = startFormatOnSave(lsp, logs);
+    this.stopFlutterIcons = startFlutterIcons(logs);
     void restartTermuxDartLspWhenReady(lsp).then((restarted) => {
       if (restarted) {
         logs.info("lsp", "reconfigured the restored Dart editor after it became ready");
@@ -200,6 +212,8 @@ class AcodePlugin {
     this.stopProjectInspector = null;
     this.stopFormatOnSave?.();
     this.stopFormatOnSave = null;
+    this.stopFlutterIcons?.();
+    this.stopFlutterIcons = null;
     const lsp = acode.require("lsp");
     await unregisterTermuxDartServer(lsp);
     setDstermRuntimeOptions(null);
