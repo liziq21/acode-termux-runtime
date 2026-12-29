@@ -1,3 +1,8 @@
+## 0.1.55
+
+- Recover the shared Dart LSP client when any Dart editor is active, not only the document that originally created the workspace client.
+- Bump plugin, package, and lockfile versions together.
+
 ## 0.1.54
 
 - Apply DSTerm route, endpoint, token, and local-access security changes to the active Dart LSP immediately by disposing the old Dart clients and asking Acode to initialize a fresh client.
