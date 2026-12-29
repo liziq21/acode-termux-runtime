@@ -20,6 +20,10 @@ Project metadata is read using the exact file URLs returned by Acode's directory
 
 Dart format-on-save is enabled by default. Configure it under **Settings → Plugins → Termux Runtime → Dart / Flutter**. Before Acode saves a Dart editor tab, the plugin requests `textDocument/formatting` from the already-running `dart-termux` LSP client, applies the returned edits to the existing CodeMirror view, and then calls Acode's original save method. It does not start another Dart process or open another LSP connection. If the formatter is unavailable, times out, or returns invalid edits, the normal save continues without formatting. Responses are discarded if the document changes while formatting is in progress.
 
+## Flutter icon previews (0.1.69)
+
+The Dart / Flutter settings include an opt-in inline icon preview. When enabled, the plugin resolves Flutter's built-in `Icons.*` glyphs from the Flutter SDK and `Symbols.*` glyphs from the project's `material_symbols_icons` package, then renders them as CodeMirror decorations after the reference. The source document is not changed, and the feature reuses Acode's active editor rather than opening another LSP connection. The preview currently requires the SDK/package font files to be readable through the project's granted Acode filesystem URI.
+
 ## DSTerm LSP Runtime (0.1.67)
 
 Open **Settings → Plugins → Termux Runtime** to configure the loopback DSTerm endpoint, set the token, and acknowledge the server-side header-redaction requirement. DSTerm is always the selected runtime; there is no legacy transport toggle. The token is stored only in Acode encrypted plugin Secret Storage; it is never written to ordinary plugin settings or displayed after saving.
