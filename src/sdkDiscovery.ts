@@ -49,6 +49,7 @@ function packageConfigFlutterRoot(config: any, packageConfigUri: string): string
     // package_config.json rootUri points to the package root; packageUri
     // (normally "lib/") identifies the importable library directory.
     const packageRoot = new URL(flutterPackage.rootUri, packageConfigUri);
+    if (!packageRoot.pathname.endsWith("/")) packageRoot.pathname += "/";
     const packageUri = typeof flutterPackage.packageUri === "string" ? flutterPackage.packageUri : "lib/";
     const packageLib = new URL(packageUri, packageRoot);
     if (packageLib.protocol !== "file:") return null;
