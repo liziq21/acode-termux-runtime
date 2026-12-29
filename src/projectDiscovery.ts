@@ -129,7 +129,7 @@ export function getEntryName(entry:FsEntry):string|null {
   if(entry.stat?.name)return entry.stat.name;
   const path=getTermuxPathForUri(getEntryUrl(entry)??"");
   if(path)return path.split("/").filter(Boolean).pop()??null;
-  const url=entryUrl(entry);
+  const url=getEntryUrl(entry);
   if(url){
     try{
       const pathname=decodeURIComponent(new URL(url).pathname);
@@ -144,22 +144,26 @@ function findEntry(entries:FsEntry[],name:string):FsEntry|undefined {
 }
 async function hasFlutterSdkMarkers(fs:FileSystem,entries:FsEntry[]):Promise<boolean>{
   const bin=findEntry(entries,"bin");
-  const binUrl=bin&&isDirectoryEntry(bin)?entryUrl(bin):null;
+  const binUrl=bin&&isDirectoryEntry(bin)?getEntryUrl(bin):null;
   if(!binUrl)return false;
   try{
     const binEntries=await(await fs(binUrl)).lsDir?.()??[];
     const flutter=findEntry(binEntries,"flutter");
     const cache=findEntry(binEntries,"cache");
-    if(!flutter||isDirectory(flutter)||!cache||!isDirectory(cache))return false;
-    const cacheUrl=entryUrl(cache);
+    if(!flutter||!isFileEntry(flutter)||!cache||!isDirectoryEntry(cache))return false;
+    const cacheUrl=getEntryUrl(cache);
     if(!cacheUrl)return false;
     const cacheEntries=await(await fs(cacheUrl)).lsDir?.()??[];
     const dartSdk=findEntry(cacheEntries,"dart-sdk");
-    return !!dartSdk&&isDirectory(dartSdk);
+    return !!dartSdk&&isDirectoryEntry(dartSdk);
   }catch{return false;}
 }
 export function isDirectoryEntry(entry:FsEntry):boolean {
   return entry.isDirectory===true||entry.stat?.isDirectory===true;
+}
+export function isFileEntry(entry:FsEntry):boolean {
+  if(entry.isFile===true||entry.stat?.isFile===true)return true;
+  return !isDirectoryEntry(entry);
 }
 function shouldSkipDirectory(name:string):boolean {
   return name.startsWith(".")||SKIP_NAMES.has(name);
@@ -177,7 +181,9 @@ export async function discoverProjects(
   // Use the exact child URLs returned by Acode for file metadata reads. Do not
   // synthesize sibling document URIs from a SAF tree URI.
   const queue=roots.map(root=>({...root,depth:1}));
-  const visited=new Set<string>();\n  const scheduled=new Set(roots.map(root=>normalizePath(root.path)));
+  const visited=new Set<string>();
+  const scheduled=new Set(roots.map(root=>normalizePath(root.path)));
+  const scheduled=new Set(roots.map(root=>normalizePath(root.path)));
   const projects:ProjectFolder[]=[];
   let scanned=0,listed=0,listedEntries=0,emptyListings=0,listFailures=0,pubspecReadFailures=0,entriesWithoutNames=0;
   let pubspecEntriesFound=0,pubspecEntryUriMissing=0,pubspecFilesFound=0,pubspecFilesEmpty=0,pubspecReadSucceeded=0;
@@ -208,7 +214,7 @@ export async function discoverProjects(
       const pubspecEntry=findEntry(entries,"pubspec.yaml");
       if(pubspecEntry&&isFileEntry(pubspecEntry)){
         pubspecEntriesFound++;
-        const pubspecUri=entryUrl(pubspecEntry);
+        const pubspecUri=getEntryUrl(pubspecEntry);
         if(!pubspecUri){
           pubspecEntryUriMissing++;
           if(failureSamples.length<8)failureSamples.push(`pubspec entry has no URL: ${path}/pubspec.yaml`);
@@ -227,7 +233,8 @@ export async function discoverProjects(
           }
         }
       }
-      const flutterCreateEntry=findEntry(entries,"flutter.create");\n       const hasFlutterCreate=!!flutterCreateEntry&&isFileEntry(flutterCreateEntry);
+      const flutterCreateEntry=findEntry(entries,"flutter.create");
+       const hasFlutterCreate=!!flutterCreateEntry&&isFileEntry(flutterCreateEntry);
       const sdkMarkersFound=await hasFlutterSdkMarkers(fs,entries);
       return {...item,path,pubspec,hasFlutterCreate,hasFlutterSdkMarkers:sdkMarkersFound,entries};
     }));
@@ -240,13 +247,13 @@ export async function discoverProjects(
       }
       if(result.depth>=MAX_DEPTH)continue;
       for(const entry of result.entries){
-        const name=entryName(entry);
+        const name=getEntryName(entry);
         if(!name){entriesWithoutNames++;continue;}
-        if(!isDirectory(entry)||shouldSkipDirectory(name))continue;
+        if(!isDirectoryEntry(entry)||shouldSkipDirectory(name))continue;
         // Generated build trees are not project roots; avoid descending into them.
         if(name==="build")continue;
-        const childPath=getTermuxPathForUri(entryUrl(entry)??"")??normalizePath(result.path+"/"+name);
-        const childUri=entryUrl(entry);
+        const childPath=getTermuxPathForUri(getEntryUrl(entry)??"")??normalizePath(result.path+"/"+name);
+        const childUri=getEntryUrl(entry);
         if(childUri&&!visited.has(childPath))queue.push({path:childPath,uri:childUri,depth:result.depth+1});
       }
     }
