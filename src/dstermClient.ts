@@ -324,9 +324,9 @@ export class DstermClient {
       "file_size=$(wc -c < \"$file_path\") || exit 5",
       "case \"$file_size\" in ''|*[!0-9]*) exit 6 ;; esac",
       "if [ \"$file_size\" -gt " + maxBytes + " ]; then echo '__TR_FILE_ERROR__too_large'; exit 7; fi",
-      "printf '__TR_FILE_SIZE__%s\\n' \"$file_size\"",
-      "base64 \"$file_path\" | tr -d '\\r\\n'",
-      "printf '\\n__TR_FILE_END__\\n'",
+      "printf '__TR_FILE_SIZE__%s\n' \"$file_size\"",
+      "base64 \"$file_path\" | tr -d '\r\n'",
+      "printf '\n__TR_FILE_END__\n'",
     ].join("\n");
     const id = "acode-icon-file-" + Date.now().toString(36);
     const response = await this.request("/silent-exec", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ type: "silent_exec", id, command, timeout_ms: 30000 }) }, 35000);
@@ -337,12 +337,12 @@ export class DstermClient {
     if (!parsed || typeof parsed !== "object") throw new Error("Invalid DSTerm file-read response.");
     const result = parsed as Record<string, unknown>;
     if (result.id !== id || result.type !== "silent_exec_result" || result.success !== true || typeof result.stdout !== "string") throw new Error("DSTerm file read failed: " + String(result.stderr ?? "invalid response").slice(0, 240));
-    const match = /^__TR_FILE_SIZE__(\\d+)\\n([A-Za-z0-9+/=\\r\\n]+)\\n__TR_FILE_END__\\s*$/.exec(result.stdout);
+    const match = /^__TR_FILE_SIZE__(\d+)\n([A-Za-z0-9+/=\r\n]+)\n__TR_FILE_END__\\s*$/.exec(result.stdout);
     if (!match) throw new Error("DSTerm file-read markers are missing.");
     const size = Number(match[1]);
     if (!Number.isSafeInteger(size) || size > maxBytes) throw new Error("DSTerm file exceeds the read limit.");
     let binary: string;
-    try { binary = atob(match[2].replace(/[\\r\\n]/g, "")); } catch { throw new Error("Invalid Base64 file data."); }
+    try { binary = atob(match[2].replace(/[\r\n]/g, "")); } catch { throw new Error("Invalid Base64 file data."); }
     if (binary.length !== size) throw new Error("DSTerm file length verification failed.");
     const bytes = new Uint8Array(size);
     for (let i = 0; i < size; i++) bytes[i] = binary.charCodeAt(i);
@@ -352,16 +352,16 @@ export class DstermClient {
     const id = `acode-sdk-discovery-${Date.now().toString(36)}`;
     // Fixed script: inspect the real Termux PATH and execute version checks.
     const command = [
-      "printf '__TR_PATH__%s\\n' \"$PATH\"",
+      "printf '__TR_PATH__%s\n' \"$PATH\"",
       "for tool in dart flutter; do",
       "  case \"$tool\" in dart) label=DART ;; flutter) label=FLUTTER ;; esac",
       "  tool_path=$(command -v \"$tool\" 2>/dev/null || true)",
-      "  printf '__TR_%s_PATH__%s\\n' \"$label\" \"$tool_path\"",
+      "  printf '__TR_%s_PATH__%s\n' \"$label\" \"$tool_path\"",
       "  if [ -n \"$tool_path\" ] && [ -x \"$tool_path\" ]; then",
       "    if [ \"$tool\" = dart ]; then tool_output=$(\"$tool_path\" --version 2>&1); tool_exit=$?;",
       "    else tool_output=$(\"$tool_path\" --version --machine 2>&1); tool_exit=$?; fi",
-      "    printf '__TR_%s_EXIT__%s\\n' \"$label\" \"$tool_exit\"",
-      "    printf '__TR_%s_VERSION_BEGIN__\\n%s\\n__TR_%s_VERSION_END__\\n' \"$label\" \"$tool_output\" \"$label\"",
+      "    printf '__TR_%s_EXIT__%s\n' \"$label\" \"$tool_exit\"",
+      "    printf '__TR_%s_VERSION_BEGIN__\n%s\n__TR_%s_VERSION_END__\n' \"$label\" \"$tool_output\" \"$label\"",
       "  fi",
       "done",
     ].join("\n");
