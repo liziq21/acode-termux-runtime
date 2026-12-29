@@ -1,3 +1,10 @@
+## 0.1.52
+
+- Rebuild the Acode LSP client when the DSTerm server-side session expires; never attach an already-initialized client to a replacement Dart Analysis Server process.
+- Gate outbound LSP traffic until the initialize response is received, preserve ordered bounded queuing, and fail closed when initialization is rejected, the server reports -32002, or the socket drops during an ambiguous initialize handshake.
+- Restart the active Acode LSP client through editorManager.restartLsp() after a session becomes invalid, and log Runtime Provider start lifecycle context.
+- Bump plugin, package, and lockfile versions together.
+
 ## 0.1.51
 
 - Recover automatically when the DSTerm service itself restarts: if the previous LSP Session no longer exists, create a replacement Dart Analysis Server Session and reconnect Acode's existing transport.
