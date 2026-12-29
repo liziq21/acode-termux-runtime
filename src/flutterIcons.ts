@@ -103,7 +103,7 @@ async function loadMaps(): Promise<void> {
   if (!config) { logs.warn("flutter-icons", "Could not locate .dart_tool/package_config.json from active Dart file", { activePath }); return; }
   const key = config.path + ":" + config.packages.map(p => p.name + "=" + p.rootUri).join("|");
   if (key === lookupKey) return;
-  lookupKey = key; builtins = new Map(); symbols = new Map(); packageFonts.clear();
+  builtins = new Map(); symbols = new Map(); packageFonts.clear();
   logs.info("flutter-icons", "Resolving icon metadata", { activePath, packageConfigPath: config.path, packageCount: config.packages.length, hasFlutterPackage: config.packages.some(p => p.name === "flutter"), hasMaterialSymbolsPackage: config.packages.some(p => p.name === "material_symbols_icons") });
   const flutter = config.packages.find(p => p.name === "flutter");
   if (flutter) {
@@ -148,6 +148,7 @@ async function loadMaps(): Promise<void> {
       }
     } else { logs.warn("flutter-icons", "Could not resolve material_symbols_icons package root", { rootUri: symbolsPackage.rootUri }); }
   } else { logs.info("flutter-icons", "material_symbols_icons is not a dependency of the active package"); }
+  lookupKey = key;
   logs.info("flutter-icons", "Icon lookup ready", { flutterIconCount: builtins.size, symbolCount: symbols.size, loadedFontFamilies: [...packageFonts.keys()] });
 }
 function detect(source: string): Ref[] {
