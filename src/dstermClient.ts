@@ -85,7 +85,7 @@ function readDstermHeaderRedactionAcknowledgement(): boolean {
   catch { return false; }
 }
 
-/** Persist the route preference separately; keep credentials in Acode's encrypted native secret store. */
+/** Keep an in-memory runtime snapshot; Acode plugin settings persist non-secret preferences. */
 export function setDstermRuntimeOptions(options: DstermRuntimeOptions | null): void {
   runtimeOptions = options ? { ...options, token: options.token ?? persistedToken } : null;
   if (options) {
@@ -107,7 +107,7 @@ export function getDstermRuntimeOptions(): DstermRuntimeOptions | null {
   if (runtimeOptions) return { ...runtimeOptions };
   if (!readDstermEnabledPreference()) return null;
   // The token is loaded asynchronously from Acode's encrypted secret store
-  // during plugin initialization, before the settings panel is created.
+  // during plugin initialization, before the runtime provider is registered.
   return {
     enabled: true,
     baseUrl: "http://127.0.0.1:8767",
