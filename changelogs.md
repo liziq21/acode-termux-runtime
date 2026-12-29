@@ -1,3 +1,9 @@
+## 0.1.105
+
+- Guard active-editor language reapplication by verifying the CodeMirror document is the same document stored by the active file; never snapshot a previous tab's view into a newly selected file during Acode's switch transition.
+- Retry active Dart language reapplication briefly after startup, tab switches, and file loads, stopping as soon as Acode's active view and file session are synchronized.
+- Bump plugin, package, and lockfile versions together.
+
 ## 0.1.104
 
 - Invalidate Acode's per-file language signature and cached preload when replacing the Dart mode under the unchanged `dart` language ID; the old native parser can no longer survive in a reused EditorState.

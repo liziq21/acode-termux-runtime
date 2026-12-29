@@ -95,23 +95,44 @@ function applyDartMode(file: any, loader: () => any): boolean {
   return true;
 }
 
-function reapplyActiveDartFile(manager: EditorManagerApi, expectedFileId?: unknown): void {
+function reapplyActiveDartFile(manager: EditorManagerApi, expectedFileId?: unknown): boolean {
   const activeFile = manager.activeFile;
   const activePaneFile = manager.activePane?.activeFile;
   if (!isDartFile(activeFile) ||
       (expectedFileId != null && activeFile.id !== expectedFileId) ||
       (activePaneFile && activePaneFile.id !== activeFile.id) ||
       activeFile.loaded !== true || activeFile.loading) {
-    return;
+    return false;
+  }
+
+  const editor = manager.editor;
+  const sessionProxy = activeFile.session;
+  const savedSession = sessionProxy?.__rawState ?? sessionProxy;
+  // Acode can update activeFile before it has applied that file's EditorState
+  // to the view. reapplyActiveFile() snapshots editor.state into activeFile
+  // before rebuilding it, so calling it during this gap would overwrite the
+  // newly selected file's session with the previous tab's document.
+  if (!editor?.state?.doc || !savedSession?.doc ||
+      editor.state.doc !== savedSession.doc) {
+    return false;
   }
 
   if (typeof manager.reapplyActiveFile === "function") {
-    // Acode exposes this method on editorManager. It preserves the active
-    // file's session and asks Acode to rebuild the current EditorState using
-    // the newly selected language extension; it does not switch tabs/files.
     manager.reapplyActiveFile();
-  } else {
-    console.warn("[Termux Runtime] Acode cannot immediately reapply the active Dart language mode; it will take effect on the next file switch");
+    return true;
+  }
+  console.warn("[Termux Runtime] Acode cannot immediately reapply the active Dart language mode; it will take effect on the next file switch");
+  return false;
+}
+
+function scheduleActiveDartReapply(manager: EditorManagerApi, expectedFileId?: unknown): void {
+  const timers: ReturnType<typeof setTimeout>[] = [];
+  for (const delay of [0, 100, 300, 800]) {
+    timers.push(setTimeout(() => {
+      if (reapplyActiveDartFile(manager, expectedFileId)) {
+        for (const timer of timers) clearTimeout(timer);
+      }
+    }, delay));
   }
 }
 
@@ -179,16 +200,24 @@ export function startDartLspOnlyMode(): () => void {
   // Rebuild only the active Dart editor. Inactive files retain their document,
   // selection, and scroll state and will receive the replacement on next tab
   // activation because their language signatures were invalidated.
-  reapplyActiveDartFile(manager);
+  scheduleActiveDartReapply(manager, manager.activeFile?.id);
 
   const onSwitchFile = (file: any): void => {
     if (!isDartFile(file)) return;
-    if (applyDartMode(file, createEmptyDartLanguageExtension)) {
-      const fileId = file.id;
-      setTimeout(() => reapplyActiveDartFile(manager, fileId), 0);
+    const modeChanged = applyDartMode(file, createEmptyDartLanguageExtension);
+    if (modeChanged || file.__cmLanguageSignature == null || file.__cmLanguageReady === false) {
+      scheduleActiveDartReapply(manager, file.id);
+    }
+  };
+  const onFileLoaded = (file: any): void => {
+    if (!isDartFile(file)) return;
+    const modeChanged = applyDartMode(file, createEmptyDartLanguageExtension);
+    if (modeChanged || file.__cmLanguageSignature == null || file.__cmLanguageReady === false) {
+      scheduleActiveDartReapply(manager, file.id);
     }
   };
   manager.on?.("switch-file", onSwitchFile);
+  manager.on?.("file-loaded", onFileLoaded);
 
   console.info("[Termux Runtime] Native Dart syntax highlighting disabled; LSP Semantic Tokens are the primary highlighter", {
     previousModeFound: !!originalSnapshot,
@@ -201,6 +230,7 @@ export function startDartLspOnlyMode(): () => void {
     if (stopped) return;
     stopped = true;
     manager.off?.("switch-file", onSwitchFile);
+    manager.off?.("file-loaded", onFileLoaded);
     try {
       languages.unregister("dart");
       if (originalSnapshot) {
@@ -216,7 +246,7 @@ export function startDartLspOnlyMode(): () => void {
           },
         );
         reapplyModeToOpenDartFiles(manager, originalSnapshot.loader ?? (() => []));
-        reapplyActiveDartFile(manager);
+        scheduleActiveDartReapply(manager, manager.activeFile?.id);
       }
       console.info("[Termux Runtime] Restored Acode's original Dart syntax mode");
     } catch (error) {
