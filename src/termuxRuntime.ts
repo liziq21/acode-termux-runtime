@@ -1,6 +1,7 @@
 import { DstermClient, getDstermRuntimeOptions } from "./dstermClient";
 import { createDstermLspTransport } from "./dstermLspTransport";
 import { createTermuxInlayHintsExtension } from "./inlayHintsRenderer";
+import { createTermuxSemanticTokensExtension } from "./semanticTokensRenderer";
 
 const TERMUX_RUNTIME_ID = "termux";
 const DART_SERVER_ID = "dart-termux";
@@ -510,6 +511,14 @@ export function registerTermuxDartServer(lsp: LspApi): void {
         inlayHints: false,
       },
       extensions: [createTermuxInlayHintsExtension({
+        getActiveClients: () => (lsp as any).clientManager?.getActiveClients?.() ?? [],
+        getDocumentUri: (view: any) => {
+          const manager = (globalThis as any).editorManager;
+          if (manager?.editor && manager.editor !== view) return null;
+          const file = manager?.activeFile;
+          return getTermuxDocumentUri(file?.uri ?? file?.file?.uri ?? null);
+        },
+      }), createTermuxSemanticTokensExtension({
         getActiveClients: () => (lsp as any).clientManager?.getActiveClients?.() ?? [],
         getDocumentUri: (view: any) => {
           const manager = (globalThis as any).editorManager;

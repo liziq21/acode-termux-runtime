@@ -1,3 +1,11 @@
+## 0.1.96
+
+- Add Dart LSP semantic-token highlighting using the active Acode Dart client and Dart Analysis Server's full semantic-token response.
+- Advertise semantic-token client capabilities and render token types/modifiers as CodeMirror marks layered over the existing syntax grammar.
+- Keep ordinary syntax highlighting available while the LSP initializes; retry semantic-token discovery without blocking editor input.
+- Refresh semantic tokens after document edits and map existing decorations during edits; discard stale responses after edits, file switches, or client replacement.
+- Bump plugin, package, and lockfile versions together.
+
 ## 0.1.95
 
 - Rework the sidebar hierarchy with explicit Project Status and Logs sections while retaining independent touch scrolling and selectable project details.
