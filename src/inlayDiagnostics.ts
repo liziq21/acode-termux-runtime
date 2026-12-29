@@ -368,14 +368,21 @@ export function startInlayHintsDiagnostics(lspApi: unknown, logs: DebugConsole):
     logs.info("inlay-dom", "DOM observer attached", { target: target.tagName });
   };
 
+  const editorManager = getEditorManager();
+  const onEditorLifecycle = () => scan();
+  editorManager?.on?.("switch-file", onEditorLifecycle);
+  editorManager?.on?.("file-loaded", onEditorLifecycle);
+
   scan();
   observeDom();
-  const timer = setInterval(scan, 500);
-  logs.info("lsp", "continuous LSP and editor diagnostics enabled; polling every 500ms");
+  const timer = setInterval(scan, 100);
+  logs.info("lsp", "continuous LSP diagnostics enabled; scanning every 100ms and on editor lifecycle events");
 
   return () => {
     stopped = true;
     clearInterval(timer);
+    editorManager?.off?.("switch-file", onEditorLifecycle);
+    editorManager?.off?.("file-loaded", onEditorLifecycle);
     observer?.disconnect();
     observer = null;
     for (const { client, original, wrapped, cancelQueued } of wrappedClients.values()) {
