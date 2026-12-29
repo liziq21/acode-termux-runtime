@@ -1,6 +1,6 @@
 import type { DebugConsole } from "./debugConsole";
 import { getTermuxPathForUri } from "./termuxRuntime";
-import { getAccessibleTermuxRoots, getUriForPathFromRoot } from "./projectDiscovery";
+import { getAccessibleTermuxRoots, getEntryName, getEntryUrl, isDirectoryEntry } from "./projectDiscovery";
 
 type Fs = (url: string) => Promise<{ readFile(encoding?: string): Promise<string | ArrayBuffer>; lsDir?(): Promise<any[]> }>;
 type Ref = { from: number; to: number; family: string; codepoint: number; name: string };
@@ -32,31 +32,86 @@ function normalize(path: string): string {
   for (const part of path.split("/")) { if (!part || part === ".") continue; if (part === "..") parts.pop(); else parts.push(part); }
   return "/" + parts.join("/");
 }
-function getFileUri(path: string): string | null {
-  const activeUri = manager?.activeFile?.uri;
-  if (typeof activeUri !== "string") return null;
-  const addedFolders = ((globalThis as any).addedFolder ?? []) as Array<{ url: string }>;
-  const roots = getAccessibleTermuxRoots(activeUri, addedFolders);
+const resolvedUris = new Map<string, string>();
+function describeError(error: unknown): string {
+  if (error instanceof Error) return error.message;
+  if (error && typeof error === "object") {
+    const value = error as Record<string, unknown>;
+    return String(value.message ?? value.code ?? JSON.stringify(value));
+  }
+  return String(error);
+}
+/**
+ * Resolve every path component using URLs returned by Acode's lsDir().
+ * SAF document URIs must not be synthesized from a tree URI: Android's
+ * DocumentsProvider grants access to the exact document IDs it returns.
+ */
+async function resolveFileUri(path: string): Promise<string | null> {
   const target = normalize(path);
+  const cached = resolvedUris.get(target);
+  if (cached) return cached;
+  const activeUri = manager?.activeFile?.uri;
+  if (typeof activeUri !== "string" || !fs) return null;
+  const addedFolders = ((globalThis as any).addedFolder ?? []) as Array<{ url: string }>;
+  const roots = getAccessibleTermuxRoots(activeUri, addedFolders)
+    .filter(root => target === normalize(root.path) ||
+      target.startsWith(normalize(root.path).replace(/\\/$/, "") + "/"))
+    .sort((a, b) => b.path.length - a.path.length);
   for (const root of roots) {
-    const rootPath = normalize(root.path);
-    if (target !== rootPath && !target.startsWith(rootPath.replace(/\/$/, "") + "/")) continue;
-    const uri = getUriForPathFromRoot(root.uri, rootPath, target);
-    if (uri) return uri;
+    let currentPath = normalize(root.path);
+    let currentUri = root.uri;
+    if (currentPath === target) return currentUri;
+    const relative = target.slice(currentPath.replace(/\\/$/, "").length).split("/").filter(Boolean);
+    let failed = false;
+    for (const segment of relative) {
+      const cachedChild = resolvedUris.get(currentPath + "/" + segment);
+      if (cachedChild) {
+        currentUri = cachedChild;
+        currentPath = normalize(currentPath + "/" + segment);
+        continue;
+      }
+      try {
+        const entries = await (await fs(currentUri)).lsDir?.();
+        if (!entries) { failed = true; break; }
+        const entry = entries.find(item => getEntryName(item)?.toLowerCase() === segment.toLowerCase());
+        const childUri = entry && getEntryUrl(entry);
+        if (!entry || !childUri) { failed = true; break; }
+        currentPath = normalize(currentPath + "/" + segment);
+        currentUri = childUri;
+        resolvedUris.set(currentPath, currentUri);
+      } catch (error) {
+        logs.warn("flutter-icons", "Could not traverse granted Termux directory", {
+          directory: currentPath, segment, error: describeError(error),
+        });
+        failed = true;
+        break;
+      }
+    }
+    if (!failed && currentPath === target) {
+      resolvedUris.set(target, currentUri);
+      return currentUri;
+    }
   }
   return null;
 }
 async function readPath(path: string, encoding?: string): Promise<string | ArrayBuffer | null> {
   if (!fs) return null;
-  const uri = getFileUri(path);
-  const candidates = [uri, "file://" + path.split("/").map((part, index) => index === 0 ? "" : encodeURIComponent(part)).join("/")].filter((value): value is string => !!value);
-  let lastError = "no accessible URI";
-  for (const candidate of [...new Set(candidates)]) {
-    try { return await (await fs(candidate)).readFile(encoding); }
-    catch (error) { lastError = String(error); }
+  const uri = await resolveFileUri(path);
+  if (!uri) {
+    logs.warn("flutter-icons", "Could not resolve Termux file through granted Acode directory entries", {
+      path, cachedUris: resolvedUris.size,
+    });
+    return null;
   }
-  logs.warn("flutter-icons", "Could not read Termux file through Acode filesystem", { path, candidates, error: lastError });
-  return null;
+  try {
+    return await (await fs(uri)).readFile(encoding);
+  } catch (error) {
+    logs.warn("flutter-icons", "Could not read resolved Termux file through Acode filesystem", {
+      path, uriScheme: (() => { try { return new URL(uri).protocol; } catch { return "invalid"; } })(),
+      error: describeError(error),
+    });
+    return null;
+  }
 }
 function parsePackageConfig(raw: string): Array<{ name: string; rootUri: string }> {
   try {
@@ -103,7 +158,7 @@ async function loadMaps(): Promise<void> {
   if (!config) { logs.warn("flutter-icons", "Could not locate .dart_tool/package_config.json from active Dart file", { activePath }); return; }
   const key = config.path + ":" + config.packages.map(p => p.name + "=" + p.rootUri).join("|");
   if (key === lookupKey) return;
-  builtins = new Map(); symbols = new Map(); packageFonts.clear();
+  builtins = new Map(); symbols = new Map(); packageFonts.clear(); resolvedUris.clear();
   logs.info("flutter-icons", "Resolving icon metadata", { activePath, packageConfigPath: config.path, packageCount: config.packages.length, hasFlutterPackage: config.packages.some(p => p.name === "flutter"), hasMaterialSymbolsPackage: config.packages.some(p => p.name === "material_symbols_icons") });
   const flutter = config.packages.find(p => p.name === "flutter");
   if (flutter) {
@@ -286,7 +341,7 @@ export function startFlutterIcons(l: DebugConsole): () => void {
     for (const event of ["switch-file", "file-loaded", "new-file", "save-file"]) manager?.off?.(event, listener);
     iconStyle?.remove(); iconStyle = null;
     for (const face of fontFaces) { try { document.fonts.delete(face); } catch { /* ignore */ } }
-    fontFaces = []; packageFonts.clear(); builtins.clear(); symbols.clear();
+    fontFaces = []; packageFonts.clear(); builtins.clear(); symbols.clear(); resolvedUris.clear();
     installedView = null; extension = null;
     logs.info("flutter-icons", "Flutter icon preview resources released");
   };
