@@ -44,6 +44,12 @@ export function createDstermLspTransport(
   recoverSession?: () => Promise<DstermLspSession>,
 ): DstermLspTransportHandle {
   const listeners = new Set<(message: string) => void>();
+  const trackedFeatureRequests = new Map<string, { method: string; startedAt: number }>();
+  const trackedMethods = new Set([
+    "textDocument/codeAction",
+    "codeAction/resolve",
+    "workspace/executeCommand",
+  ]);
   const outbound: string[] = [];
   let outboundBytes = 0;
   let socket: WebSocket | null = null;
@@ -142,6 +148,48 @@ export function createDstermLspTransport(
       return;
     }
     const rpc = parseJsonRpc(message);
+    if (rpc && (typeof rpc.id === "string" || typeof rpc.id === "number")) {
+      const requestKey = JSON.stringify(rpc.id);
+      const pending = trackedFeatureRequests.get(requestKey);
+      if (pending) {
+        trackedFeatureRequests.delete(requestKey);
+        const elapsedMs = Math.round(performance.now() - pending.startedAt);
+        if (pending.method === "textDocument/codeAction") {
+          const actions = Array.isArray(rpc.result) ? rpc.result : [];
+          console.info("[Termux Runtime] Code Actions response received", {
+            sessionId: activeSession.id,
+            requestId: rpc.id,
+            elapsedMs,
+            actionCount: actions.length,
+            actions: actions.slice(0, 30).map((action: any) => ({
+              title: typeof action?.title === "string" ? action.title.slice(0, 120) : "",
+              kind: typeof action?.kind === "string" ? action.kind : null,
+              hasEdit: !!action?.edit,
+              command: typeof action?.command === "string"
+                ? action.command
+                : typeof action?.command?.command === "string" ? action.command.command : null,
+              disabled: !!action?.disabled,
+            })),
+            error: rpc.error ? {
+              code: rpc.error.code ?? null,
+              message: typeof rpc.error.message === "string" ? rpc.error.message.slice(0, 180) : null,
+            } : null,
+          });
+        } else {
+          console.info("[Termux Runtime] LSP code action follow-up settled", {
+            sessionId: activeSession.id,
+            requestId: rpc.id,
+            method: pending.method,
+            elapsedMs,
+            succeeded: !rpc.error,
+            error: rpc.error ? {
+              code: rpc.error.code ?? null,
+              message: typeof rpc.error.message === "string" ? rpc.error.message.slice(0, 180) : null,
+            } : null,
+          });
+        }
+      }
+    }
     let initializeSucceeded = false;
     let initializeFailed = false;
     if (rpc && initializeRequestId !== null && rpc.id === initializeRequestId) {
@@ -377,6 +425,18 @@ export function createDstermLspTransport(
       }
 
       const rpc = parseJsonRpc(message);
+      if (rpc && typeof rpc.method === "string" && trackedMethods.has(rpc.method) &&
+          (typeof rpc.id === "string" || typeof rpc.id === "number")) {
+        trackedFeatureRequests.set(JSON.stringify(rpc.id), {
+          method: rpc.method,
+          startedAt: performance.now(),
+        });
+        console.info("[Termux Runtime] LSP code action request sent", {
+          sessionId: activeSession.id,
+          requestId: rpc.id,
+          method: rpc.method,
+        });
+      }
       const isInitialize = rpc?.method === "initialize";
       if (isInitialize) {
         if (initializeRequestId !== null || initializeCompleted || rpc.id == null) {

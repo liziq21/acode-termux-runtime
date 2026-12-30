@@ -1,3 +1,10 @@
+## 0.1.114
+
+- Add a rebindable `Alt-Enter` command that opens Acode's native Dart Code Actions picker directly, reusing Acode's own fetch, resolve, and edit-application flow.
+- Add privacy-safe LSP diagnostics for code-action requests, returned action metadata, resolution, and command execution; never log source text or edit contents.
+- Keep the native long-press selection-menu behavior and the existing 10-minute Dart LSP idle grace period unchanged.
+- Bump plugin, package, and lockfile versions together.
+
 ## 0.1.113
 
 - Extend Acode's Dart LSP idle grace period from its 15-second default to 10 minutes, allowing the existing Analysis Server process and workspace analysis state to survive temporary switches to non-Dart files.
