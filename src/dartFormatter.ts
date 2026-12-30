@@ -3,13 +3,23 @@ import { getTermuxDocumentUri } from "./termuxRuntime";
 
 type TextPosition = { line: number; character: number };
 type TextEdit = { range: { start: TextPosition; end: TextPosition }; newText: string };
-type EditorFile = { type?: string; filename?: string; name?: string; uri?: string };
+type EditorFile = {
+  type?: string;
+  filename?: string;
+  name?: string;
+  uri?: string;
+  loaded?: boolean;
+  loading?: boolean;
+  on?: (event: "change", listener: () => void) => void;
+  off?: (event: "change", listener: () => void) => void;
+};
 type EditorView = {
   state: { doc: { toString(): string; lines: number; line(number: number): { from: number; length: number } } };
   dispatch(transaction: { changes: Array<{ from: number; to: number; insert: string }> }): void;
 };
 type LspApi = Acode.LspApi;
 type FormattingClient = {
+  connected?: boolean;
   serverCapabilities?: { documentFormattingProvider?: unknown };
   request?: (method: string, params: unknown) => Promise<unknown>;
 };
@@ -17,9 +27,14 @@ type FormatterApi = {
   registerFormatter(id: string, extensions: string[], format: () => Promise<void>, displayName: string): void;
   unregisterFormatter(id: string): void;
 };
+type PendingFormat = { cancel: () => void };
 
 const DART_SERVER_ID = "dart-termux";
-const FORMAT_TIMEOUT_MS = 8_000;
+// A save should not wait for a slow or unresponsive language server.
+const FORMAT_TIMEOUT_MS = 3_000;
+const CANCELLED = Symbol("dart-format-cancelled");
+const TIMED_OUT = Symbol("dart-format-timeout");
+const pendingFormats = new WeakMap<object, PendingFormat>();
 
 function isDartFile(file: EditorFile | null | undefined): file is EditorFile & { uri: string } {
   if (!file || file.type !== "editor" || typeof file.uri !== "string") return false;
@@ -56,67 +71,130 @@ function applyTextEdits(view: EditorView, edits: TextEdit[]): void {
   if (changes.length) view.dispatch({ changes });
 }
 
-async function withTimeout<T>(promise: Promise<T>): Promise<T> {
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  try {
-    return await Promise.race([
-      promise,
-      new Promise<T>((_, reject) => {
-        timer = setTimeout(
-          () => reject(new Error(`Dart formatting timed out after ${FORMAT_TIMEOUT_MS} ms.`)),
-          FORMAT_TIMEOUT_MS,
-        );
-      }),
-    ]);
-  } finally {
-    if (timer !== undefined) clearTimeout(timer);
-  }
+function findReadyFormattingClient(lsp: LspApi): FormattingClient | null {
+  const state = lsp.clientManager?.getActiveClients?.().find((candidate: any) => {
+    const client = candidate?.client as FormattingClient | undefined;
+    return String(candidate?.server?.id ?? "").toLowerCase() === DART_SERVER_ID &&
+      client?.connected === true &&
+      !!client.serverCapabilities?.documentFormattingProvider &&
+      typeof client.request === "function";
+  });
+  return (state?.client as FormattingClient | undefined) ?? null;
 }
 
 async function formatActiveDartFile(lsp: LspApi, logs: DebugConsole): Promise<void> {
   const manager = (globalThis as any).editorManager;
   const file = manager?.activeFile as EditorFile | undefined;
   const view = manager?.editor as EditorView | undefined;
-  if (!isDartFile(file) || !view?.state?.doc || typeof view.dispatch !== "function") {
-    throw new Error("The active editor is not a ready Dart file.");
+
+  // Acode awaits the formatter before writing the file. Never wait for LSP
+  // startup: if the editor or document is not ready, let the save proceed.
+  if (!isDartFile(file) || file.loaded !== true || file.loading === true ||
+      !view?.state?.doc || typeof view.dispatch !== "function") {
+    logs.debug("dart-formatter", "Skipped formatting because the Dart editor is not ready");
+    return;
+  }
+
+  const existing = pendingFormats.get(file);
+  if (existing) {
+    // A repeated save supersedes the current formatting attempt. Resolve the
+    // first save's wait immediately; its late response is never applied.
+    existing.cancel();
+    logs.debug("dart-formatter", "Skipped duplicate formatting request for a document with a request in flight");
+    return;
   }
 
   const uri = getTermuxDocumentUri(file.uri);
-  if (!uri) throw new Error("The active Dart file is outside the configured Termux workspace.");
+  if (!uri) {
+    logs.debug("dart-formatter", "Skipped formatting because the file is outside the Termux workspace");
+    return;
+  }
 
-  const state = lsp.clientManager?.getActiveClients?.().find((candidate: any) => {
-    const client = candidate?.client as FormattingClient | undefined;
-    return candidate?.server?.id?.toLowerCase() === DART_SERVER_ID &&
-      !!client?.serverCapabilities?.documentFormattingProvider &&
-      typeof client.request === "function";
-  });
-  const client = state?.client as FormattingClient | undefined;
+  let client: FormattingClient | null;
+  try {
+    client = findReadyFormattingClient(lsp);
+  } catch (error) {
+    logs.warn("dart-formatter", "Could not inspect the active Dart LSP client; continuing with an unformatted save", error);
+    return;
+  }
   if (!client?.request) {
-    throw new Error("The Termux Dart Analysis Server is not ready for document formatting.");
+    logs.debug("dart-formatter", "Skipped formatting because the Dart LSP client is not connected and ready");
+    return;
   }
 
   const originalDocument = view.state.doc.toString();
-  const result = await withTimeout(client.request("textDocument/formatting", {
+  let resolveCancellation!: (value: typeof CANCELLED) => void;
+  const cancellation = new Promise<typeof CANCELLED>(resolve => {
+    resolveCancellation = resolve;
+  });
+  let cancelled = false;
+  const pending: PendingFormat = {
+    cancel: () => {
+      if (cancelled) return;
+      cancelled = true;
+      resolveCancellation(CANCELLED);
+    },
+  };
+  pendingFormats.set(file, pending);
+
+  const onDocumentChange = () => pending.cancel();
+  file.on?.("change", onDocumentChange);
+
+  // Keep the per-document in-flight guard until the actual LSP request settles,
+  // even if this save has already been released by cancellation or timeout.
+  const request = Promise.resolve().then(() => client!.request!("textDocument/formatting", {
     textDocument: { uri },
     options: { tabSize: 2, insertSpaces: true },
   }));
+  const clearPending = () => {
+    if (pendingFormats.get(file) === pending) pendingFormats.delete(file);
+  };
+  void request.then(clearPending, clearPending);
 
-  if (manager.activeFile !== file || manager.editor !== view) {
-    throw new Error("Discarded stale Dart formatting response because the active editor changed.");
-  }
-  if (view.state.doc.toString() !== originalDocument) {
-    throw new Error("Discarded stale Dart formatting response because the document changed.");
-  }
-  if (result !== null && !Array.isArray(result)) {
-    throw new Error("Dart Analysis Server returned an invalid formatting response.");
-  }
-
-  const edits = (result ?? []) as TextEdit[];
-  applyTextEdits(view, edits);
-  logs.debug("dart-formatter", "Dart document formatted", {
-    filename: file.filename ?? file.name ?? null,
-    editCount: edits.length,
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timeout = new Promise<typeof TIMED_OUT>(resolve => {
+    timer = setTimeout(() => resolve(TIMED_OUT), FORMAT_TIMEOUT_MS);
   });
+
+  try {
+    const result = await Promise.race([request, cancellation, timeout]);
+    if (result === CANCELLED) {
+      logs.debug("dart-formatter", "Cancelled formatting because the document changed or another save was requested");
+      return;
+    }
+    if (result === TIMED_OUT) {
+      logs.warn("dart-formatter", "Dart formatting timed out; continuing with an unformatted save", {
+        timeoutMs: FORMAT_TIMEOUT_MS,
+      });
+      return;
+    }
+
+    if (manager.activeFile !== file || manager.editor !== view) {
+      logs.debug("dart-formatter", "Discarded formatting response because the active editor changed");
+      return;
+    }
+    if (view.state.doc.toString() !== originalDocument) {
+      logs.debug("dart-formatter", "Discarded formatting response because the document changed");
+      return;
+    }
+    if (result !== null && !Array.isArray(result)) {
+      throw new Error("Dart Analysis Server returned an invalid formatting response.");
+    }
+
+    const edits = (result ?? []) as TextEdit[];
+    applyTextEdits(view, edits);
+    logs.debug("dart-formatter", "Dart document formatted", {
+      filename: file.filename ?? file.name ?? null,
+      editCount: edits.length,
+    });
+  } catch (error) {
+    // Formatting is best-effort. Do not reject the native formatter callback:
+    // Acode must continue with the ordinary file save.
+    logs.warn("dart-formatter", "Dart formatting failed; continuing with an unformatted save", error);
+  } finally {
+    if (timer !== undefined) clearTimeout(timer);
+    file.off?.("change", onDocumentChange);
+  }
 }
 
 export function registerDartFormatter(pluginId: string, lsp: LspApi, logs: DebugConsole): () => void {

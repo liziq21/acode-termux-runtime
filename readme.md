@@ -18,7 +18,7 @@ Project metadata is read using the exact file URLs returned by Acode's directory
 
 ## Dart formatter
 
-The plugin registers `Dart (DSTerm)` in Acode's native **Settings → Formatter** list for `.dart` files. Select it as the Dart formatter, then enable Acode's **Settings → Editor → Format on Save** option if automatic formatting is desired. Acode owns the save lifecycle and invokes the selected formatter; this plugin only sends `textDocument/formatting` to the already-running `dart-termux` LSP client and applies the returned edits. It does not intercept `save` / `saveAs` or maintain a separate format-on-save switch. The formatter is unregistered when the plugin unloads.
+The plugin registers `Dart (DSTerm)` in Acode's native **Settings → Formatter** list for `.dart` files. Select it as the Dart formatter, then enable Acode's **Settings → Editor → Format on Save** option if automatic formatting is desired. Acode owns the save lifecycle and invokes the selected formatter; this plugin only sends `textDocument/formatting` to an already-connected `dart-termux` LSP client and applies the returned edits. If the editor or LSP is not ready, formatting is skipped immediately and the ordinary save proceeds. Formatting waits are limited to 3 seconds; edits made while a request is pending and repeated saves cancel the wait and discard stale responses. Formatter errors and timeouts are handled as best-effort failures rather than being propagated into Acode's save flow. The plugin does not intercept `save` / `saveAs` or maintain a separate format-on-save switch. The formatter is unregistered when the plugin unloads.
 
 ## Flutter icon previews (0.1.79)
 

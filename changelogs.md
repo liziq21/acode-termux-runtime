@@ -1,3 +1,11 @@
+## 0.1.125
+
+- Make Dart format-on-save fail open: skip formatting immediately unless the active Dart editor and connected LSP formatting capability are ready.
+- Bound formatting waits to 3 seconds; timeouts, request errors, and invalid edits no longer reject Acode's native formatter callback or block ordinary file saving.
+- Cancel the pending save wait when the document changes or another save invokes the formatter; discard stale responses and avoid concurrent formatting requests for the same file.
+- Keep the in-flight guard until the underlying LSP request settles, so repeated saves do not create a queue of duplicate formatting requests.
+- Bump plugin, package, and lockfile versions together.
+
 ## 0.1.124
 
 - Register the Termux Dart Analysis Server as an Acode formatter for `.dart` files using Acode's native Formatter API.
