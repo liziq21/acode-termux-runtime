@@ -363,31 +363,33 @@ async function applyActiveDartWorkspaceEdit(
   params: any,
   lsp: LspApi,
   rootPath: string,
+  rootSafUri: string | null,
 ): Promise<{ applied: boolean; failureReason?: string }> {
-  if (!isActiveDartEditorDocument()) {
-    return { applied: false, failureReason: "No active Dart editor is available." };
-  }
   const edit = params?.edit;
   if (!edit || typeof edit !== "object" || Array.isArray(edit) || edit.changeAnnotations) {
     return { applied: false, failureReason: "Unsupported or malformed WorkspaceEdit." };
   }
 
-  const documentEdits: Array<{ uri: string; edits: any[] }> = [];
+  const documentEdits: Array<{ uri: string; edits: any[]; version: number | null }> = [];
   if (edit.changes && typeof edit.changes === "object" &&
       !Array.isArray(edit.changes) && !edit.documentChanges) {
     for (const [uri, edits] of Object.entries(edit.changes)) {
       if (!Array.isArray(edits)) {
         return { applied: false, failureReason: "WorkspaceEdit contains an invalid changes entry." };
       }
-      documentEdits.push({ uri, edits });
+      documentEdits.push({ uri, edits, version: null });
     }
   } else if (Array.isArray(edit.documentChanges) && !edit.changes) {
     for (const change of edit.documentChanges) {
       if (!change?.textDocument || !Array.isArray(change.edits) ||
-          change.textDocument.version != null) {
-        return { applied: false, failureReason: "Only unversioned text-document edits are supported; resource operations are not supported." };
+          (change.textDocument.version != null && !Number.isInteger(change.textDocument.version))) {
+        return { applied: false, failureReason: "WorkspaceEdit contains an unsupported resource operation or invalid document version." };
       }
-      documentEdits.push({ uri: change.textDocument.uri, edits: change.edits });
+      documentEdits.push({
+        uri: change.textDocument.uri,
+        edits: change.edits,
+        version: change.textDocument.version ?? null,
+      });
     }
   } else {
     return { applied: false, failureReason: "WorkspaceEdit must contain either changes or text-document documentChanges." };
@@ -404,75 +406,119 @@ async function applyActiveDartWorkspaceEdit(
   );
   if (!state) return { applied: false, failureReason: "The active Dart LSP workspace is unavailable." };
 
+  const workspace = state.client.workspace;
+  const mapping = typeof state.client.workspaceMapping === "function"
+    ? state.client.workspaceMapping()
+    : null;
   const prepared: Array<{ uri: string; view: any; changes: Array<{ from: number; to: number; insert: string }> }> = [];
   const seenUris = new Set<string>();
-  for (const document of documentEdits) {
-    if (typeof document.uri !== "string" || seenUris.has(document.uri)) {
-      return { applied: false, failureReason: "WorkspaceEdit contains a missing or duplicate document URI." };
-    }
-    seenUris.add(document.uri);
-    const mappedUri = getTermuxDocumentUri(document.uri);
-    const path = mappedUri ? uriToPath(mappedUri) : null;
-    if (!mappedUri || !path || !isInsidePath(path, rootPath)) {
-      return { applied: false, failureReason: "WorkspaceEdit targets a document outside the active Termux workspace." };
-    }
-    const view = await state.client.workspace.displayFile(mappedUri);
-    if (!view?.state?.doc || view.destroyed) {
-      return { applied: false, failureReason: "Acode could not open one of the WorkspaceEdit documents." };
-    }
-    const doc = view.state.doc;
-    const mapped: Array<{ from: number; to: number; insert: string }> = [];
-    for (const item of document.edits) {
-      const range = item?.range;
-      const start = range?.start;
-      const end = range?.end;
-      if (!start || !end || !Number.isInteger(start.line) || !Number.isInteger(start.character) ||
-          !Number.isInteger(end.line) || !Number.isInteger(end.character) ||
-          start.line < 0 || end.line < 0 || start.character < 0 || end.character < 0 ||
-          typeof item.newText !== "string") {
-        return { applied: false, failureReason: "WorkspaceEdit contains an invalid text range." };
-      }
-      if (start.line >= doc.lines || end.line >= doc.lines) {
-        return { applied: false, failureReason: "WorkspaceEdit range is outside a target document." };
-      }
-      const startLine = doc.line(start.line + 1);
-      const endLine = doc.line(end.line + 1);
-      if (start.character > startLine.length || end.character > endLine.length) {
-        return { applied: false, failureReason: "WorkspaceEdit character position is outside a target line." };
-      }
-      const from = startLine.from + start.character;
-      const to = endLine.from + end.character;
-      if (from > to) return { applied: false, failureReason: "WorkspaceEdit contains a reversed range." };
-      mapped.push({ from, to, insert: item.newText });
-    }
-    mapped.sort((a, b) => a.from - b.from || a.to - b.to);
-    for (let index = 1; index < mapped.length; index++) {
-      if (mapped[index].from < mapped[index - 1].to ||
-          mapped[index].from === mapped[index - 1].from) {
-        return { applied: false, failureReason: "WorkspaceEdit contains overlapping text ranges." };
-      }
-    }
-    if (!mapped.length) return { applied: false, failureReason: "WorkspaceEdit contains an empty document edit." };
-    prepared.push({ uri: mappedUri, view, changes: mapped });
-  }
 
   try {
-    // Validate every target and range before dispatching any change. This avoids
-    // the previous single-active-document limitation without partially applying
-    // edits merely because a later document has an invalid range.
+    for (const document of documentEdits) {
+      if (typeof document.uri !== "string" || seenUris.has(document.uri)) {
+        return { applied: false, failureReason: "WorkspaceEdit contains a missing or duplicate document URI." };
+      }
+      seenUris.add(document.uri);
+
+      const mappedUri = getTermuxDocumentUri(document.uri);
+      const path = mappedUri ? uriToPath(mappedUri) : null;
+      if (!mappedUri || !path || !isInsidePath(path, rootPath)) {
+        return { applied: false, failureReason: "WorkspaceEdit targets a document outside the active Termux workspace." };
+      }
+
+      // A versioned TextDocumentEdit is only valid for a document already
+      // open at exactly the version the server used to calculate the edit.
+      const originalFile = workspace.getFile?.(mappedUri);
+      if (document.version !== null &&
+          (!originalFile || originalFile.version !== document.version)) {
+        return {
+          applied: false,
+          failureReason: `WorkspaceEdit document version mismatch for ${path.split("/").pop()}.`,
+        };
+      }
+
+      const acodeUri = fileUriToAcodeUri(mappedUri, rootSafUri);
+      const view = await workspace.displayFile(acodeUri);
+      if (!view?.state?.doc || view.destroyed) {
+        return { applied: false, failureReason: "Acode could not open one of the WorkspaceEdit documents." };
+      }
+
+      const currentFile = workspace.getFile?.(mappedUri);
+      if (document.version !== null &&
+          (!currentFile || currentFile.version !== document.version)) {
+        return {
+          applied: false,
+          failureReason: `WorkspaceEdit document version changed while opening ${path.split("/").pop()}.`,
+        };
+      }
+
+      const baseFile = originalFile ?? currentFile;
+      const baseDoc = baseFile?.doc ?? view.state.doc;
+      const hasMapping = !!mapping?.getMapping?.(mappedUri);
+      const changes: Array<{ from: number; to: number; insert: string }> = [];
+
+      for (const item of document.edits) {
+        const start = item?.range?.start;
+        const end = item?.range?.end;
+        if (!start || !end ||
+            ![start.line, start.character, end.line, end.character].every(Number.isInteger) ||
+            start.line < 0 || end.line < start.line ||
+            start.character < 0 || end.character < 0 ||
+            typeof item.newText !== "string") {
+          return { applied: false, failureReason: "WorkspaceEdit contains an invalid text range." };
+        }
+        if (start.line >= baseDoc.lines || end.line >= baseDoc.lines) {
+          return { applied: false, failureReason: "WorkspaceEdit range is outside a target document." };
+        }
+        const startLine = baseDoc.line(start.line + 1);
+        const endLine = baseDoc.line(end.line + 1);
+        if (start.character > startLine.length || end.character > endLine.length) {
+          return { applied: false, failureReason: "WorkspaceEdit character position is outside a target line." };
+        }
+
+        const from = hasMapping
+          ? mapping.mapPosition(mappedUri, start, 1)
+          : startLine.from + start.character;
+        const to = hasMapping
+          ? mapping.mapPosition(mappedUri, end, -1)
+          : endLine.from + end.character;
+        if (from > to || to > view.state.doc.length) {
+          return { applied: false, failureReason: "WorkspaceEdit contains a reversed or out-of-bounds range." };
+        }
+        changes.push({ from, to, insert: item.newText });
+      }
+
+      changes.sort((a, b) => a.from - b.from || a.to - b.to);
+      for (let index = 1; index < changes.length; index++) {
+        if (changes[index].from < changes[index - 1].to ||
+            changes[index].from === changes[index - 1].from) {
+          return { applied: false, failureReason: "WorkspaceEdit contains overlapping text ranges." };
+        }
+      }
+      if (changes.length) prepared.push({ uri: mappedUri, view, changes });
+    }
+
+    if (!prepared.length) {
+      return { applied: false, failureReason: "WorkspaceEdit contains no text changes." };
+    }
+
+    // Validate every document, version and range before dispatching any edit.
     for (const item of prepared) {
       item.view.dispatch({ changes: item.changes, userEvent: "codeAction" });
     }
     console.info("[Termux Runtime] Applied Dart workspace edit", {
       documents: prepared.length,
       textEdits: prepared.reduce((total, item) => total + item.changes.length, 0),
+      versionedDocuments: documentEdits.filter(item => item.version !== null).length,
     });
     return { applied: true };
   } catch (error) {
     return {
       applied: false,
-      failureReason: error instanceof Error ? error.message.slice(0, 160) : "Could not apply WorkspaceEdit.",
+      failureReason: error instanceof Error ? error.message.slice(0, 180) : "Could not apply WorkspaceEdit.",
     };
+  } finally {
+    mapping?.destroy?.();
   }
 }
 
