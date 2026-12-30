@@ -31,22 +31,19 @@ function validateIntegrationUrl(value: string | undefined, label: string): strin
   try { url = new URL(value.trim()); } catch { throw new Error(label + " URL 格式无效。"); }
   if (!["http:", "https:"].includes(url.protocol) ||
       !["127.0.0.1", "localhost", "[::1]"].includes(url.hostname) ||
-      url.username || url.password || url.search || url.hash) {
+      url.username || url.password || url.search || url.hash || (url.pathname !== "/" && url.pathname !== "")) {
     throw new Error(label + " URL 必须是无凭据、无 query/fragment 的本机 HTTP(S) 地址。");
   }
   return url.toString().replace(/\\/$/, "");
 }
 
-function shellQuote(value: string): string {
-  return "'" + value.replace(/'/g, "'\\\\''") + "'";
-}
 
 function buildStartCommand(options: WidgetPreviewIntegrationOptions): string {
   const args = ["flutter widget-preview start --machine --web-server"];
   const dtdUrl = validateIntegrationUrl(options.dtdUrl, "DTD");
   const devToolsUrl = validateIntegrationUrl(options.devToolsServerUri, "DevTools");
-  if (dtdUrl) args.push("--dtd-url", shellQuote(dtdUrl));
-  if (devToolsUrl) args.push("--devtools-server-address", shellQuote(devToolsUrl));
+  if (dtdUrl) args.push("--dtd-url", dtdUrl);
+  if (devToolsUrl) args.push("--devtools-server-address", devToolsUrl);
   return args.join(" ");
 }
 
@@ -120,7 +117,10 @@ export class FlutterWidgetPreview {
     this.apps.add("icon visibility", SIDEBAR_ID, "Widget Preview",
       container => this.initializeView(container), false,
       container => {
-            if (!this.previewStarted && !this.starting) this.setStatus("打开 Flutter 项目后，点击“启动预览”。");
+        if (!this.previewStarted && !this.starting) {
+          if (isActiveDartEditorDocument()) void this.start();
+          else this.setStatus("打开 Flutter 项目中的 Dart 文件后，Widget Preview 将自动启动。");
+        }
       });
     const commands = acode.require("commands") as CommandsApi;
     commands.addCommand({
