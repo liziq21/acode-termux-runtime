@@ -1,3 +1,7 @@
+## 0.1.173
+
+- Render Dart CodeLens block widgets above their declaration line instead of after it; keep the corrected declaration-line association.
+
 ## 0.1.172
 
 - Correct the Outline waiter's generic typing after the initial 0.1.171 CI typecheck caught a compile-time error.

@@ -136,7 +136,10 @@ export function createTermuxCodeLensExtension(options: CodeLensOptions): any {
           execute,
           identity,
         ),
-        side: 1,
+        // Place the block before the declaration line. side: 1 inserts it
+        // after the line, which visually makes CodeLens look like it belongs
+        // to the following source line and leaves the gutter without a line number.
+        side: -1,
         block: true,
       }).range(position));
     }
