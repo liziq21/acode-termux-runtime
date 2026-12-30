@@ -1,3 +1,10 @@
+## 0.1.117
+
+- Add a narrowly scoped `workspace/applyEdit` bridge for Dart code actions: advertise support alongside a handler that validates and applies unversioned text edits targeting only the active Dart document.
+- Reject multi-document, versioned, resource-operation, out-of-range, and overlapping edits rather than partially applying them; report the result through the existing short diagnostic log.
+- Replace the conflicting `Ctrl-Shift-A` default with `Ctrl-Shift-Enter`, which is absent from Acode's built-in keybinding table; the command remains rebindable through Acode.
+- Bump plugin, package, and lockfile versions together.
+
 ## 0.1.116
 
 - Replace the unusable `Alt-Enter` default with `Ctrl-Shift-A`, which can be invoked with Acode's mobile QuickTools Ctrl modifier and is also available from the Command Palette.

@@ -168,6 +168,106 @@ export function getTermuxPathForUri(uri: string): string | null {
   return mapped ? uriToPath(mapped) : null;
 }
 
+/**
+ * Apply the Dart Analysis Server's workspace/applyEdit request only when it
+ * targets the currently active Dart document. Unsupported or ambiguous edits
+ * are rejected rather than partially applied.
+ */
+function applyActiveDartWorkspaceEdit(params: any): { applied: boolean; failureReason?: string } {
+  const manager = (globalThis as any).editorManager;
+  const file = manager?.activeFile;
+  const view = manager?.editor;
+  if (!isActiveDartEditorDocument() || file?.type !== "editor" ||
+      file.loading === true || file.loaded !== true || !view?.state?.doc ||
+      view.destroyed) {
+    return { applied: false, failureReason: "No loaded active Dart editor is available." };
+  }
+
+  const edit = params?.edit;
+  if (!edit || typeof edit !== "object" || edit.changeAnnotations) {
+    return { applied: false, failureReason: "Unsupported or malformed WorkspaceEdit." };
+  }
+
+  let documentEdits: Array<{ uri: string; edits: any[] }> = [];
+  if (edit.changes && typeof edit.changes === "object" &&
+      !Array.isArray(edit.changes) && !edit.documentChanges) {
+    documentEdits = Object.entries(edit.changes).map(([uri, edits]) => ({
+      uri,
+      edits: Array.isArray(edits) ? edits : [],
+    }));
+  } else if (Array.isArray(edit.documentChanges) && !edit.changes) {
+    for (const change of edit.documentChanges) {
+      if (!change?.textDocument || !Array.isArray(change.edits) ||
+          change.textDocument.version != null) {
+        return { applied: false, failureReason: "Only unversioned text-document edits are supported." };
+      }
+      documentEdits.push({
+        uri: change.textDocument.uri,
+        edits: change.edits,
+      });
+    }
+  } else {
+    return { applied: false, failureReason: "WorkspaceEdit must contain one supported text document." };
+  }
+
+  if (documentEdits.length !== 1 || !documentEdits[0].uri ||
+      isActiveEditorDocumentUri(documentEdits[0].uri) !== true) {
+    return { applied: false, failureReason: "WorkspaceEdit does not target the active Dart document." };
+  }
+
+  const doc = view.state.doc;
+  const mapped: Array<{ from: number; to: number; insert: string }> = [];
+  for (const item of documentEdits[0].edits) {
+    const range = item?.range;
+    const start = range?.start;
+    const end = range?.end;
+    if (!start || !end || !Number.isInteger(start.line) || !Number.isInteger(start.character) ||
+        !Number.isInteger(end.line) || !Number.isInteger(end.character) ||
+        start.line < 0 || end.line < 0 || start.character < 0 || end.character < 0 ||
+        typeof item.newText !== "string") {
+      return { applied: false, failureReason: "WorkspaceEdit contains an invalid text range." };
+    }
+    if (start.line >= doc.lines || end.line >= doc.lines) {
+      return { applied: false, failureReason: "WorkspaceEdit range is outside the active document." };
+    }
+    const startLine = doc.line(start.line + 1);
+    const endLine = doc.line(end.line + 1);
+    if (start.character > startLine.length || end.character > endLine.length) {
+      return { applied: false, failureReason: "WorkspaceEdit character position is outside the active line." };
+    }
+    const from = startLine.from + start.character;
+    const to = endLine.from + end.character;
+    if (from > to) {
+      return { applied: false, failureReason: "WorkspaceEdit range is reversed." };
+    }
+    mapped.push({ from, to, insert: item.newText });
+  }
+
+  mapped.sort((a, b) => a.from - b.from || a.to - b.to);
+  for (let index = 1; index < mapped.length; index++) {
+    if (mapped[index].from < mapped[index - 1].to ||
+        mapped[index].from === mapped[index - 1].from) {
+      return { applied: false, failureReason: "WorkspaceEdit contains overlapping text ranges." };
+    }
+  }
+  if (!mapped.length) {
+    return { applied: false, failureReason: "WorkspaceEdit contains no text changes." };
+  }
+
+  try {
+    view.dispatch({
+      changes: mapped,
+      userEvent: "codeAction",
+    });
+    return { applied: true };
+  } catch (error) {
+    return {
+      applied: false,
+      failureReason: error instanceof Error ? error.message.slice(0, 160) : "Could not apply WorkspaceEdit.",
+    };
+  }
+}
+
 function uriToPath(uri: string): string | null {
   try {
     const parsed = new URL(uri);
@@ -417,6 +517,7 @@ export function createTermuxRuntime(lsp: LspApi): Acode.LspRuntimeProvider {
                 throw error;
               });
             },
+            params => applyActiveDartWorkspaceEdit(params),
           );
           transportHandle = createdTransport;
           console.info("[Termux Runtime] Starting reconnectable DSTerm LSP transport", {
@@ -545,7 +646,11 @@ export function registerTermuxDartServer(lsp: LspApi): void {
       builtinExtensions: {
         inlayHints: false,
       },
-      extensions: [inlayHintsExtension, semanticTokensExtension],
+      extensions: [
+        inlayHintsExtension,
+        semanticTokensExtension,
+        { clientCapabilities: { workspace: { applyEdit: true } } } as any,
+      ],
     },
     startupTimeout: 30000,
   }));

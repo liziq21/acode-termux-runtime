@@ -42,6 +42,7 @@ export function createDstermLspTransport(
   initialSession: DstermLspSession,
   onSessionLost?: (sessionId: string, error: Error) => void,
   recoverSession?: () => Promise<DstermLspSession>,
+  onWorkspaceApplyEdit?: (params: any) => Promise<{ applied: boolean; failureReason?: string }> | { applied: boolean; failureReason?: string },
 ): DstermLspTransportHandle {
   const listeners = new Set<(message: string) => void>();
   const trackedFeatureRequests = new Map<string, { method: string; startedAt: number }>();
@@ -64,6 +65,7 @@ export function createDstermLspTransport(
   let readySettled = false;
   let resolveReady!: () => void;
   let rejectReady!: (error: Error) => void;
+  let sendInternalMessage: ((message: string) => void) | null = null;
 
   const ready = new Promise<void>((resolve, reject) => {
     resolveReady = resolve;
@@ -149,6 +151,56 @@ export function createDstermLspTransport(
       return;
     }
     const rpc = parseJsonRpc(message);
+    if (rpc?.method === "workspace/applyEdit" &&
+        (typeof rpc.id === "string" || typeof rpc.id === "number") &&
+        onWorkspaceApplyEdit) {
+      const requestId = rpc.id;
+      const requestKey = JSON.stringify(requestId);
+      const edit = rpc.params?.edit;
+      const changedUriCount = edit?.changes && typeof edit.changes === "object"
+        ? Object.keys(edit.changes).length
+        : 0;
+      const documentChangeCount = Array.isArray(edit?.documentChanges)
+        ? edit.documentChanges.length
+        : 0;
+      pendingServerRequests.set(requestKey, {
+        method: rpc.method,
+        startedAt: performance.now(),
+      });
+      console.info("[Termux Runtime] Handling workspace edit in the active Acode document", {
+        sessionId: activeSession.id,
+        requestId,
+        changedUriCount,
+        documentChangeCount,
+      });
+      void Promise.resolve()
+        .then(() => onWorkspaceApplyEdit(rpc.params))
+        .catch((error: unknown) => ({
+          applied: false,
+          failureReason: error instanceof Error ? error.message.slice(0, 160) : "Workspace edit handler failed",
+        }))
+        .then(result => {
+          const response = {
+            jsonrpc: "2.0",
+            id: requestId,
+            result: {
+              applied: result.applied === true,
+              ...(result.failureReason ? { failureReason: result.failureReason.slice(0, 180) } : {}),
+            },
+          };
+          try {
+            if (!sendInternalMessage) throw new Error("Transport response path is not ready");
+            sendInternalMessage(JSON.stringify(response));
+          } catch (error) {
+            console.error("[Termux Runtime] Could not return workspace edit result to Dart Analysis Server", {
+              sessionId: activeSession.id,
+              requestId,
+              error,
+            });
+          }
+        });
+      return;
+    }
     if (rpc && typeof rpc.method === "string" &&
         (typeof rpc.id === "string" || typeof rpc.id === "number")) {
       if (rpc.method === "workspace/applyEdit") {
@@ -502,6 +554,9 @@ export function createDstermLspTransport(
       }
       const isInitialize = rpc?.method === "initialize";
       if (isInitialize) {
+        console.info("[Termux Runtime] LSP workspace edit capability", {
+          applyEdit: rpc.params?.capabilities?.workspace?.applyEdit === true,
+        });
         if (initializeRequestId !== null || initializeCompleted || rpc.id == null) {
           throw new Error("Unexpected or duplicate LSP initialize request on a live DSTerm transport.");
         }
@@ -553,6 +608,7 @@ export function createDstermLspTransport(
     },
   };
 
+  sendInternalMessage = message => transport.send(message);
   void reconnectLoop(true);
 
   return {
