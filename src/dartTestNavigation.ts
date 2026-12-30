@@ -1,4 +1,5 @@
 import {
+  getAcodeUriForTermuxPath,
   getTermuxPathForUri,
   navigateToDartLocationFromCommand,
   notifyRuntime,
@@ -337,7 +338,15 @@ async function isFlutterProject(root: string, fsFactory: (uri: string) => Promis
     const file = await fsFactory(fileUri(root + "/pubspec.yaml"));
     const text = await file.readFile?.("utf8");
     if (typeof text !== "string") return false;
-    return /(?:^|\\n)dependencies:\\s*(?:\\n[^\\n]*)*?\\n\\s{2}flutter:\\s*\\n\\s{4}sdk:\\s*flutter(?:\\s|$)/m.test(text);
+    const lines = text.split(/\\r?\\n/);
+    const dependenciesIndex = lines.findIndex(line => /^dependencies:\\s*$/.test(line));
+    if (dependenciesIndex < 0) return false;
+    for (let index = dependenciesIndex + 1; index < lines.length; index++) {
+      const line = lines[index];
+      if (/^[^\\s#][^:]*:/.test(line)) break;
+      if (/^  flutter:\\s*$/.test(line) && /^    sdk:\\s*flutter\\s*$/.test(lines[index + 1] ?? "")) return true;
+    }
+    return false;
   } catch { return false; }
 }
 async function openTarget(path: string, lsp: any): Promise<boolean> {
@@ -401,7 +410,7 @@ async function browseForDartFile(root: string, lsp: any): Promise<void> {
   }
   try {
     const selected = await browser("file", "选择对应的 Dart 测试文件或实现文件", false, [
-      { name: basename(root), url: root },
+      { name: basename(root), url: getAcodeUriForTermuxPath(root) },
     ]);
     if (!selected || selected.type !== "file" || !selected.url) return;
     const selectedPath = selected.url.startsWith("file://")

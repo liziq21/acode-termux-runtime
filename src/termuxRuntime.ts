@@ -235,6 +235,11 @@ function fileUriToAcodeUri(uri: string): string {
   return uri;
 }
 
+/** Resolve a Termux absolute path to the Acode URI under the already granted SAF tree. */
+export function getAcodeUriForTermuxPath(path: string): string {
+  return fileUriToAcodeUri(pathToFileUri(path));
+}
+
 function mapLocationUris(value: any): any {
   if (Array.isArray(value)) return value.map(item => mapLocationUris(item));
   if (!value || typeof value !== "object") return value;
