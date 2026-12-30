@@ -114,8 +114,12 @@ export function createTermuxCodeLensExtension(options: CodeLensOptions): any {
           typeof item.command.command !== "string" ||
           !item.command.command || !item.command.title.trim()) continue;
 
-      const position = validPosition(doc, item.range.start);
-      if (position == null) continue;
+      const sourcePosition = validPosition(doc, item.range.start);
+      if (sourcePosition == null) continue;
+      // CodeLens is a line-level UI. CodeMirror block widgets must be anchored
+      // at the beginning of the source line; using the LSP character offset
+      // can insert the block after indentation or split a line's content.
+      const position = doc.line(item.range.start.line + 1).from;
       const title = item.command.title.trim().slice(0, MAX_COMMAND_TITLE_LENGTH);
       const identity = position + ":" + commandKey(item);
       if (seen.has(identity)) continue;

@@ -1,3 +1,7 @@
+## 0.1.166
+
+- Anchor block CodeLens widgets at the beginning of the declaration line after validating the original LSP position, matching VS Code's line-level CodeLens placement and avoiding mid-line block insertion.
+
 ## 0.1.165
 
 - Wait for main and test Outlines concurrently, matching Dart-Code's independent providers without doubling the maximum Outline wait time on test files.
