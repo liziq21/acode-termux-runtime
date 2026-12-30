@@ -63,6 +63,7 @@ export class FlutterWidgetPreview {
   private generation = 0;
   private commandSent = false;
   private previewStarted = false;
+  private previewUrl: string | null = null;
   private outputBuffer = "";
   private outputTail = "";
 
@@ -116,6 +117,18 @@ export class FlutterWidgetPreview {
     this.stopButton = stop;
     this.status = status;
     this.frame = frame;
+    if (this.previewUrl) {
+      frame.src = this.previewUrl;
+      frame.hidden = false;
+      status.textContent = "预览服务已启动：" + this.previewUrl;
+      this.setBusy(true);
+    } else if (this.starting) {
+      status.textContent = "Flutter Widget Preview 正在启动…";
+      this.setBusy(true);
+    } else if (this.previewStarted) {
+      status.textContent = "预览服务已启动。";
+      this.setBusy(true);
+    }
   }
 
   private setStatus(message: string): void {
@@ -256,6 +269,7 @@ export class FlutterWidgetPreview {
     if (this.startupTimer) clearTimeout(this.startupTimer);
     this.startupTimer = undefined;
     this.previewStarted = true;
+    this.previewUrl = url;
     this.starting = false;
     if (this.frame) {
       this.frame.src = url;
@@ -272,6 +286,7 @@ export class FlutterWidgetPreview {
     this.startupTimer = undefined;
     this.starting = false;
     this.previewStarted = false;
+    this.previewUrl = null;
     if (this.frame) { this.frame.src = "about:blank"; this.frame.hidden = true; }
     this.setBusy(false);
     this.setStatus("预览启动失败：" + error.message);
@@ -283,6 +298,7 @@ export class FlutterWidgetPreview {
     ++this.generation;
     this.starting = false;
     this.previewStarted = false;
+    this.previewUrl = null;
     if (this.startupTimer) clearTimeout(this.startupTimer);
     this.startupTimer = undefined;
     if (this.frame) {
