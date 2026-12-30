@@ -433,6 +433,38 @@ export class DstermClient {
     for (let i = 0; i < size; i++) bytes[i] = binary.charCodeAt(i);
     return bytes;
   }
+  /** Terminate only the Flutter Widget Preview child process announced by its machine protocol. */
+  async terminateWidgetPreviewProcess(pid: number): Promise<void> {
+    if (!Number.isSafeInteger(pid) || pid < 2 || pid > 0x7fffffff) {
+      throw new Error("Invalid Flutter Widget Preview process ID.");
+    }
+    const id = "acode-widget-preview-kill-" + Date.now().toString(36);
+    // Re-check the process command line before signaling it so a stale/reused
+    // PID cannot be used to terminate an unrelated Termux process.
+    const command = [
+      "process_args=$(ps -p " + pid + " -o args= 2>/dev/null || true)",
+      "case \"$process_args\" in",
+      "  *widget-preview*) kill -TERM " + pid + " 2>/dev/null || true ;;",
+      "  *) exit 0 ;;",
+      "esac",
+    ].join("\n");
+    const response = await this.request("/silent-exec", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ type: "silent_exec", id, command, timeout_ms: 4000 }),
+    }, 5000);
+    const body = await response.text();
+    if (!response.ok) throw new Error("DSTerm Widget Preview cleanup returned HTTP " + response.status + ": " + body.slice(0, 240));
+    let parsed: unknown;
+    try { parsed = JSON.parse(body); } catch { throw new Error("DSTerm Widget Preview cleanup returned invalid JSON."); }
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) throw new Error("Invalid DSTerm Widget Preview cleanup response.");
+    const result = parsed as Record<string, unknown>;
+    if (result.type !== "silent_exec_result" || result.id !== id || result.success !== true ||
+        typeof result.exit_code !== "number" || result.timed_out !== false) {
+      throw new Error("DSTerm could not confirm Flutter Widget Preview process cleanup.");
+    }
+  }
+
   async executeSdkDiscoveryProbe(): Promise<SilentExecResult> {
     const id = `acode-sdk-discovery-${Date.now().toString(36)}`;
     // Fixed script: inspect the real Termux PATH and execute version checks.
