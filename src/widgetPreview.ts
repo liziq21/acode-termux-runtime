@@ -49,7 +49,6 @@ function validatePreviewUrl(value: unknown): string {
  * starts the CLI in Termux and embeds its loopback web server.
  */
 export class FlutterWidgetPreview {
-  private container: HTMLElement | undefined;
   private frame: HTMLIFrameElement | undefined;
   private status: HTMLElement | undefined;
   private startButton: HTMLButtonElement | undefined;
@@ -71,8 +70,7 @@ export class FlutterWidgetPreview {
     this.apps.add("icon visibility", SIDEBAR_ID, "Widget Preview",
       container => this.initializeView(container), false,
       container => {
-        this.container = container;
-        if (!this.previewStarted && !this.starting) this.setStatus("打开 Flutter 项目后，点击“启动预览”。");
+            if (!this.previewStarted && !this.starting) this.setStatus("打开 Flutter 项目后，点击“启动预览”。");
       });
     const commands = acode.require("commands") as CommandsApi;
     commands.addCommand({
@@ -284,6 +282,7 @@ export class FlutterWidgetPreview {
     if (this.disposed || generation !== this.generation) return;
     if (this.startupTimer) clearTimeout(this.startupTimer);
     this.startupTimer = undefined;
+    this.generation++;
     this.starting = false;
     this.previewStarted = false;
     this.previewUrl = null;
