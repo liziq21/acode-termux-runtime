@@ -1,5 +1,6 @@
 import { DstermClient, getDstermRuntimeOptions } from "./dstermClient";
 import { getTermuxPathForUri, isActiveDartEditorDocument } from "./termuxRuntime";
+import { getActiveWidgetPreviewProject } from "./projectInspector";
 
 type Logger = {
   info(scope: string, ...values: unknown[]): void;
@@ -22,14 +23,34 @@ const START_TIMEOUT_MS = 90_000;
 
 type PreviewNotification = { event?: unknown; params?: Record<string, unknown> };
 
-function activeProjectDirectory(): string | null {
+function activeEditorTermuxPath(): string | null {
   const manager = (globalThis as any).editorManager;
   const file = manager?.activePane?.activeFile ?? manager?.activeFile;
   const uri = file?.uri ?? file?.file?.uri ?? file?.fileUri;
   if (typeof uri !== "string") return null;
   const path = getTermuxPathForUri(uri);
-  if (!path || !path.startsWith("/")) return null;
-  return path.slice(0, Math.max(1, path.lastIndexOf("/")));
+  return path && path.startsWith("/") ? path : null;
+}
+
+function readPreviewTheme(): { isDarkMode: boolean; backgroundColor: string; foregroundColor: string } {
+  const style = getComputedStyle(document.documentElement);
+  const body = document.body;
+  const isDarkMode = body.classList.contains("dark") || body.classList.contains("acode-dark") ||
+    body.classList.contains("theme-dark") || document.documentElement.classList.contains("dark");
+  const backgroundColor = style.getPropertyValue("--background-color").trim() ||
+    style.getPropertyValue("--secondary-color").trim() || "#ffffff";
+  const foregroundColor = style.getPropertyValue("--text-color").trim() ||
+    style.getPropertyValue("--primary-color").trim() || "#202124";
+  return { isDarkMode, backgroundColor, foregroundColor };
+}
+
+function themedPreviewUrl(rawUrl: string): string {
+  const url = new URL(rawUrl);
+  const theme = readPreviewTheme();
+  url.searchParams.set("theme", theme.isDarkMode ? "dark" : "light");
+  url.searchParams.set("backgroundColor", theme.backgroundColor.replace(/^#/, ""));
+  url.searchParams.set("foregroundColor", theme.foregroundColor.replace(/^#/, ""));
+  return url.toString();
 }
 
 function validatePreviewUrl(value: unknown): string {
@@ -66,6 +87,7 @@ export class FlutterWidgetPreview {
   private previewUrl: string | null = null;
   private outputBuffer = "";
   private outputTail = "";
+  private themeObserver: MutationObserver | undefined;
 
   constructor(private readonly apps: SidebarAppsApi, private readonly logger: Logger) {
     this.apps.add("icon visibility", SIDEBAR_ID, "Widget Preview",
@@ -115,6 +137,25 @@ export class FlutterWidgetPreview {
     this.stopButton = stop;
     this.status = status;
     this.frame = frame;
+    const themeObserver = new MutationObserver(() => {
+      if (!this.previewUrl || !this.frame?.contentWindow) return;
+      try {
+        const target = new URL(this.previewUrl);
+        const theme = readPreviewTheme();
+        this.frame.contentWindow.postMessage({
+          method: "editor.themeChanged",
+          params: { kind: "themeChanged", theme: {
+            isDarkMode: theme.isDarkMode,
+            backgroundColor: theme.backgroundColor,
+            foregroundColor: theme.foregroundColor,
+          } },
+        }, target.origin);
+      } catch { /* The preview may be navigating or unavailable. */ }
+    });
+    themeObserver.observe(document.documentElement, { attributes: true, attributeFilter: ["class", "style"] });
+    themeObserver.observe(document.body, { attributes: true, attributeFilter: ["class", "style"] });
+    this.themeObserver?.disconnect();
+    this.themeObserver = themeObserver;
     if (this.previewUrl) {
       frame.src = this.previewUrl;
       frame.hidden = false;
@@ -144,8 +185,8 @@ export class FlutterWidgetPreview {
       this.setStatus("请先打开 Flutter 项目中的 Dart 文件。");
       return;
     }
-    const cwd = activeProjectDirectory();
-    if (!cwd) {
+    const activePath = activeEditorTermuxPath();
+    if (!activePath) {
       this.setStatus("无法将当前文件映射到 Termux 路径。请从 Termux SAF 或共享存储打开项目。");
       return;
     }
@@ -166,6 +207,18 @@ export class FlutterWidgetPreview {
     this.client = client;
 
     try {
+      // Match Dart-Code: launch from the active Flutter project's Pub Workspace
+      // root (or package root), not merely the directory containing the editor file.
+      let project = getActiveWidgetPreviewProject(activePath);
+      for (let attempt = 0; !project && attempt < 48; attempt++) {
+        if (this.disposed || generation !== this.generation) return;
+        this.setStatus("正在解析 Flutter Package / Pub Workspace 根目录…");
+        await new Promise(resolve => setTimeout(resolve, 250));
+        project = getActiveWidgetPreviewProject(activePath);
+      }
+      if (!project) throw new Error("尚未发现当前文件所属的 Dart Package。请确认项目已添加到 Acode 工作区后重试。");
+      if (project.kind !== "flutter") throw new Error("当前文件所属 Package 不是 Flutter 项目，无法启动 Widget Preview。");
+      const cwd = project.workingDirectory;
       const status = await client.getStatus();
       if (status.status !== "OK") throw new Error("DSTerm 当前不可用。");
       const pid = await client.createTerminal(120, 40, cwd);
@@ -232,7 +285,7 @@ export class FlutterWidgetPreview {
       this.startupTimer = setTimeout(() => {
         if (!this.previewStarted) this.fail(new Error("等待 Flutter Widget Preview 启动超过 90 秒。"), generation);
       }, START_TIMEOUT_MS);
-      this.logger.info("widget-preview", "started preview PTY", { cwd, pid });
+      this.logger.info("widget-preview", "started preview PTY", { cwd, projectPath: project.projectPath, activePath, pid });
     } catch (error) {
       this.fail(error instanceof Error ? error : new Error(String(error)), generation);
     }
@@ -276,7 +329,7 @@ export class FlutterWidgetPreview {
     this.previewUrl = url;
     this.starting = false;
     if (this.frame) {
-      this.frame.src = url;
+      this.frame.src = themedPreviewUrl(url);
       this.frame.hidden = false;
     }
     this.setBusy(true);
@@ -347,6 +400,8 @@ export class FlutterWidgetPreview {
 
   dispose(): void {
     this.disposed = true;
+    this.themeObserver?.disconnect();
+    this.themeObserver = undefined;
     void this.stop();
     try { (acode.require("commands") as CommandsApi).removeCommand(COMMAND_ID); } catch { /* unloading */ }
     try { this.apps.remove(SIDEBAR_ID); } catch { /* unloading */ }
