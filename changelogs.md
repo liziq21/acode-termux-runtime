@@ -1,3 +1,7 @@
+## 0.1.177
+
+- Apply Test Outline-backed CodeLens as soon as its independent waiter resolves, without waiting for the Main Outline waiter.
+
 ## 0.1.176
 
 - Reuse the package configuration already read during project inspection instead of repeating SAF reads during SDK discovery.

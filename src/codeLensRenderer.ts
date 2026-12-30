@@ -344,9 +344,6 @@ export function createTermuxCodeLensExtension(options: CodeLensOptions): any {
           // Outline whose end offset matches the current document exactly.
           this.mainOutlineWait = new AbortController();
           this.testOutlineWait = isDartCodeTestFile(uri) ? new AbortController() : null;
-          const testOutlinePromise = this.testOutlineWait
-            ? this.waitForOutline(uri, snapshotDoc, requestId, snapshotRevision, true, this.testOutlineWait.signal)
-            : Promise.resolve(null);
           const createDecorations = (lenses: LspCodeLens[]) => buildDecorations(snapshotDoc, lenses, (command, args) =>
             command.startsWith("termuxRuntime.")
               ? options.executeLocalCommand(command, args)
@@ -354,10 +351,25 @@ export function createTermuxCodeLensExtension(options: CodeLensOptions): any {
           const applyDecorations = (lenses: LspCodeLens[]) => {
             const decorations = createDecorations(lenses);
             if (decorations != null && !this.destroyed &&
-                requestId === this.requestId && snapshotRevision === this.revision) {
+                requestId === this.requestId && snapshotRevision === this.revision &&
+                options.getDocumentUri(this.editor) === uri) {
               this.editor.dispatch({ effects: setDecorations.of(decorations) });
             }
           };
+
+          // Keep Main and Test Outline work independent. A slow/missing Main
+          // Outline must not hold back already-ready test CodeLens.
+          let latestTestOutline: any = null;
+          const testOutlinePromise = this.testOutlineWait
+            ? this.waitForOutline(uri, snapshotDoc, requestId, snapshotRevision, true, this.testOutlineWait.signal)
+            : Promise.resolve(null);
+          const testOutlineApplyPromise = testOutlinePromise.then(testOutline => {
+            if (!testOutline || this.destroyed || requestId !== this.requestId ||
+                snapshotRevision !== this.revision ||
+                options.getDocumentUri(this.editor) !== uri) return;
+            latestTestOutline = testOutline;
+            applyDecorations(items.concat(buildDartOutlineCodeLenses(uri, testOutline, true)));
+          });
 
           // Server-provided CodeLens does not depend on Dart Outline. Render it
           // as soon as the LSP response is ready instead of holding it behind
@@ -371,18 +383,13 @@ export function createTermuxCodeLensExtension(options: CodeLensOptions): any {
           if (this.destroyed || requestId !== this.requestId ||
               snapshotRevision !== this.revision ||
               options.getDocumentUri(this.editor) !== uri) return;
-          applyDecorations(items.concat(buildDartOutlineCodeLenses(uri, outline, false)));
-
-          if (isDartCodeTestFile(uri)) {
-            const testOutline = await testOutlinePromise;
-            if (this.destroyed || requestId !== this.requestId ||
-                snapshotRevision !== this.revision ||
-                options.getDocumentUri(this.editor) !== uri) return;
-            if (testOutline) {
-              const testItems = items.concat(buildDartOutlineCodeLenses(uri, testOutline, true));
-              applyDecorations(testItems);
-            }
-          }
+          const mainItems = buildDartOutlineCodeLenses(uri, outline, false);
+          const testItems = latestTestOutline
+            ? buildDartOutlineCodeLenses(uri, latestTestOutline, true).filter(item =>
+                item.command?.command === "termuxRuntime.runTest")
+            : [];
+          applyDecorations(items.concat(mainItems, testItems));
+          await testOutlineApplyPromise;
         } catch (error) {
           retry = true;
           console.warn("[Termux Runtime] Dart CodeLens request failed", {
