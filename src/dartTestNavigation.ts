@@ -314,9 +314,10 @@ async function runNavigation(
         try { if (await (await fsFactory(fileUri(path))).exists()) candidates.push(path); }
         catch { /* Continue through remaining mapped candidates. */ }
       }
-      const searchRoots = [root];
-      const names = new Set(resolution.searchNames);
-      if (names.size) candidates.push(...await collectMatchingFiles(searchRoots, names, fsFactory));
+      if (!candidates.length) {
+        const names = new Set(resolution.searchNames);
+        if (names.size) candidates.push(...await collectMatchingFiles([root], names, fsFactory));
+      }
     } else {
       for (const path of resolution.candidates) {
         try {

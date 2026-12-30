@@ -189,7 +189,7 @@ function createPluginSettings(settings: PluginSettingsApi) {
         if (values.length) valid[pattern] = values;
       }
     }
-    if (Object.keys(valid).length) dartTestFileMappings = valid;
+    dartTestFileMappings = valid;
   }
   persistDstermSettings();
   return {
@@ -200,7 +200,7 @@ function createPluginSettings(settings: PluginSettingsApi) {
       { key: "allowTokenLoggingRisk", text: "确认 DSTerm 服务端已脱敏请求 Header", info: "只有确认服务端不会记录 X-Dsterm-Loopback 的值后，才允许发送长期 Token。", checkbox: dstermSettings.allowTokenLoggingRisk, value: dstermSettings.allowTokenLoggingRisk, category: "安全" },
       { key: "allowUnauthenticated", text: "允许无 Token 的本机访问（不安全）", info: "仅在 DSTerm 未启用 Token 时使用；明确接受本机跨应用访问风险。", checkbox: dstermSettings.allowUnauthenticated, value: dstermSettings.allowUnauthenticated, category: "安全" },
       { key: "flutterIconInline", text: "Dart / Flutter 图标内联预览", info: "在 Icons.* 和 Symbols.* 引用后显示实际 Material 图标；使用项目 Flutter SDK 与 material_symbols_icons 字体。", checkbox: dstermSettings.flutterIconInline, value: dstermSettings.flutterIconInline, category: "Dart / Flutter" },
-      { key: "dartTestFileMappings", text: "Dart 测试文件映射规则", info: "JSON 对象：实现文件模式映射到一个或多个测试模式。支持 ${dir}、${name} 和前缀 **/；留空规则请使用默认值。修改后立即生效。", prompt: "dart.testFileMappings JSON", promptType: "text", value: JSON.stringify(dartTestFileMappings), category: "Dart / Flutter" },
+      { key: "dartTestFileMappings", text: "Dart 测试文件映射规则", info: "JSON 对象：实现文件模式映射到一个或多个测试模式。支持 ${dir}、${name} 和前缀 **/；自定义规则会完全替换默认规则，使用 {} 可禁用映射。修改后立即生效。", prompt: "dart.testFileMappings JSON", promptType: "text", value: JSON.stringify(dartTestFileMappings), category: "Dart / Flutter" },
       { key: "terminalTheme", text: "终端配色", info: "优先读取 Termux 的 ~/.termux/colors.properties，匹配其中的背景、前景和 16 色 ANSI 色板；文件不存在时使用兼容的黑底配色。Acode 默认沿用 Acode 终端主题。", select: [["termux", "Termux 配色（读取 colors.properties）"], ["acode", "Acode 默认"]] as const, value: dstermSettings.terminalTheme, category: "Termux 终端" },
       { key: "terminalFontSize", text: "终端字体大小", info: "范围 8–32 px；仅影响新打开的 Termux 终端。", prompt: "终端字体大小（8–32）", promptType: "number", value: dstermSettings.terminalFontSize, category: "Termux 终端" },
       { key: "terminalFontFamily", text: "终端字体", info: "填写设备上可用的字体名称；留空使用 Acode 默认字体。", prompt: "字体名称（留空使用默认）", value: dstermSettings.terminalFontFamily, category: "Termux 终端" },
