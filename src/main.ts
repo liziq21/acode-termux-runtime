@@ -27,15 +27,16 @@ type DstermPluginSettings = {
   terminalFontSize: number; terminalFontFamily: string;
   terminalCursorStyle: DstermTerminalSettings["cursorStyle"];
   terminalCursorBlink: boolean; terminalScrollback: number;
-  dartTestFileMappings: Record<string, string | string[]>;
 };
 let pluginSettingsApi: PluginSettingsApi | null = null;
+let dartTestFileMappings: Record<string, string | string[]> = {
+  "lib/${dir}/${name}.dart": ["test/${dir}/${name}_test.dart", "integration_test/${dir}/${name}_test.dart"],
+};
 let dstermSettings: DstermPluginSettings = {
   baseUrl: DEFAULT_DSTERM_URL, allowUnauthenticated: false, allowTokenLoggingRisk: false,
   verboseLsp: false, flutterIconInline: false,
   terminalTheme: "termux", terminalFontSize: 14, terminalFontFamily: "",
   terminalCursorStyle: "block", terminalCursorBlink: true, terminalScrollback: 5000,
-  dartTestFileMappings: { "lib/${dir}/${name}.dart": ["test/${dir}/${name}_test.dart", "integration_test/${dir}/${name}_test.dart"] },
 };
 let debugConsoleInstance: ReturnType<typeof createDebugConsole> | null = null;
 
@@ -57,14 +58,12 @@ function readInitialDstermSettings(settings: PluginSettingsApi): DstermPluginSet
     terminalCursorStyle: saved.terminalCursorStyle === "underline" || saved.terminalCursorStyle === "bar" ? saved.terminalCursorStyle : "block",
     terminalCursorBlink: saved.terminalCursorBlink !== false,
     terminalScrollback: typeof saved.terminalScrollback === "number" && saved.terminalScrollback >= 500 && saved.terminalScrollback <= 50000 ? saved.terminalScrollback : 5000,
-    dartTestFileMappings: saved.dartTestFileMappings && typeof saved.dartTestFileMappings === "object" && !Array.isArray(saved.dartTestFileMappings)
-      ? saved.dartTestFileMappings : { "lib/${dir}/${name}.dart": ["test/${dir}/${name}_test.dart", "integration_test/${dir}/${name}_test.dart"] },
   };
 }
 function persistDstermSettings(): void {
   if (!pluginSettingsApi) return;
   try {
-    void pluginSettingsApi.update({ [plugin.id]: { ...dstermSettings } }, false, true).then(() => {
+    void pluginSettingsApi.update({ [plugin.id]: { ...dstermSettings, dartTestFileMappings } }, false, true).then(() => {
       try {
         localStorage.removeItem("liziq.termux-runtime.dsterm-header-redaction-ack.v1");
       } catch { /* Legacy keys are harmless once the Acode settings copy succeeds. */ }
@@ -130,7 +129,7 @@ function handlePluginSettingChange(key: string, value: unknown): void {
       }
     }
     if (!Object.keys(valid).length) { console.error("[Termux Runtime] dart.testFileMappings contains no valid rules"); return; }
-    dstermSettings.dartTestFileMappings = valid;
+    dartTestFileMappings = valid;
     persistDstermSettings();
     return;
   }
@@ -179,6 +178,18 @@ function handlePluginSettingChange(key: string, value: unknown): void {
 function createPluginSettings(settings: PluginSettingsApi) {
   pluginSettingsApi = settings;
   dstermSettings = readInitialDstermSettings(settings);
+  const savedMappings = settings.value?.[plugin.id]?.dartTestFileMappings;
+  if (savedMappings && typeof savedMappings === "object" && !Array.isArray(savedMappings)) {
+    const valid: Record<string, string | string[]> = {};
+    for (const [pattern, target] of Object.entries(savedMappings)) {
+      if (typeof target === "string" && target.trim()) valid[pattern] = target;
+      else if (Array.isArray(target)) {
+        const values = target.filter((item): item is string => typeof item === "string" && !!item.trim());
+        if (values.length) valid[pattern] = values;
+      }
+    }
+    if (Object.keys(valid).length) dartTestFileMappings = valid;
+  }
   persistDstermSettings();
   return {
     list: [
@@ -188,7 +199,7 @@ function createPluginSettings(settings: PluginSettingsApi) {
       { key: "allowTokenLoggingRisk", text: "确认 DSTerm 服务端已脱敏请求 Header", info: "只有确认服务端不会记录 X-Dsterm-Loopback 的值后，才允许发送长期 Token。", checkbox: dstermSettings.allowTokenLoggingRisk, value: dstermSettings.allowTokenLoggingRisk, category: "安全" },
       { key: "allowUnauthenticated", text: "允许无 Token 的本机访问（不安全）", info: "仅在 DSTerm 未启用 Token 时使用；明确接受本机跨应用访问风险。", checkbox: dstermSettings.allowUnauthenticated, value: dstermSettings.allowUnauthenticated, category: "安全" },
       { key: "flutterIconInline", text: "Dart / Flutter 图标内联预览", info: "在 Icons.* 和 Symbols.* 引用后显示实际 Material 图标；使用项目 Flutter SDK 与 material_symbols_icons 字体。", checkbox: dstermSettings.flutterIconInline, value: dstermSettings.flutterIconInline, category: "Dart / Flutter" },
-      { key: "dartTestFileMappings", text: "Dart 测试文件映射规则", info: "JSON 对象：实现文件模式映射到一个或多个测试模式。支持 ${dir}、${name} 和前缀 **/；留空规则请使用默认值。修改后立即生效。", prompt: "dart.testFileMappings JSON", promptType: "text", value: JSON.stringify(dstermSettings.dartTestFileMappings), category: "Dart / Flutter" },
+      { key: "dartTestFileMappings", text: "Dart 测试文件映射规则", info: "JSON 对象：实现文件模式映射到一个或多个测试模式。支持 ${dir}、${name} 和前缀 **/；留空规则请使用默认值。修改后立即生效。", prompt: "dart.testFileMappings JSON", promptType: "text", value: JSON.stringify(dartTestFileMappings), category: "Dart / Flutter" },
       { key: "terminalTheme", text: "终端配色", info: "优先读取 Termux 的 ~/.termux/colors.properties，匹配其中的背景、前景和 16 色 ANSI 色板；文件不存在时使用兼容的黑底配色。Acode 默认沿用 Acode 终端主题。", select: [["termux", "Termux 配色（读取 colors.properties）"], ["acode", "Acode 默认"]] as const, value: dstermSettings.terminalTheme, category: "Termux 终端" },
       { key: "terminalFontSize", text: "终端字体大小", info: "范围 8–32 px；仅影响新打开的 Termux 终端。", prompt: "终端字体大小（8–32）", promptType: "number", value: dstermSettings.terminalFontSize, category: "Termux 终端" },
       { key: "terminalFontFamily", text: "终端字体", info: "填写设备上可用的字体名称；留空使用 Acode 默认字体。", prompt: "字体名称（留空使用默认）", value: dstermSettings.terminalFontFamily, category: "Termux 终端" },
@@ -258,7 +269,7 @@ class AcodePlugin {
     applyDstermSettings();
     registerTermuxDartServer(lsp);
     this.stopDartNavigationCommands = registerDartNavigationCommands(lsp);
-    this.stopDartTestNavigationCommands = registerDartTestNavigationCommands(lsp, () => dstermSettings.dartTestFileMappings);
+    this.stopDartTestNavigationCommands = registerDartTestNavigationCommands(lsp, () => dartTestFileMappings);
     this.stopFlutterCommands = registerFlutterCommands(logs, () => ({
       theme: dstermSettings.terminalTheme,
       fontSize: dstermSettings.terminalFontSize,
