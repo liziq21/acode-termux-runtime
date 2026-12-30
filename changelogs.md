@@ -1,3 +1,10 @@
+## 0.1.190
+
+- Replace hard-coded test/implementation path conversion with a Dart-Code-style bidirectional test-file mapping resolver.
+- Support custom mapping rules, one-to-many targets, ${"${dir}"} and ${"${name}"} captures, leading **/ patterns, reverse resolution, and rule-specificity precedence.
+- Add an Acode setting for dart.testFileMappings JSON; changes apply immediately without restarting Dart LSP.
+- Search matching candidate files within bounded package directories while excluding generated and VCS folders.
+
 ## 0.1.189
 
 - Add Dart-Code-style Go to Test/Implementation File and Find Test/Implementation File commands for Dart and Flutter packages.
