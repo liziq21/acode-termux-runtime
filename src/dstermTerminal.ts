@@ -28,6 +28,7 @@ type TerminalTheme = {
 };
 type AcodeTerminalApi = {
   createLocal(options: Record<string, unknown>): Promise<AcodeTerminalInstance>;
+  clear?(id: string): void;
   close(id: string): void;
   themes?: {
     register(name: string, theme: TerminalTheme, pluginId: string): void;
@@ -153,6 +154,10 @@ export async function openDstermTerminal(
     if (registeredThemeName) terminalApi.themes?.unregister?.(registeredThemeName, "liziq.termux-runtime");
     throw error;
   }
+  // Acode's createLocal() intentionally writes this banner because it has
+  // no backend. This plugin attaches its own DSTerm PTY transport, so remove
+  // the placeholder before replaying the real shell scrollback.
+  terminalApi.clear?.(ui.id);
   const xterm = ui.component?.terminal;
   if (!xterm || typeof xterm.onData !== "function" || typeof xterm.onResize !== "function" || typeof xterm.write !== "function") {
     terminalApi.close(ui.id);

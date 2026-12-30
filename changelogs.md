@@ -1,3 +1,7 @@
+## 0.1.167
+
+- Clear Acode's built-in `createLocal()` placeholder banner before attaching the DSTerm PTY stream, so the terminal displays the actual Termux shell rather than the local-output welcome text.
+
 ## 0.1.166
 
 - Anchor block CodeLens widgets at the beginning of the declaration line after validating the original LSP position, matching VS Code's line-level CodeLens placement and avoiding mid-line block insertion.
