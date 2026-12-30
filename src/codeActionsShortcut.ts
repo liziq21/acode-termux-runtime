@@ -1,7 +1,7 @@
 import { isActiveDartEditorDocument } from "./termuxRuntime";
 
 const COMMAND_NAME = "termuxRuntime.showCodeActions";
-const DEFAULT_SHORTCUT = "Ctrl + Shift + Enter";
+const DEFAULT_SHORTCUT = "Ctrl + Shift + K";
 
 type CommandsApi = {
   addCommand(descriptor: { name: string; description: string; exec: (view: any) => boolean | void }): void;
@@ -39,7 +39,10 @@ function openCodeActions(providedView: EditorViewLike | null | undefined, select
 }
 
 function matchesShortcut(event: KeyboardEvent): boolean {
-  return event.key === "Enter" && event.ctrlKey && event.shiftKey &&
+  const key = event.key.toLowerCase();
+  // Acode QuickTools forwards modified character keys to contentDOM, but
+  // Enter is handled by its hidden input and never reaches the editor.
+  return (key === "k" || key === "enter") && event.ctrlKey && event.shiftKey &&
     !event.altKey && !event.metaKey && !event.repeat;
 }
 
