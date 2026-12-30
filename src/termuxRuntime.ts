@@ -2,6 +2,7 @@ import { DstermClient, getDstermRuntimeOptions } from "./dstermClient";
 import { createDstermLspTransport } from "./dstermLspTransport";
 import { createTermuxInlayHintsExtension } from "./inlayHintsRenderer";
 import { createTermuxClosingLabelsExtension } from "./closingLabelsRenderer";
+import { createTermuxFlutterUiGuidesExtension } from "./flutterUiGuidesRenderer";
 import { createTermuxSemanticTokensExtension } from "./semanticTokensRenderer";
 
 const TERMUX_RUNTIME_ID = "termux";
@@ -638,6 +639,9 @@ export function registerTermuxDartServer(lsp: LspApi): void {
   const closingLabelsExtension = createTermuxClosingLabelsExtension({
     getDocumentUri,
   });
+  const flutterUiGuidesExtension = createTermuxFlutterUiGuidesExtension({
+    getDocumentUri,
+  });
   lsp.upsert(lsp.defineServer({
     id: DART_SERVER_ID,
     label: "Dart / Flutter (Termux)",
@@ -647,7 +651,11 @@ export function registerTermuxDartServer(lsp: LspApi): void {
     useWorkspaceFolders: true,
     // Match Dart-Code: advertise the modern experimental capability and keep
     // the initialization option for SDK versions that predate that capability.
-    initializationOptions: { closingLabels: true },
+    initializationOptions: {
+      closingLabels: true,
+      outline: true,
+      flutterOutline: true,
+    },
     transport: {
       kind: "stdio",
       command: "dart",
@@ -661,6 +669,7 @@ export function registerTermuxDartServer(lsp: LspApi): void {
         inlayHintsExtension,
         semanticTokensExtension,
         closingLabelsExtension,
+        flutterUiGuidesExtension,
         { clientCapabilities: { workspace: { applyEdit: true } } } as any,
       ],
     },

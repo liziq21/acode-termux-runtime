@@ -1,3 +1,12 @@
+## 0.1.130
+
+- Enable Dart Analysis Server document and Flutter outlines using Dart-Code-compatible initialization options.
+- Add Flutter UI Guides based on the server-published `dart/textDocument/publishFlutterOutline` tree.
+- Render widget nesting guides as zero-width CodeMirror decorations without changing source text or editor state.
+- Reject stale/malformed outlines, clear decorations after edits, and bound outline caching and traversal.
+- Keep Flutter widget structure analysis in Dart Analysis Server; the Acode plugin only renders the supplied outline.
+- Bump plugin, package, and lockfile versions together.
+
 ## 0.1.129
 
 - Add Dart-Code-compatible Closing Labels using Dart Analysis Server's `dart/textDocument/publishClosingLabels` notification and the modern `experimental.closingLabels` capability.
