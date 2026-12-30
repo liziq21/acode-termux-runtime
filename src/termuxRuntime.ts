@@ -206,30 +206,37 @@ function termuxPathToSafUri(path: string, rootSafUri: string | null): string | n
   }
 }
 
-function fileUriToAcodeUri(uri: string, rootSafUri: string | null): string {
+function fileUriToAcodeUri(
+  uri: string,
+  rootSafUri: string | null,
+  openDocumentUris?: ReadonlySet<string>,
+): string {
+  // Keep canonical file:// identities for open Acode workspace documents so
+  // WorkspaceMapping and editorManager lookups continue to work.
+  if (openDocumentUris?.has(uri)) return uri;
   const path = uriToPath(uri);
   if (!path) return uri;
   return termuxPathToSafUri(path, rootSafUri) ?? uri;
 }
 
-function mapLocationUris(value: any, rootSafUri: string | null): any {
-  if (Array.isArray(value)) return value.map(item => mapLocationUris(item, rootSafUri));
+function mapLocationUris(value: any, rootSafUri: string | null, openDocumentUris?: ReadonlySet<string>): any {
+  if (Array.isArray(value)) return value.map(item => mapLocationUris(item, rootSafUri, openDocumentUris));
   if (!value || typeof value !== "object") return value;
   if (typeof value.uri === "string" && value.range) {
-    return { ...value, uri: fileUriToAcodeUri(value.uri, rootSafUri) };
+    return { ...value, uri: fileUriToAcodeUri(value.uri, rootSafUri, openDocumentUris) };
   }
   if (typeof value.targetUri === "string") {
-    return { ...value, targetUri: fileUriToAcodeUri(value.targetUri, rootSafUri) };
+    return { ...value, targetUri: fileUriToAcodeUri(value.targetUri, rootSafUri, openDocumentUris) };
   }
   return value;
 }
 
-function mapWorkspaceEditUris(edit: any, rootSafUri: string | null): any {
+function mapWorkspaceEditUris(edit: any, rootSafUri: string | null, openDocumentUris?: ReadonlySet<string>): any {
   if (!edit || typeof edit !== "object") return edit;
   const mapped = { ...edit };
   if (mapped.changes && typeof mapped.changes === "object") {
     mapped.changes = Object.fromEntries(Object.entries(mapped.changes).map(([uri, changes]) => [
-      fileUriToAcodeUri(uri, rootSafUri), changes,
+      fileUriToAcodeUri(uri, rootSafUri, openDocumentUris), changes,
     ]));
   }
   if (Array.isArray(mapped.documentChanges)) {
@@ -237,7 +244,7 @@ function mapWorkspaceEditUris(edit: any, rootSafUri: string | null): any {
       if (change?.textDocument?.uri) {
         return { ...change, textDocument: {
           ...change.textDocument,
-          uri: fileUriToAcodeUri(change.textDocument.uri, rootSafUri),
+          uri: fileUriToAcodeUri(change.textDocument.uri, rootSafUri, openDocumentUris),
         } };
       }
       return change;
@@ -246,25 +253,30 @@ function mapWorkspaceEditUris(edit: any, rootSafUri: string | null): any {
   return mapped;
 }
 
-function adaptDartServerResponse(method: string, result: any, rootSafUri: string | null): any {
+function adaptDartServerResponse(
+  method: string,
+  result: any,
+  rootSafUri: string | null,
+  openDocumentUris: ReadonlySet<string>,
+): any {
   switch (method) {
     case "textDocument/definition":
     case "textDocument/declaration":
     case "textDocument/typeDefinition":
     case "textDocument/implementation":
     case "textDocument/references":
-      return mapLocationUris(result, rootSafUri);
+      return mapLocationUris(result, rootSafUri, openDocumentUris);
     case "textDocument/rename":
-      return mapWorkspaceEditUris(result, rootSafUri);
+      return mapWorkspaceEditUris(result, rootSafUri, openDocumentUris);
     case "textDocument/codeAction":
       return Array.isArray(result) ? result.map((action: any) => ({
         ...action,
-        ...(action?.edit ? { edit: mapWorkspaceEditUris(action.edit, rootSafUri) } : {}),
+        ...(action?.edit ? { edit: mapWorkspaceEditUris(action.edit, rootSafUri, openDocumentUris) } : {}),
       })) : result;
     case "workspace/symbol":
       return Array.isArray(result) ? result.map((symbol: any) => ({
         ...symbol,
-        ...(symbol?.location ? { location: mapLocationUris(symbol.location, rootSafUri) } : {}),
+        ...(symbol?.location ? { location: mapLocationUris(symbol.location, rootSafUri, openDocumentUris) } : {}),
       })) : result;
     default:
       return result;
@@ -294,7 +306,9 @@ async function navigateToDartLocation(location: any, lsp: LspApi, rootSafUri: st
     typeof candidate?.client?.workspace?.displayFile === "function"
   );
   if (!state) throw new Error("The active Dart LSP workspace is unavailable.");
-  const view = await state.client.workspace.displayFile(uri);
+  const existingFile = state.client.workspace.getFile?.(serverUri);
+  const view = existingFile?.getView?.() ??
+    await state.client.workspace.displayFile(uri);
   if (!view?.state?.doc || view.destroyed) throw new Error("Acode could not open the requested Dart file.");
   const doc = view.state.doc;
   if (start.line >= doc.lines || end.line >= doc.lines) {
@@ -449,8 +463,8 @@ async function applyActiveDartWorkspaceEdit(
         };
       }
 
-      const acodeUri = fileUriToAcodeUri(mappedUri, rootSafUri);
-      const view = await workspace.displayFile(acodeUri);
+      const acodeUri = originalFile ? mappedUri : fileUriToAcodeUri(mappedUri, rootSafUri);
+      const view = originalFile?.getView?.() ?? await workspace.displayFile(acodeUri);
       if (!view?.state?.doc || view.destroyed) {
         return { applied: false, failureReason: "Acode could not open one of the WorkspaceEdit documents." };
       }
@@ -810,8 +824,8 @@ export function createTermuxRuntime(lsp: LspApi): Acode.LspRuntimeProvider {
                 if (command !== "dart.goToLocation") return false;
                 return navigateToDartLocation(args[0], lsp, originalRoot);
               },
-              mapServerResponse: (method, result) =>
-                adaptDartServerResponse(method, result, originalRoot),
+              mapServerResponse: (method, result, openDocumentUris) =>
+                adaptDartServerResponse(method, result, originalRoot, openDocumentUris),
             },
           );
           transportHandle = createdTransport;

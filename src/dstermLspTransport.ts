@@ -48,12 +48,13 @@ export function createDstermLspTransport(
     workspaceFolders?: Array<{ uri: string; name: string }>;
     onShowMessageRequest?: (params: any) => Promise<any | null> | any | null;
     onClientCommand?: (command: string, args: unknown[]) => Promise<boolean> | boolean;
-    mapServerResponse?: (method: string, result: unknown) => unknown;
+    mapServerResponse?: (method: string, result: unknown, openDocumentUris: ReadonlySet<string>) => unknown;
   },
 ): DstermLspTransportHandle {
   const listeners = new Set<(message: string) => void>();
   const pendingServerRequests = new Map<string, { startedAt: number }>();
   const pendingClientRequests = new Map<string, string>();
+  const openDocumentUris = new Set<string>();
   const outbound: string[] = [];
   let outboundBytes = 0;
   let socket: WebSocket | null = null;
@@ -192,7 +193,7 @@ export function createDstermLspTransport(
         if (!rpc.error && handlers?.mapServerResponse &&
             Object.prototype.hasOwnProperty.call(rpc, "result")) {
           try {
-            rpc.result = handlers.mapServerResponse(requestMethod, rpc.result);
+            rpc.result = handlers.mapServerResponse(requestMethod, rpc.result, openDocumentUris);
             message = JSON.stringify(rpc);
           } catch (error) {
             console.error("[DSTerm LSP] Could not adapt a Dart LSP response for Acode", {
@@ -554,6 +555,13 @@ export function createDstermLspTransport(
       }
 
       const rpc = parseJsonRpc(message);
+      if (rpc?.method === "textDocument/didOpen" &&
+          typeof rpc.params?.textDocument?.uri === "string") {
+        openDocumentUris.add(rpc.params.textDocument.uri);
+      } else if (rpc?.method === "textDocument/didClose" &&
+          typeof rpc.params?.textDocument?.uri === "string") {
+        openDocumentUris.delete(rpc.params.textDocument.uri);
+      }
       if (rpc && typeof rpc.method === "string" &&
           (typeof rpc.id === "string" || typeof rpc.id === "number") &&
           rpc.method !== "initialize") {

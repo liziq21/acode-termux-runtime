@@ -1,3 +1,11 @@
+## 0.1.143
+
+- Preserve file:// URIs for documents already open in Acode so navigation, references, and WorkspaceEdit continue to use Acode's live workspace identity and WorkspaceMapping.
+- Translate only closed Termux files to the selected SAF tree URI, allowing Acode to open them through its existing permission grant.
+- Reuse existing editor views for navigation and workspace edits instead of reopening already-open files.
+- Track didOpen/didClose document URIs in the transport and pass the live set to the response URI adapter.
+- Bump plugin, package, and lockfile versions together.
+
 ## 0.1.142
 
 - Restore the complete npm lockfile (lockfileVersion 3) after correcting an accidental plugin-manifest copy; align package.json, plugin.json, and both lockfile version fields.
