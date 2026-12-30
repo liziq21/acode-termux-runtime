@@ -1,6 +1,7 @@
 import { DstermClient, getDstermRuntimeOptions } from "./dstermClient";
 import { createDstermLspTransport } from "./dstermLspTransport";
 import { createTermuxInlayHintsExtension } from "./inlayHintsRenderer";
+import { createTermuxCodeLensExtension } from "./codeLensRenderer";
 import { createTermuxClosingLabelsExtension } from "./closingLabelsRenderer";
 import { createTermuxFlutterUiGuidesExtension } from "./flutterUiGuidesRenderer";
 import { createTermuxSemanticTokensExtension } from "./semanticTokensRenderer";
@@ -978,6 +979,10 @@ export function registerTermuxDartServer(lsp: LspApi): void {
 
     return getTermuxDocumentUri(file.uri ?? file.file?.uri ?? null);
   };
+  const codeLensExtension = createTermuxCodeLensExtension({
+    getActiveClients,
+    getDocumentUri,
+  });
   const inlayHintsExtension = createTermuxInlayHintsExtension({
     getActiveClients,
     getDocumentUri,
@@ -1020,6 +1025,7 @@ export function registerTermuxDartServer(lsp: LspApi): void {
         inlayHints: false,
       },
       extensions: [
+        codeLensExtension,
         inlayHintsExtension,
         semanticTokensExtension,
         closingLabelsExtension,

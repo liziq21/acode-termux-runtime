@@ -1,3 +1,9 @@
+## 0.1.152
+
+- Add standard LSP CodeLens support to the Acode CodeMirror editor: request and resolve lenses, render clickable links above their source lines, and execute server commands through workspace/executeCommand.
+- Synchronize the document before requests, discard stale results after edits or file switches, and clean up decorations and pending work with the editor lifecycle.
+- Keep CodeLens generation server-owned; do not emulate Dart-Code's outline-backed Run/Debug lenses when the Dart Analysis Server does not advertise a CodeLens provider.
+
 ## 0.1.151
 
 - Add Dart-Code-compatible navigation commands for Go to Super, Go to Imports, Go to Augmented, and Go to Augmentation using Dart Analysis Server's documented custom LSP requests.
