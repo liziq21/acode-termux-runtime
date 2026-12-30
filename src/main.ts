@@ -8,6 +8,7 @@ import { getDstermStoredToken, hasDstermSecretStorage, initializeDstermSecretSto
 import { openDstermTerminal, stopAllDstermTerminals } from "./dstermTerminal";
 import { registerCodeActionsCommand } from "./codeActionsShortcut";
 import { registerDartNavigationCommands } from "./dartNavigationCommands";
+import { registerFlutterCommands } from "./flutterCommands";
 import type { DstermTerminalSettings } from "./dstermTerminal";
 
 type SidebarAppsApi = {
@@ -180,6 +181,7 @@ class AcodePlugin {
   stopFlutterIcons: (() => void) | null = null;
   stopCodeActionsCommand: (() => void) | null = null;
   stopDartNavigationCommands: (() => void) | null = null;
+  stopFlutterCommands: (() => void) | null = null;
   debugConsole: ReturnType<typeof createDebugConsole> | null = null;
   sidebarApps: SidebarAppsApi | null = null;
 
@@ -228,6 +230,14 @@ class AcodePlugin {
     applyDstermSettings();
     registerTermuxDartServer(lsp);
     this.stopDartNavigationCommands = registerDartNavigationCommands(lsp);
+    this.stopFlutterCommands = registerFlutterCommands(logs, () => ({
+      theme: dstermSettings.terminalTheme,
+      fontSize: dstermSettings.terminalFontSize,
+      fontFamily: dstermSettings.terminalFontFamily,
+      cursorStyle: dstermSettings.terminalCursorStyle,
+      cursorBlink: dstermSettings.terminalCursorBlink,
+      scrollback: dstermSettings.terminalScrollback,
+    }));
     this.stopCodeActionsCommand = registerCodeActionsCommand();
     // Acode may restore the previous editor after plugin initialization.
     // restartLsp() is a no-op while the active file is still loading, so wait
@@ -258,6 +268,8 @@ class AcodePlugin {
     this.stopFlutterIcons = null;
     this.stopDartNavigationCommands?.();
     this.stopDartNavigationCommands = null;
+    this.stopFlutterCommands?.();
+    this.stopFlutterCommands = null;
     this.stopCodeActionsCommand?.();
     this.stopCodeActionsCommand = null;
     await stopAllDstermTerminals();

@@ -1,3 +1,8 @@
+## 0.1.183
+
+- Render Run CodeLens actions as compact accessible play icons after the full indentation prefix, with a one-character gap before code; no block rows or line-height changes.
+- Port Flutter Pub Get and Flutter Doctor command-palette actions, executing in the active project's Termux context and cleaning up registrations on unload.
+
 ## 0.1.182
 
 - Run run-test-file launch templates as whole-file tests instead of attempting to launch test files as applications.
