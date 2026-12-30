@@ -1,3 +1,11 @@
+## 0.1.193
+
+- Resolve the active Flutter package's Pub Workspace root before launching Widget Preview, matching Dart-Code's working-directory selection.
+- Auto-start the preview lazily when the Widget Preview sidebar is selected and a Dart editor is active; keep explicit retry available after failures.
+- Synchronize Acode theme colors with the preview iframe and send theme-change messages.
+- Add optional, loopback-only DTD and DevTools endpoint settings and pass them to Flutter's official CLI.
+- Preserve authenticated DSTerm PTY tickets, loopback URL validation, and child-process cleanup.
+
 ## 0.1.192
 
 - Add an Acode Widget Preview sidebar and Flutter: Show Widget Preview command.
