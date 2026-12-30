@@ -1,3 +1,7 @@
+## 0.1.181
+
+- Remove an obsolete fragment left by the initial launch-command insertion; restore valid TypeScript syntax.
+
 ## 0.1.180
 
 - Correct glob matching for launch.json CodeLens path filters, including **/ patterns.

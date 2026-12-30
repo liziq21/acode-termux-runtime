@@ -1136,27 +1136,6 @@ export function registerTermuxDartServer(lsp: LspApi): void {
             ? 'dart test "$file"' + args(toolArgs) + " --name " + shellQuote(testPattern) + args(scriptArgs)
             : "dart" + args(vmArgs) + " run" + args(toolArgs) + " " + shellQuote(program) + args(scriptArgs)) +
           "; end";
-      } else if (command === "termuxRuntime.runTest") {");
-          const dynamicPattern = /(?:\\\$(?:[A-Za-z_]\w*|\\\{[\s\S]*?\\\}))+/g;
-          const parts = segments.map((segment: any) => {
-            const escaped = escapeRegExp(segment.name).replace(/\n/g, "\\n").replace(/\r/g, "\\r");
-            return segment.isDynamic ? escaped.replace(dynamicPattern, ".*") : escaped;
-          });
-          testPattern = (payload.test.isOutlineNodeNotFromMainFunction ? "" : "^") +
-            parts.join(" ") + (payload.test.isGroup ? "" : "( \\(variant: .*\\))?$");
-        }
-        const mode = config.flutterMode === "profile" ? " --profile" :
-          config.flutterMode === "release" ? " --release" : "";
-        commandLine = fishPrelude + "; cd " + shellQuote(cwd) +
-          (envCommands ? "; " + envCommands : "") + "; if " + isFlutterProject + "; " +
-          (isTestLaunch
-            ? 'flutter test "$file"' + args(toolArgs) + " --name " + shellQuote(testPattern) + args(scriptArgs)
-            : "flutter run" + mode + args(toolArgs) + " -t " + shellQuote(program) + args(scriptArgs)) +
-          "; else " +
-          (isTestLaunch
-            ? 'dart test "$file"' + args(toolArgs) + " --name " + shellQuote(testPattern) + args(scriptArgs)
-            : "dart" + args(vmArgs) + " run" + args(toolArgs) + " " + shellQuote(program) + args(scriptArgs)) +
-          "; end";
       } else if (command === "termuxRuntime.runTest") {
         const segments = Array.isArray(payload?.segments) ? payload.segments : [
           { name: typeof payload?.name === "string" ? payload.name : "", isDynamic: false },
