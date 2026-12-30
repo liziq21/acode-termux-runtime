@@ -46,7 +46,7 @@ function matchesShortcut(event: KeyboardEvent): boolean {
     !event.altKey && !event.metaKey && !event.repeat;
 }
 
-export function registerCodeActionsShortcut(): () => void {
+export function registerCodeActionsCommand(): () => void {
   const commands = acode.require("commands") as CommandsApi;
   const selectionMenu = acode.require("selectionMenu") as unknown as
     ((options: { view: EditorViewLike; codeActionsAvailable: boolean; lspActionsAvailable: boolean }) => SelectionMenuItem[]) | undefined;

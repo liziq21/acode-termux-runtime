@@ -1,3 +1,11 @@
+## 0.1.120
+
+- Remove the plugin's document/editor-wide keydown interception and all hard-coded shortcut matching; these listeners could intercept or conflict with unrelated Acode shortcuts.
+- Register Code Actions only through Acode's native Commands API and reuse Acode's native Selection Menu action. Acode now owns shortcut dispatch and conflict resolution.
+- Do not claim a default key combination. Users can bind `termuxRuntime.showCodeActions` in Acode's `.key-bindings.json`, preserving their existing shortcuts.
+- Keep command registration and cleanup paired on plugin load/unload; leave the working LSP `workspace/applyEdit` bridge unchanged.
+- Bump plugin, package, and lockfile versions together.
+
 ## 0.1.119
 
 - Change the default Code Actions shortcut to `Ctrl + Shift + K`, which Acode QuickTools forwards through the active editor's `contentDOM`; keep `Ctrl + Shift + Enter` as a physical-keyboard alternative.

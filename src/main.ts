@@ -6,7 +6,7 @@ import { startFormatOnSave, setFormatOnSaveEnabled } from "./formatOnSave";
 import { getTermuxPathForUri, isActiveDartEditorDocument, registerTermuxDartServer, restartTermuxDartLsp, restartTermuxDartLspWhenReady, setRuntimeUi, unregisterTermuxDartServer } from "./termuxRuntime";
 import { getDstermStoredToken, hasDstermSecretStorage, initializeDstermSecretStorage, setDstermRuntimeOptions } from "./dstermClient";
 import { openDstermTerminal, stopAllDstermTerminals } from "./dstermTerminal";
-import { registerCodeActionsShortcut } from "./codeActionsShortcut";
+import { registerCodeActionsCommand } from "./codeActionsShortcut";
 import type { DstermTerminalSettings } from "./dstermTerminal";
 
 type SidebarAppsApi = {
@@ -185,7 +185,7 @@ class AcodePlugin {
   stopProjectInspector: (() => void) | null = null;
   stopFormatOnSave: (() => void) | null = null;
   stopFlutterIcons: (() => void) | null = null;
-  stopCodeActionsShortcut: (() => void) | null = null;
+  stopCodeActionsCommand: (() => void) | null = null;
   debugConsole: ReturnType<typeof createDebugConsole> | null = null;
   sidebarApps: SidebarAppsApi | null = null;
 
@@ -232,7 +232,7 @@ class AcodePlugin {
     setRuntimeUi({ toast, alert });
     applyDstermSettings();
     registerTermuxDartServer(lsp);
-    this.stopCodeActionsShortcut = registerCodeActionsShortcut();
+    this.stopCodeActionsCommand = registerCodeActionsCommand();
     // Acode may restore the previous editor after plugin initialization.
     // restartLsp() is a no-op while the active file is still loading, so wait
     // until the restored Dart document and its EditorView are ready.
@@ -260,8 +260,8 @@ class AcodePlugin {
     this.stopFormatOnSave = null;
     this.stopFlutterIcons?.();
     this.stopFlutterIcons = null;
-    this.stopCodeActionsShortcut?.();
-    this.stopCodeActionsShortcut = null;
+    this.stopCodeActionsCommand?.();
+    this.stopCodeActionsCommand = null;
     await stopAllDstermTerminals();
     const lsp = acode.require("lsp");
     await unregisterTermuxDartServer(lsp);
