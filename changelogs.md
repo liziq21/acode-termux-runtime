@@ -1,3 +1,10 @@
+## 0.1.139
+
+- Extend workspace/applyEdit to safely validate and apply unversioned text edits across multiple Dart files in the active Termux workspace.
+- Advertise documentChanges support while explicitly advertising no resource operations; disable Dart class-file renames and willRename import updates in workspace configuration.
+- Remove the unused server-definition workspaceConfiguration field; the custom DSTerm transport now owns and answers workspace/configuration directly.
+- Bump plugin, package, and lockfile versions together.
+
 ## 0.1.138
 
 - Implement Dart Analysis Server reverse requests in the DSTerm transport adapter: workspace/configuration, workspace/workspaceFolders, showMessageRequest, progress creation, and capability registration responses.
