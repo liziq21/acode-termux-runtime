@@ -1,3 +1,11 @@
+## 0.1.192
+
+- Add an Acode Widget Preview sidebar and Flutter: Show Widget Preview command.
+- Start Flutter's official `flutter widget-preview start --machine --web-server` process in Termux through DSTerm's authenticated PTY ticket flow.
+- Parse Flutter's `widget_preview.started` machine event and embed the loopback preview server in an Acode iframe.
+- Validate the preview URL as HTTP loopback and terminate the preview PTY when stopped or when the plugin unloads.
+- Keep Flutter responsible for preview discovery, compilation, and rendering; no parallel renderer or LSP client is introduced.
+
 ## 0.1.191
 
 - Complete Dart test navigation workflows: Go to Test/Implementation now creates a missing mapped test after explicit confirmation.

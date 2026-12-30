@@ -146,3 +146,10 @@ Fixed the SDK probe/parser marker casing mismatch discovered during on-device te
 This track is separate from the six-stage Flutter capability roadmap above. Its phases are: (1) DSTerm service connection — Acode detects service state and executes a simple command; (2) Termux SDK auto-discovery — read the real Termux PATH and validate Flutter/Dart versions; (3) LSP migration — DSTerm starts Dart LSP and Acode native completion, diagnostics, and Inlay Hints work; (4) process-session management — multiple independent sessions support output, input, and termination.
 
 **Phase 3 progress (0.1.35):** authenticated HTTP LSP start/kill operations and a temporary-session control-plane smoke test are implemented. The Acode Runtime Provider now uses DSTerm directly. The session-bound one-time WebSocket ticket closes the authentication handoff without exposing the long-lived token. Continue physical-device validation of initialize, completion, diagnostics, and Inlay Hints.
+
+
+## Widget Preview implementation — 0.1.192
+
+The Acode Widget Preview sidebar is implemented as an adapter around Flutter's official `flutter widget-preview start --machine --web-server` CLI. It uses the authenticated DSTerm PTY ticket flow, consumes Flutter's `widget_preview.started` and `widget_preview.initializing` machine events, embeds only a validated loopback URL in an Acode iframe, and cleans up the announced preview child process plus its PTY on stop/unload. Flutter remains the source of truth for preview discovery and rendering.
+
+Follow-up validation on a physical Android device is required for the fish prompt handshake, WebView iframe embedding, process cleanup, and nested Pub Workspace working-directory behavior. The initial Acode port does not yet implement Dart-Code's DTD/DevTools URL injection, theme synchronization, or beside-editor tab placement.

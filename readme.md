@@ -143,3 +143,11 @@ The production migration was completed after DSTerm added the session-bound one-
 
 When **Inline Flutter icon previews** is enabled, recognized `Icons.name` and `Symbols.name` references receive a small glyph immediately after the reference. Hovering the glyph with a mouse or pen displays a larger preview together with its reference name, font family, and Unicode code point. The editor decoration does not replace or alter the Dart source text.
 
+
+## Flutter Widget Preview (0.1.192)
+
+The **Widget Preview** sidebar and the **Flutter: Show Widget Preview** command start Flutter's official `flutter widget-preview start --machine --web-server` process inside Termux through the authenticated DSTerm PTY API. The plugin listens for Flutter's `widget_preview.started` machine event and embeds the returned loopback URL in an Acode iframe. Flutter remains responsible for preview discovery, compilation, and rendering; this plugin does not implement a second preview engine.
+
+Use a Flutter project with a Flutter SDK that includes the Widget Preview CLI (stable support starts with Flutter 3.47). Configure DSTerm as usual, open a Dart file in the Flutter project, then open the **Widget Preview** sidebar and select **启动预览**. Select **停止** to close the preview PTY and server. The preview URL is accepted only when it points to HTTP loopback; the long-lived DSTerm token is sent only in the authenticated HTTP request used to mint the short-lived PTY WebSocket ticket, never in the WebSocket URL.
+
+The preview currently uses the active Dart file's directory as its working directory. Flutter's CLI resolves the project from that location. Verify this behavior for nested Pub Workspace packages on the target device. Physical-device validation is required because Acode WebView iframe behavior, Termux PTY prompt integration, and Flutter SDK availability depend on the installed app/runtime versions.
