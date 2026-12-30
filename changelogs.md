@@ -1,3 +1,7 @@
+## 0.1.168
+
+- Replace POSIX shell argument quoting with fish-native single-quote escaping for file paths and test-name filters, preventing apostrophes and backslashes from corrupting Run commands.
+
 ## 0.1.167
 
 - Clear Acode's built-in `createLocal()` placeholder banner before attaching the DSTerm PTY stream, so the terminal displays the actual Termux shell rather than the local-output welcome text.

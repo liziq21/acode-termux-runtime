@@ -1023,7 +1023,10 @@ export function registerTermuxDartServer(lsp: LspApi): void {
       if (!filePath || !filePath.startsWith("/")) {
         throw new Error("The active Dart document has no accessible Termux filesystem path.");
       }
-      const shellQuote = (value: string) => "'" + value.replace(/'/g, "'\\''") + "'";
+      // Fish single-quoted strings only interpret \\ and \' escapes;
+      // POSIX close/escape/reopen quoting is not portable to fish.
+      const shellQuote = (value: string) =>
+        "'" + value.replace(/\\/g, "\\\\").replace(/'/g, "\\'") + "'";
       // The terminal's interactive shell is fish. Do not send POSIX variable
       // assignments or command substitutions to it: fish parses those differently.
       const fishPrelude = [
