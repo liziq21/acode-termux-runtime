@@ -993,7 +993,7 @@ export function registerTermuxDartServer(lsp: LspApi): void {
     getDocumentUri,
     getOutline: uri => dartOutlineTracker.get(uri),
     invalidateOutline: uri => dartOutlineTracker.invalidate(uri),
-    subscribeOutline: listener => dartOutlineTracker.subscribe(listener),
+    subscribeOutline: listener => dartOutlineTracker.subscribe(change => listener(change.uri)),
     onCommandStart: title => notify(`正在启动：${title}`, 2500),
     onCommandError: error => notify(
       error instanceof Error ? `CodeLens 执行失败：${error.message}` : "CodeLens 执行失败，请检查 Acode 控制台。",
