@@ -188,14 +188,47 @@ export function getTermuxPathForUri(uri: string): string | null {
 }
 
 /**
- * Acode's LSP workspace normalizes supported SAF document URIs to file://
- * before opening documents and keys WorkspaceFile entries by that canonical
- * URI. Keep Dart server locations in the same canonical namespace. Returning
- * a Termux DocumentsProvider content:// URI here is invalid: Acode's core
- * contentUriToFileUri does not recognize com.termux.documents.
+ * Resolve a Dart Analysis Server file URI through the SAF tree that Acode
+ * already granted for this Termux workspace. Acode's own Url.join() preserves
+ * the provider/root identity and constructs a document URI understood by its
+ * filesystem. Never manufacture a provider authority or document ID here.
+ *
+ * Files outside a granted Termux tree are deliberately left unresolved; Acode
+ * may not have permission to open them.
  */
 function fileUriToAcodeUri(uri: string): string {
-  return getTermuxDocumentUri(uri) ?? uri;
+  const path = uriToPath(uri);
+  if (!path) return uri;
+
+  for (const [rootPath, rootSafUri] of termuxSafRoots) {
+    if (!isInsidePath(path, rootPath)) continue;
+    const relativePath = path === rootPath
+      ? ""
+      : path.slice(rootPath.length + 1);
+    if (!relativePath) return rootSafUri;
+
+    try {
+      const acode = (globalThis as any).acode;
+      const url = acode?.require?.("Url");
+      if (typeof url?.join !== "function") {
+        throw new Error("Acode Url.join() is unavailable");
+      }
+      const resolved = url.join(rootSafUri, relativePath);
+      if (typeof resolved !== "string" || !resolved.startsWith("content:")) {
+        throw new Error("Acode did not resolve the path to a SAF document URI");
+      }
+      return resolved;
+    } catch (error) {
+      console.warn("[Termux Runtime] Could not resolve Dart URI through the granted Acode workspace", {
+        uri,
+        rootSafUri,
+        error,
+      });
+      return uri;
+    }
+  }
+
+  return uri;
 }
 
 function mapLocationUris(value: any): any {

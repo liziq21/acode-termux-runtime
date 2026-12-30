@@ -1,3 +1,12 @@
+## 0.1.145
+
+- Resolve Dart Analysis Server file locations through the active Acode-granted Termux SAF workspace using Acode's public `Url.join()` API.
+- Convert server file paths to workspace-relative paths only after validating that they are inside the granted workspace root; do not construct provider authorities or document IDs.
+- Return Acode-resolvable SAF document URIs for definition, declaration, implementation, type-definition, references, rename, code-action and workspace-symbol results.
+- Use the same Acode URI resolution for Dart navigation commands and server-initiated WorkspaceEdit, preserving the existing workspace document identity for LSP synchronization.
+- Leave files outside the granted workspace unresolved instead of guessing a URI or bypassing Acode permissions.
+- Align package, plugin manifest and lockfile root versions.
+
 ## 0.1.144
 
 - Fix the root cause of unchanged cross-file navigation and rename: never convert Dart file:// locations to com.termux.documents content:// URIs. Acode's LSP workspace uses canonical file:// URIs and its core URI normalizer does not recognize the Termux DocumentsProvider scheme.
