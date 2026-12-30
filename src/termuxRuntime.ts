@@ -1107,9 +1107,10 @@ export function registerTermuxDartServer(lsp: LspApi): void {
           (typeof value === "string" || typeof value === "number" || typeof value === "boolean"))
           .map(([key, value]) => "set -lx " + key + " " + shellQuote(String(value))).join("; ");
         const args = (values: string[]) => values.length ? " " + values.map(shellQuote).join(" ") : "";
-        const isTestLaunch = !!payload.test;
+        const isTestLaunch = !!payload.test || payload.isTestFile === true;
+        const hasTestFilter = !!payload.test;
         let testPattern = "";
-        if (isTestLaunch) {
+        if (hasTestFilter) {
           const segments = Array.isArray(payload.test.segments) ? payload.test.segments : [];
           if (!segments.length || segments.some((segment: any) =>
             typeof segment?.name !== "string" || !segment.name || segment.name.includes("\0"))) {
@@ -1129,11 +1130,11 @@ export function registerTermuxDartServer(lsp: LspApi): void {
         commandLine = fishPrelude + "; cd " + shellQuote(cwd) +
           (envCommands ? "; " + envCommands : "") + "; if " + isFlutterProject + "; " +
           (isTestLaunch
-            ? 'flutter test "$file"' + args(toolArgs) + " --name " + shellQuote(testPattern) + args(scriptArgs)
+            ? 'flutter test "$file"' + args(toolArgs) + (hasTestFilter ? " --name " + shellQuote(testPattern) : "") + args(scriptArgs)
             : "flutter run" + mode + args(toolArgs) + " -t " + shellQuote(program) + args(scriptArgs)) +
           "; else " +
           (isTestLaunch
-            ? 'dart test "$file"' + args(toolArgs) + " --name " + shellQuote(testPattern) + args(scriptArgs)
+            ? "dart" + args(vmArgs) + ' test "$file"' + args(toolArgs) + (hasTestFilter ? " --name " + shellQuote(testPattern) : "") + args(scriptArgs)
             : "dart" + args(vmArgs) + " run" + args(toolArgs) + " " + shellQuote(program) + args(scriptArgs)) +
           "; end";
       } else if (command === "termuxRuntime.runTest") {

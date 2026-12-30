@@ -1,3 +1,8 @@
+## 0.1.182
+
+- Run run-test-file launch templates as whole-file tests instead of attempting to launch test files as applications.
+- Keep run-test templates filtered to their selected test/group, while run-test-file templates run the complete test file.
+
 ## 0.1.181
 
 - Remove an obsolete fragment left by the initial launch-command insertion; restore valid TypeScript syntax.

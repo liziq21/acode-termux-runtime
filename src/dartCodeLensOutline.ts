@@ -203,7 +203,7 @@ export function buildDartOutlineCodeLenses(uri: string, outline: any, includeTes
         command: {
           title: template.title,
           command: "termuxRuntime.runLaunchConfig",
-          arguments: [{ uri, config: template.config, workspacePath: template.workspacePath }],
+          arguments: [{ uri, config: template.config, workspacePath: template.workspacePath, isTestFile: template.target === "run-test-file" }],
         },
       });
     }
