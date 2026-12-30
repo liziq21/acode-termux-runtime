@@ -31,6 +31,18 @@ type RuntimeUi = {
 
 let runtimeUi: RuntimeUi | null = null;
 let selectionNotified = false;
+const termuxSafRoots = new Map<string, string>();
+
+function findTermuxSafRoot(uri: unknown): string | null {
+  if (typeof uri !== "string") return null;
+  const serverUri = getTermuxDocumentUri(uri);
+  const path = serverUri ? uriToPath(serverUri) : null;
+  if (!path) return null;
+  for (const [rootPath, rootUri] of termuxSafRoots) {
+    if (isInsidePath(path, rootPath)) return rootUri;
+  }
+  return null;
+}
 
 type PendingEditorRestart = { manager: any; listener: () => void };
 const pendingEditorRestarts = new Set<PendingEditorRestart>();
@@ -655,6 +667,14 @@ export function createTermuxRuntime(lsp: LspApi): Acode.LspRuntimeProvider {
         throw new Error("Termux Runtime cannot determine the Termux workspace path.");
       }
 
+      if (originalRoot && termuxSafUriToPath(originalRoot)) {
+        termuxSafRoots.set(rootPath, originalRoot);
+        while (termuxSafRoots.size > 64) {
+          const oldest = termuxSafRoots.keys().next().value;
+          if (oldest !== undefined) termuxSafRoots.delete(oldest);
+        }
+      }
+
       const runtimeOptions = getDstermRuntimeOptions();
       if (!runtimeOptions) {
         throw new Error("DSTerm 连接设置尚未初始化。请重新加载 Termux Runtime 插件。");
@@ -961,7 +981,7 @@ export function registerTermuxDartServer(lsp: LspApi): void {
           },
           notificationHandlers: {
             "dart/openUri": (_client: any, params: any): boolean =>
-              handleDartOpenUri(params, lsp, originalRoot),
+              handleDartOpenUri(params, lsp, findTermuxSafRoot(params?.uri)),
           },
         } as any,
       ],
