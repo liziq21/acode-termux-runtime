@@ -140,20 +140,25 @@ async function formatActiveDartFile(lsp: LspApi, logs: DebugConsole): Promise<vo
   const onDocumentChange = () => pending.cancel();
   file.on?.("change", onDocumentChange);
 
-  // Keep the per-document in-flight guard until the actual LSP request settles,
-  // even if this save has already been released by cancellation or timeout.
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const clearPending = () => {
+    if (pendingFormats.get(file) === pending) pendingFormats.delete(file);
+    if (timer !== undefined) clearTimeout(timer);
+  };
+
+  // Keep the per-document in-flight guard until the request settles or reaches
+  // its own deadline, even if a repeated save cancels this callback's wait.
   const request = Promise.resolve().then(() => client!.request!("textDocument/formatting", {
     textDocument: { uri },
     options: { tabSize: 2, insertSpaces: true },
   }));
-  const clearPending = () => {
-    if (pendingFormats.get(file) === pending) pendingFormats.delete(file);
-  };
   void request.then(clearPending, clearPending);
 
-  let timer: ReturnType<typeof setTimeout> | undefined;
   const timeout = new Promise<typeof TIMED_OUT>(resolve => {
-    timer = setTimeout(() => resolve(TIMED_OUT), FORMAT_TIMEOUT_MS);
+    timer = setTimeout(() => {
+      clearPending();
+      resolve(TIMED_OUT);
+    }, FORMAT_TIMEOUT_MS);
   });
 
   try {
@@ -192,7 +197,6 @@ async function formatActiveDartFile(lsp: LspApi, logs: DebugConsole): Promise<vo
     // Acode must continue with the ordinary file save.
     logs.warn("dart-formatter", "Dart formatting failed; continuing with an unformatted save", error);
   } finally {
-    if (timer !== undefined) clearTimeout(timer);
     file.off?.("change", onDocumentChange);
   }
 }
