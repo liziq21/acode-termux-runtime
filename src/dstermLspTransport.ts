@@ -43,6 +43,7 @@ export function createDstermLspTransport(
   onSessionLost?: (sessionId: string, error: Error) => void,
   recoverSession?: () => Promise<DstermLspSession>,
   onWorkspaceApplyEdit?: (params: any) => Promise<{ applied: boolean; failureReason?: string }> | { applied: boolean; failureReason?: string },
+  onServerNotification?: (method: string, params: any) => void,
 ): DstermLspTransportHandle {
   const listeners = new Set<(message: string) => void>();
   const pendingServerRequests = new Map<string, { startedAt: number }>();
@@ -145,6 +146,16 @@ export function createDstermLspTransport(
       return;
     }
     const rpc = parseJsonRpc(message);
+    if (typeof rpc?.method === "string" && !Object.prototype.hasOwnProperty.call(rpc, "id")) {
+      try {
+        onServerNotification?.(rpc.method, rpc.params);
+      } catch (error) {
+        console.error("[Termux Runtime] Server notification observer failed", {
+          method: rpc.method,
+          error,
+        });
+      }
+    }
     if (rpc?.method === "workspace/applyEdit" &&
         (typeof rpc.id === "string" || typeof rpc.id === "number") &&
         onWorkspaceApplyEdit) {
