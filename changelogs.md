@@ -1,3 +1,7 @@
+## 0.1.184
+
+- Restore the complete CodeLens renderer after correcting the Git blob reference used for the previous commit; retain the new inline icon placement and styling.
+
 ## 0.1.183
 
 - Render Run CodeLens actions as compact accessible play icons after the full indentation prefix, with a one-character gap before code; no block rows or line-height changes.
