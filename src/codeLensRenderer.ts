@@ -166,7 +166,7 @@ export function createTermuxCodeLensExtension(options: CodeLensOptions): any {
     const visitMain = (node: any): void => {
       const element = node?.element;
       const name = typeof element?.name === "string" ? element.name.trim() : "";
-      if (element?.kind === "FUNCTION" && /^main(?:\\s*\\(.*\\))?$/.test(name)) {
+      if (element?.kind === "FUNCTION" && (name === "main" || name.startsWith("main("))) {
         // Analysis Server versions expose the executable span as codeRange;
         // tolerate the standard Outline range when that optional span is absent.
         const range = node.codeRange ?? node.range;
