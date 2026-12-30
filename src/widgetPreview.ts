@@ -157,6 +157,7 @@ export class FlutterWidgetPreview {
     frame.style.cssText = "border:0;flex:1;min-height:180px;width:100%;background:var(--background-color,transparent);";
     frame.referrerPolicy = "no-referrer";
     frame.setAttribute("sandbox", "allow-scripts allow-same-origin allow-forms allow-pointer-lock");
+    frame.allow = "clipboard-read; clipboard-write; cross-origin-isolated";
     frame.hidden = true;
     toolbar.append(start, stop);
     root.append(toolbar, status, frame);
@@ -248,6 +249,7 @@ export class FlutterWidgetPreview {
       if (!project) throw new Error("尚未发现当前文件所属的 Dart Package。请确认项目已添加到 Acode 工作区后重试。");
       if (project.kind !== "flutter") throw new Error("当前文件所属 Package 不是 Flutter 项目，无法启动 Widget Preview。");
       const cwd = project.workingDirectory;
+      const startCommand = buildStartCommand(this.integrationOptions());
       const status = await client.getStatus();
       if (status.status !== "OK") throw new Error("DSTerm 当前不可用。");
       const pid = await client.createTerminal(120, 40, cwd);
@@ -288,7 +290,7 @@ export class FlutterWidgetPreview {
           if (control?.type === "command_exit") {
             if (!this.commandSent) {
               this.commandSent = true;
-              socket.send(new TextEncoder().encode(buildStartCommand(this.integrationOptions()) + "\r"));
+              socket.send(new TextEncoder().encode(startCommand + "\r"));
               this.setStatus("Flutter Widget Preview 正在编译并启动…");
             } else {
               this.fail(new Error(this.outputTail.trim() || "Flutter Widget Preview 进程已退出。"), generation);
