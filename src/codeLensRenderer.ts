@@ -91,10 +91,11 @@ export function createTermuxCodeLensExtension(options: CodeLensOptions): any {
         button.className = "cm-dart-code-lens";
         button.title = action.title;
         button.setAttribute("aria-label", action.title);
-        button.style.cssText = "display:inline-flex;align-items:center;justify-content:center;width:1.1em;height:1.1em;min-width:1.1em;padding:0;margin:0;border:0;border-radius:3px;background:transparent;color:var(--cm-lsp-code-lens-color,#858585);font:inherit;font-size:.82em;opacity:1;cursor:pointer;vertical-align:middle;line-height:1";
-        // Use a text glyph rather than SVG: Acode's embedded editor may
-        // sanitize or fail to paint SVG descendants inside CodeMirror widgets.
-        button.textContent = "▶";
+        button.style.cssText = "display:inline-flex;align-items:center;justify-content:center;min-width:2.5em;height:1.35em;padding:0 .35em;margin:0;border:1px solid currentColor;border-radius:3px;background:transparent;color:var(--cm-lsp-code-lens-color,#858585);font:inherit;font-size:.68em;font-weight:600;letter-spacing:.01em;opacity:.78;cursor:pointer;vertical-align:middle;line-height:1";
+        // Use an explicit Run label instead of a lone play triangle. A triangle
+        // beside the gutter can be mistaken for CodeMirror's fold control.
+        // Plain text also avoids SVG rendering issues in Acode's embedded editor.
+        button.textContent = "Run";
         button.addEventListener("mouseenter", () => { button.style.opacity = "1"; });
         button.addEventListener("mouseleave", () => { button.style.opacity = button.disabled ? "0.4" : "0.72"; });
         button.addEventListener("focus", () => { button.style.opacity = "1"; });
@@ -139,9 +140,10 @@ export function createTermuxCodeLensExtension(options: CodeLensOptions): any {
       const firstCodeCharacter = line.text.search(/\S/);
       if (firstCodeCharacter < 0) continue;
       const position = line.from + firstCodeCharacter;
-      // Anchor after the final indentation character (side=1), rather than
-      // before the first code token (side=-1). This avoids Acode's inline
-      // syntax-span boundary swallowing the widget at token-start positions.
+      // Place the widget at the end of indentation, immediately before the
+      // first code character. For indented declarations, anchoring after the
+      // final indentation character avoids Acode's inline syntax-span boundary
+      // swallowing the widget at the token start while preserving this visual position.
       const widgetPosition = firstCodeCharacter > 0 ? position - 1 : position;
       const widgetSide = firstCodeCharacter > 0 ? 1 : -1;
       const title = item.command.title.trim().slice(0, MAX_COMMAND_TITLE_LENGTH);

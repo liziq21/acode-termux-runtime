@@ -1,3 +1,8 @@
+## 0.1.188
+
+- Render Main/Test CodeLens actions as explicit Run buttons instead of a standalone triangle that can be mistaken for a folding control.
+- Keep the Run button visually anchored immediately after indentation and before the declaration's first code character.
+
 ## 0.1.187
 
 - Add Dart-Code-style Pub Upgrade Packages and Check Outdated Packages commands for both Dart and Flutter projects, selecting the SDK from the package's Flutter SDK dependency.
