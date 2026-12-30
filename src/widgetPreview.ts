@@ -55,6 +55,7 @@ export class FlutterWidgetPreview {
   private stopButton: HTMLButtonElement | undefined;
   private client: DstermClient | undefined;
   private terminalPid: number | undefined;
+  private previewProcessPid: number | undefined;
   private socket: WebSocket | undefined;
   private startupTimer: ReturnType<typeof setTimeout> | undefined;
   private disposed = false;
@@ -251,7 +252,13 @@ export class FlutterWidgetPreview {
         const notifications = JSON.parse(candidate) as PreviewNotification[];
         if (!Array.isArray(notifications)) continue;
         for (const notification of notifications) {
-          if (notification?.event === "widget_preview.started") {
+          if (notification?.event === "widget_preview.initializing") {
+            const pid = notification.params?.pid;
+            if (typeof pid === "number" && Number.isSafeInteger(pid) && pid > 1 && pid <= 0x7fffffff) {
+              this.previewProcessPid = pid;
+              this.logger.info("widget-preview", "Flutter announced preview child process", { pid });
+            }
+          } else if (notification?.event === "widget_preview.started") {
             const url = validatePreviewUrl(notification.params?.url);
             this.showPreview(url, generation);
           }
@@ -312,13 +319,29 @@ export class FlutterWidgetPreview {
   private async cleanupSession(): Promise<void> {
     const socket = this.socket;
     this.socket = undefined;
-    try { socket?.close(1000, "widget-preview-stop"); } catch { /* already closed */ }
-    const pid = this.terminalPid;
+    const childPid = this.previewProcessPid;
+    this.previewProcessPid = undefined;
+    const terminalPid = this.terminalPid;
     this.terminalPid = undefined;
     const client = this.client;
     this.client = undefined;
-    if (pid !== undefined && client) {
-      try { await client.terminateTerminal(pid); }
+
+    // Interrupt the foreground Flutter command before disconnecting the PTY.
+    // Dart-Code also tracks the child PID announced by widget_preview.initializing;
+    // terminate that exact process after verifying its command line.
+    if (socket?.readyState === WebSocket.OPEN) {
+      try {
+        socket.send(new Uint8Array([3]));
+        await new Promise(resolve => setTimeout(resolve, 180));
+      } catch { /* the PTY may already have exited */ }
+    }
+    if (childPid !== undefined && client) {
+      try { await client.terminateWidgetPreviewProcess(childPid); }
+      catch (error) { this.logger.warn("widget-preview", "could not terminate preview child process", error); }
+    }
+    try { socket?.close(1000, "widget-preview-stop"); } catch { /* already closed */ }
+    if (terminalPid !== undefined && client) {
+      try { await client.terminateTerminal(terminalPid); }
       catch (error) { this.logger.warn("widget-preview", "could not terminate preview PTY", error); }
     }
   }
