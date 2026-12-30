@@ -6,6 +6,10 @@ import { createTermuxSemanticTokensExtension } from "./semanticTokensRenderer";
 const TERMUX_RUNTIME_ID = "termux";
 const DART_SERVER_ID = "dart-termux";
 
+// Keep the Dart Analysis Server warm while the user temporarily views other files.
+// Acode's default client idle grace period is only 15 seconds.
+const DART_LSP_IDLE_GRACE_PERIOD_MS = 10 * 60 * 1000;
+
 function createDstermSessionId(): string {
   const bytes = new Uint8Array(16);
   if (!globalThis.crypto?.getRandomValues) {
@@ -489,6 +493,15 @@ export function createTermuxRuntime(lsp: LspApi): Acode.LspRuntimeProvider {
 
 export function registerTermuxDartServer(lsp: LspApi): void {
   selectionNotified = false;
+  const clientManager = (lsp as any)?.clientManager;
+  if (typeof clientManager?.setOptions === "function") {
+    clientManager.setOptions({ clientIdleGracePeriodMs: DART_LSP_IDLE_GRACE_PERIOD_MS });
+    console.info("[Termux Runtime] Extended Acode Dart LSP idle grace period", {
+      idleGracePeriodMs: DART_LSP_IDLE_GRACE_PERIOD_MS,
+    });
+  } else {
+    console.warn("[Termux Runtime] Acode client manager does not expose setOptions(); its default LSP idle timeout remains in effect");
+  }
   lsp.unregisterRuntimeProvider(TERMUX_RUNTIME_ID);
   lsp.registerRuntimeProvider(createTermuxRuntime(lsp));
   console.info("[Termux Runtime] Runtime Provider registered", { providerId: TERMUX_RUNTIME_ID });
@@ -707,11 +720,29 @@ export async function restartTermuxDartLspWhenReady(
     }
 
     if (ready) {
-      console.info("[Termux Runtime] Restored Dart editor is ready; starting LSP recovery", {
+      if (generation !== startupRestartGeneration) return false;
+
+      // Registering the provider is sufficient for Acode to initialize the
+      // restored Dart file. Do not tear down a healthy client merely to force
+      // a second initialization during plugin startup.
+      const activeClient = (lsp as any)?.clientManager?.getActiveClients?.().find((state: any) =>
+        String(state?.server?.id ?? "").toLowerCase() === DART_SERVER_ID &&
+        state?.client?.connected === true
+      );
+      if (activeClient) {
+        console.info("[Termux Runtime] Restored Dart editor already has a connected LSP client; skipped redundant startup restart", {
+          waitElapsedMs: Date.now() - startedAt,
+          fileUri: file.uri,
+          dstermSessionId: activeClient.transport?.getDstermSessionId?.() ??
+            activeClient.transport?.dstermSessionId ?? null,
+        });
+        return true;
+      }
+
+      console.info("[Termux Runtime] Restored Dart editor is ready; no active client exists, requesting initial LSP recovery", {
         waitElapsedMs: Date.now() - startedAt,
         fileUri: file.uri,
       });
-      if (generation !== startupRestartGeneration) return false;
       await restartTermuxDartLsp(lsp);
       return true;
     }

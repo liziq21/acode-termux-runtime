@@ -1,3 +1,10 @@
+## 0.1.113
+
+- Extend Acode's Dart LSP idle grace period from its 15-second default to 10 minutes, allowing the existing Analysis Server process and workspace analysis state to survive temporary switches to non-Dart files.
+- Skip the plugin-startup LSP restart when Acode already has a connected Termux Dart client, avoiding an unnecessary stop/start cycle and duplicate initialization.
+- Retain the existing reconnect and explicit cleanup behavior; no DSTerm changes are required.
+- Bump plugin, package, and lockfile versions together.
+
 ## 0.1.112
 
 - Read Termux ~/.termux/colors.properties and map its background, foreground, cursor, and full 16-color ANSI palette into Acode's xterm theme; fall back to a restrained black-background palette when the file is absent.
