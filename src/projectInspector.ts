@@ -12,6 +12,14 @@ type FileSystemApi = (url: string) => Promise<{
 }>;
 type Listener = (...args: any[]) => void;
 
+type ActiveWidgetPreviewProject = { activePath: string; projectPath: string; workingDirectory: string; kind: "flutter" | "dart" };
+let activeWidgetPreviewProject: ActiveWidgetPreviewProject | null = null;
+
+/** Return the discovered package/Pub Workspace root for the active Dart file. */
+export function getActiveWidgetPreviewProject(activePath: string): ActiveWidgetPreviewProject | null {
+  return activeWidgetPreviewProject?.activePath === activePath ? { ...activeWidgetPreviewProject } : null;
+}
+
 function getManager(): any { return (globalThis as any).editorManager ?? null; }
 function getText(value: string | ArrayBuffer): string {
   return typeof value === "string" ? value : new TextDecoder().decode(value);
@@ -85,6 +93,7 @@ export function startProjectInspector(logs: DebugConsole): () => void {
     const uri = typeof file?.uri === "string" ? file.uri : null;
     const activePath = uri ? getTermuxPathForUri(uri) : null;
     if (!uri || !activePath) {
+      activeWidgetPreviewProject = null;
       const unsupportedKey = `uri:${uri ?? "none"}`;
       if (lastClassificationKey !== unsupportedKey) {
         lastClassificationKey = unsupportedKey;
@@ -137,11 +146,18 @@ export function startProjectInspector(logs: DebugConsole): () => void {
       !analysisExclusions.some(exclusion => isWithin(project.path, exclusion)));
     const activeProject = selectActiveProject(activePath, classified);
     const workspaceRoot = activeProject ? resolvePubWorkspaceRoot(activeProject, classified) : null;
+    activeWidgetPreviewProject = activeProject ? {
+      activePath,
+      projectPath: activeProject.path,
+      workingDirectory: (workspaceRoot ?? activeProject).path,
+      kind: activeProject.kind === "flutter" ? "flutter" : "dart",
+    } : null;
     const workspaceKinds = classifyWorkspace(classified);
     const specialKinds = await detectSpecialWorkspace(fs, rootRefs);
     if (stopped || run!==generation) return;
 
     if (!activeProject) {
+      activeWidgetPreviewProject = null;
       const fileName = String(file.filename ?? file.name ?? activePath.split("/").pop() ?? "当前文件");
       const isDartFile = fileName.toLowerCase().endsWith(".dart");
       const diagnosticKey = `none:${activePath}:${classified.length}`;
@@ -249,6 +265,7 @@ export function startProjectInspector(logs: DebugConsole): () => void {
   const unsubscribeSdkDiscovery=subscribeTermuxSdkDiscovery(()=>schedule("termux-sdk-discovery"));
   logs.debug("project","Workspace discovery started; bounded BFS scans Acode workspace folders");
   return ()=>{
+    activeWidgetPreviewProject = null;
     stopped=true;generation++;
     if(debounce)clearTimeout(debounce);
     unsubscribeSdkDiscovery();
