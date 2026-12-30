@@ -1,3 +1,11 @@
+## 0.1.124
+
+- Register the Termux Dart Analysis Server as an Acode formatter for `.dart` files using Acode's native Formatter API.
+- Let Acode's Settings → Editor → Format on Save setting control automatic formatting; remove the plugin-owned save/saveAs interception and duplicate format-on-save setting.
+- Unregister the formatter when the plugin unloads.
+- Remove the obsolete `src/formatOnSave.ts` implementation.
+- Bump plugin, package, and lockfile versions together.
+
 ## 0.1.123
 
 - Remove temporary Code Actions shortcut diagnostics and LSP request/response tracing now that Acode-owned shortcut dispatch is working.

@@ -2,7 +2,7 @@ import plugin from "../plugin.json";
 import { createDebugConsole } from "./debugConsole";
 import { startProjectInspector } from "./projectInspector";
 import { startFlutterIcons, setFlutterIconsInlineEnabled } from "./flutterIcons";
-import { startFormatOnSave, setFormatOnSaveEnabled } from "./formatOnSave";
+import { registerDartFormatter } from "./dartFormatter";
 import { getTermuxPathForUri, isActiveDartEditorDocument, registerTermuxDartServer, restartTermuxDartLsp, restartTermuxDartLspWhenReady, setRuntimeUi, unregisterTermuxDartServer } from "./termuxRuntime";
 import { getDstermStoredToken, hasDstermSecretStorage, initializeDstermSecretStorage, setDstermRuntimeOptions } from "./dstermClient";
 import { openDstermTerminal, stopAllDstermTerminals } from "./dstermTerminal";
@@ -19,7 +19,7 @@ const DEFAULT_DSTERM_URL = "http://127.0.0.1:8767";
 type PluginSettingsApi = { value?: Record<string, any>; update(values: any, showToast: boolean, save: boolean): Promise<void> };
 type DstermPluginSettings = {
   baseUrl: string; allowUnauthenticated: boolean; allowTokenLoggingRisk: boolean;
-  verboseLsp: boolean; formatOnSave: boolean; flutterIconInline: boolean;
+  verboseLsp: boolean; flutterIconInline: boolean;
   terminalTheme: DstermTerminalSettings["theme"];
   terminalFontSize: number; terminalFontFamily: string;
   terminalCursorStyle: DstermTerminalSettings["cursorStyle"];
@@ -28,7 +28,7 @@ type DstermPluginSettings = {
 let pluginSettingsApi: PluginSettingsApi | null = null;
 let dstermSettings: DstermPluginSettings = {
   baseUrl: DEFAULT_DSTERM_URL, allowUnauthenticated: false, allowTokenLoggingRisk: false,
-  verboseLsp: false, formatOnSave: true, flutterIconInline: false,
+  verboseLsp: false, flutterIconInline: false,
   terminalTheme: "termux", terminalFontSize: 14, terminalFontFamily: "",
   terminalCursorStyle: "block", terminalCursorBlink: true, terminalScrollback: 5000,
 };
@@ -45,7 +45,6 @@ function readInitialDstermSettings(settings: PluginSettingsApi): DstermPluginSet
     allowUnauthenticated: saved.allowUnauthenticated === true,
     allowTokenLoggingRisk: typeof saved.allowTokenLoggingRisk === "boolean" ? saved.allowTokenLoggingRisk : legacyAcknowledgement,
     verboseLsp: saved.verboseLsp === true,
-    formatOnSave: saved.formatOnSave !== false,
     flutterIconInline: saved.flutterIconInline === true,
     terminalTheme: saved.terminalTheme === "acode" ? "acode" : "termux",
     terminalFontSize: typeof saved.terminalFontSize === "number" && saved.terminalFontSize >= 8 && saved.terminalFontSize <= 32 ? saved.terminalFontSize : 14,
@@ -72,7 +71,6 @@ function persistDstermSettings(): void {
 function applyDstermSettings(): void {
   const token = getDstermStoredToken();
   setDstermRuntimeOptions({ ...dstermSettings, token });
-  setFormatOnSaveEnabled(dstermSettings.formatOnSave);
 }
 function restartActiveDartLspAfterSettingsChange(): void {
   if (!isActiveDartEditorDocument()) {
@@ -125,11 +123,6 @@ function handlePluginSettingChange(key: string, value: unknown): void {
     const parsed = typeof value === "number" ? value : Number.parseInt(String(value), 10);
     if (!Number.isFinite(parsed) || parsed < 500 || parsed > 50000) return;
     dstermSettings.terminalScrollback = parsed;
-  } else if (key === "formatOnSave") {
-    dstermSettings.formatOnSave = value !== false;
-    persistDstermSettings();
-    setFormatOnSaveEnabled(dstermSettings.formatOnSave);
-    return;
   }
   if (key.startsWith("terminal")) {
     persistDstermSettings();
@@ -166,7 +159,6 @@ function createPluginSettings(settings: PluginSettingsApi) {
       { key: "clearToken", text: "清除已保存的 DSTerm Token", info: "从 Acode 加密 Secret Storage 删除 Token。", checkbox: false, value: false, category: "DSTerm Runtime" },
       { key: "allowTokenLoggingRisk", text: "确认 DSTerm 服务端已脱敏请求 Header", info: "只有确认服务端不会记录 X-Dsterm-Loopback 的值后，才允许发送长期 Token。", checkbox: dstermSettings.allowTokenLoggingRisk, value: dstermSettings.allowTokenLoggingRisk, category: "安全" },
       { key: "allowUnauthenticated", text: "允许无 Token 的本机访问（不安全）", info: "仅在 DSTerm 未启用 Token 时使用；明确接受本机跨应用访问风险。", checkbox: dstermSettings.allowUnauthenticated, value: dstermSettings.allowUnauthenticated, category: "安全" },
-      { key: "formatOnSave", text: "Dart 保存时自动格式化", info: "保存 Dart 文件前调用当前 DSTerm Dart Analysis Server 的 LSP 格式化能力；格式化失败不会阻止正常保存。", checkbox: dstermSettings.formatOnSave, value: dstermSettings.formatOnSave, category: "Dart / Flutter" },
       { key: "flutterIconInline", text: "Dart / Flutter 图标内联预览", info: "在 Icons.* 和 Symbols.* 引用后显示实际 Material 图标；使用项目 Flutter SDK 与 material_symbols_icons 字体。", checkbox: dstermSettings.flutterIconInline, value: dstermSettings.flutterIconInline, category: "Dart / Flutter" },
       { key: "terminalTheme", text: "终端配色", info: "优先读取 Termux 的 ~/.termux/colors.properties，匹配其中的背景、前景和 16 色 ANSI 色板；文件不存在时使用兼容的黑底配色。Acode 默认沿用 Acode 终端主题。", select: [["termux", "Termux 配色（读取 colors.properties）"], ["acode", "Acode 默认"]] as const, value: dstermSettings.terminalTheme, category: "Termux 终端" },
       { key: "terminalFontSize", text: "终端字体大小", info: "范围 8–32 px；仅影响新打开的 Termux 终端。", prompt: "终端字体大小（8–32）", promptType: "number", value: dstermSettings.terminalFontSize, category: "Termux 终端" },
@@ -183,7 +175,7 @@ function createPluginSettings(settings: PluginSettingsApi) {
 class AcodePlugin {
   baseUrl = "";
   stopProjectInspector: (() => void) | null = null;
-  stopFormatOnSave: (() => void) | null = null;
+  stopDartFormatter: (() => void) | null = null;
   stopFlutterIcons: (() => void) | null = null;
   stopCodeActionsCommand: (() => void) | null = null;
   debugConsole: ReturnType<typeof createDebugConsole> | null = null;
@@ -237,7 +229,7 @@ class AcodePlugin {
     // restartLsp() is a no-op while the active file is still loading, so wait
     // until the restored Dart document and its EditorView are ready.
     this.stopProjectInspector = startProjectInspector(logs);
-    this.stopFormatOnSave = startFormatOnSave(lsp, logs);
+    this.stopDartFormatter = registerDartFormatter(plugin.id, lsp, logs);
     this.stopFlutterIcons = startFlutterIcons(logs);
     setFlutterIconsInlineEnabled(dstermSettings.flutterIconInline);
     void restartTermuxDartLspWhenReady(lsp).then((restarted) => {
@@ -256,8 +248,8 @@ class AcodePlugin {
   async destroy(): Promise<void> {
     this.stopProjectInspector?.();
     this.stopProjectInspector = null;
-    this.stopFormatOnSave?.();
-    this.stopFormatOnSave = null;
+    this.stopDartFormatter?.();
+    this.stopDartFormatter = null;
     this.stopFlutterIcons?.();
     this.stopFlutterIcons = null;
     this.stopCodeActionsCommand?.();

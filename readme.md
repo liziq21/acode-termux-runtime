@@ -16,9 +16,9 @@ Project discovery scans down from Acode workspace folders and also walks upward 
 
 Project metadata is read using the exact file URLs returned by Acode's directory listing; the scanner does not synthesize sibling SAF document URIs. Diagnostics are tagged with the scanner version and distinguish listed pubspec entries, missing entry URLs, successful reads, empty files, and read failures; bounded root-entry name samples and pubspec-like filename counts help identify Acode SAF entry-name mismatches. The active package remains distinct from its Pub Workspace root. Dart/Flutter classification, supported folder exclusions, special workspace markers, and project-local SDK marker checks remain as described below. Termux `PATH` and configured SDK-command discovery still require a dedicated safe command channel.
 
-## Dart format on save (0.1.68)
+## Dart formatter
 
-Dart format-on-save is enabled by default. Configure it under **Settings → Plugins → Termux Runtime → Dart / Flutter**. Before Acode saves a Dart editor tab, the plugin requests `textDocument/formatting` from the already-running `dart-termux` LSP client, applies the returned edits to the existing CodeMirror view, and then calls Acode's original save method. It does not start another Dart process or open another LSP connection. If the formatter is unavailable, times out, or returns invalid edits, the normal save continues without formatting. Responses are discarded if the document changes while formatting is in progress.
+The plugin registers `Dart (DSTerm)` in Acode's native **Settings → Formatter** list for `.dart` files. Select it as the Dart formatter, then enable Acode's **Settings → Editor → Format on Save** option if automatic formatting is desired. Acode owns the save lifecycle and invokes the selected formatter; this plugin only sends `textDocument/formatting` to the already-running `dart-termux` LSP client and applies the returned edits. It does not intercept `save` / `saveAs` or maintain a separate format-on-save switch. The formatter is unregistered when the plugin unloads.
 
 ## Flutter icon previews (0.1.79)
 
