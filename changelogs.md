@@ -1,3 +1,11 @@
+## 0.1.144
+
+- Fix the root cause of unchanged cross-file navigation and rename: never convert Dart file:// locations to com.termux.documents content:// URIs. Acode's LSP workspace uses canonical file:// URIs and its core URI normalizer does not recognize the Termux DocumentsProvider scheme.
+- Keep definition, type-definition, declaration, implementation, references, rename, code-action and workspace-symbol results in the canonical Termux file URI namespace.
+- Open closed target documents through Acode's existing workspace displayFile path using the same canonical file:// URI used by the LSP client.
+- Remove redundant didOpen/didClose URI tracking from the transport.
+- Bump plugin, package, and lockfile versions together.
+
 ## 0.1.143
 
 - Preserve file:// URIs for documents already open in Acode so navigation, references, and WorkspaceEdit continue to use Acode's live workspace identity and WorkspaceMapping.
