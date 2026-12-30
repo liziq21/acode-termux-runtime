@@ -3,8 +3,8 @@
  * Waiters are event-driven, independently cancellable, and scoped to a URI.
  */
 export type OutlineChange<T> = { uri: string; outline: T | null; kind: "published" | "invalidated" | "cleared" };
-export type OutlineWaitOptions = { timeoutMs?: number; signal?: AbortSignal; isMatch?: (outline: T) => boolean };
-type Waiter<T> = { uri: string; options: OutlineWaitOptions; resolve: (value: T | null) => void; timer: ReturnType<typeof setTimeout>; abort?: () => void };
+export type OutlineWaitOptions<T = unknown> = { timeoutMs?: number; signal?: AbortSignal; isMatch?: (outline: T) => boolean };
+type Waiter<T> = { uri: string; options: OutlineWaitOptions<T>; resolve: (value: T | null) => void; timer: ReturnType<typeof setTimeout>; abort?: () => void };
 
 export class DartOutlineTracker<T = unknown> {
   private readonly entries = new Map<string, T>();
@@ -62,7 +62,7 @@ export class DartOutlineTracker<T = unknown> {
     return () => this.listeners.delete(listener);
   }
 
-  waitForOutline(uri: string, options: OutlineWaitOptions = {}): Promise<T | null> {
+  waitForOutline(uri: string, options: OutlineWaitOptions<T> = {}): Promise<T | null> {
     if (!uri || options.signal?.aborted) return Promise.resolve(null);
     const cached = this.get(uri);
     if (cached != null && (!options.isMatch || options.isMatch(cached))) return Promise.resolve(cached);
