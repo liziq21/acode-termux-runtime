@@ -116,7 +116,6 @@ export function createTermuxFlutterUiGuidesExtension(options: UiGuidesOptions): 
     guides: WidgetGuide[] = [];
     destroyed = false;
     readonly overlay: SVGSVGElement;
-    readonly halo: SVGGElement;
     readonly strokes: SVGGElement;
     frame = 0;
     readonly onScroll = (): void => this.scheduleRender();
@@ -135,21 +134,14 @@ export function createTermuxFlutterUiGuidesExtension(options: UiGuidesOptions): 
         "pointer-events:none",
         "z-index:0",
       ].join(";");
-      this.halo = createSvgElement("g") as SVGGElement;
-      this.halo.setAttribute("fill", "none");
-      this.halo.setAttribute("stroke", "currentColor");
-      this.halo.setAttribute("stroke-width", "2");
-      this.halo.setAttribute("stroke-opacity", "0.035");
-      this.halo.setAttribute("stroke-linecap", "round");
-      this.halo.setAttribute("stroke-linejoin", "round");
       this.strokes = createSvgElement("g") as SVGGElement;
       this.strokes.setAttribute("fill", "none");
       this.strokes.setAttribute("stroke", "currentColor");
-      this.strokes.setAttribute("stroke-width", "1");
-      this.strokes.setAttribute("stroke-opacity", "0.19");
+      this.strokes.setAttribute("stroke-width", "0.85");
+      this.strokes.setAttribute("stroke-opacity", "0.16");
       this.strokes.setAttribute("stroke-linecap", "round");
       this.strokes.setAttribute("stroke-linejoin", "round");
-      this.overlay.append(this.halo, this.strokes);
+      this.overlay.append(this.strokes);
       this.editor.dom.appendChild(this.overlay);
       this.editor.scrollDOM?.addEventListener("scroll", this.onScroll, { passive: true });
       if (typeof window !== "undefined") window.addEventListener("resize", this.onScroll, { passive: true });
@@ -196,7 +188,6 @@ export function createTermuxFlutterUiGuidesExtension(options: UiGuidesOptions): 
       this.overlay.setAttribute("width", String(width));
       this.overlay.setAttribute("height", String(height));
       this.overlay.setAttribute("viewBox", `0 0 ${width} ${height}`);
-      this.halo.replaceChildren();
       this.strokes.replaceChildren();
       if (!width || !height || !this.guides.length) return;
 
@@ -218,11 +209,9 @@ export function createTermuxFlutterUiGuidesExtension(options: UiGuidesOptions): 
         const direction = x2 >= x1 ? 1 : -1;
         const elbowX = x1 + direction * bend;
         const pathData = `M ${x1} ${y1} L ${x1} ${y2 - 3} Q ${x1} ${y2} ${elbowX} ${y2} L ${x2} ${y2}`;
-        for (const group of [this.halo, this.strokes]) {
-          const path = createSvgElement("path") as SVGPathElement;
-          path.setAttribute("d", pathData);
-          group.appendChild(path);
-        }
+        const path = createSvgElement("path") as SVGPathElement;
+        path.setAttribute("d", pathData);
+        this.strokes.appendChild(path);
       }
     }
 

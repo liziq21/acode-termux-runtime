@@ -655,6 +655,17 @@ export function registerTermuxDartServer(lsp: LspApi): void {
       closingLabels: true,
       outline: true,
       flutterOutline: true,
+      // Match Dart-Code defaults normally supplied by VS Code workspace configuration.
+      suggestFromUnimportedLibraries: true,
+      onlyAnalyzeProjectsWithOpenFiles: false,
+    },
+    // Acode answers workspace/configuration from this object. Supply Dart-Code-compatible defaults.
+    workspaceConfiguration: {
+      dart: {
+        enableSnippets: true,
+        maxCompletionItems: 1000,
+        documentation: "full",
+      },
     },
     transport: {
       kind: "stdio",

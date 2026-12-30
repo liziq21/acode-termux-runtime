@@ -1,3 +1,11 @@
+## 0.1.136
+
+- Refine Flutter UI Guides by removing the duplicate halo stroke and using a single finer, lower-contrast rounded guide layer.
+- Begin Dart-Code workspace configuration parity: provide Dart analyzer settings through Acode's native workspace/configuration response using Dart-Code-compatible defaults.
+- Align initialization options for unimported-library completions and project analysis scope with Dart-Code defaults.
+- Keep client capability negotiation truthful: retain Acode's native workspace configuration, workspace-folder, snippet, code-action and applyEdit support; do not advertise unsupported VS Code-only requests or commands.
+- Bump plugin, package, and lockfile versions together.
+
 ## 0.1.135
 
 - Fix Flutter UI Guide indentation anchors: correctly detect the first non-whitespace character instead of falling back to the end of each line.
