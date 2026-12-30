@@ -31,7 +31,7 @@ type AcodeTerminalApi = {
   close(id: string): void;
   themes?: {
     register(name: string, theme: TerminalTheme, pluginId: string): void;
-    getNames?(): string[];
+    unregister?(name: string, pluginId: string): void;
   };
 };
 export type DstermTerminalSettings = {
@@ -43,30 +43,46 @@ export type DstermTerminalSettings = {
   scrollback: number;
 };
 
-const TERMUX_THEME_NAME = "liziq-termux-runtime-black";
-const TERMUX_BLACK_THEME: TerminalTheme = {
-  background: "#000000",
-  foreground: "#ffffff",
-  cursor: "#ffffff",
-  cursorAccent: "#000000",
-  selection: "#ffffff40",
-  black: "#000000",
-  red: "#cc0000",
-  green: "#4e9a06",
-  yellow: "#c4a000",
-  blue: "#3465a4",
-  magenta: "#75507b",
-  cyan: "#06989a",
-  white: "#d3d7cf",
-  brightBlack: "#555753",
-  brightRed: "#ef2929",
-  brightGreen: "#8ae234",
-  brightYellow: "#fce94f",
-  brightBlue: "#729fcf",
-  brightMagenta: "#ad7fa8",
-  brightCyan: "#34e2e2",
-  brightWhite: "#eeeeec",
-};
+const TERMUX_FALLBACK_PALETTE = [
+  "#000000", "#cc0000", "#4e9a06", "#c4a000",
+  "#3465a4", "#75507b", "#06989a", "#d3d7cf",
+  "#555753", "#ef2929", "#8ae234", "#fce94f",
+  "#729fcf", "#ad7fa8", "#34e2e2", "#eeeeec",
+] as const;
+let terminalThemeSequence = 0;
+
+function parseTermuxColorsProperties(source: string): TerminalTheme {
+  const values = new Map<string, string>();
+  for (const rawLine of source.split(/\r?\n/)) {
+    const line = rawLine.trim();
+    if (!line || line.startsWith("#") || line.startsWith("!")) continue;
+    const match = /^([a-zA-Z][a-zA-Z0-9]*)\s*=\s*(#[0-9a-fA-F]{6})\s*$/.exec(line);
+    if (match) values.set(match[1].toLowerCase(), match[2].toLowerCase());
+  }
+  const color = (key: string, fallback: string): string => values.get(key) ?? fallback;
+  const palette = Array.from({ length: 16 }, (_, index) =>
+    color("color" + index, TERMUX_FALLBACK_PALETTE[index]));
+  const background = color("background", "#000000");
+  const foreground = color("foreground", "#ffffff");
+  const cursor = color("cursor", foreground);
+  return {
+    background, foreground, cursor, cursorAccent: background, selection: foreground + "40",
+    black: palette[0], red: palette[1], green: palette[2], yellow: palette[3],
+    blue: palette[4], magenta: palette[5], cyan: palette[6], white: palette[7],
+    brightBlack: palette[8], brightRed: palette[9], brightGreen: palette[10],
+    brightYellow: palette[11], brightBlue: palette[12], brightMagenta: palette[13],
+    brightCyan: palette[14], brightWhite: palette[15],
+  };
+}
+
+function registerTermuxTheme(api: AcodeTerminalApi, theme: TerminalTheme): string {
+  if (!api.themes || typeof api.themes.register !== "function") {
+    throw new Error("当前 Acode 版本不支持注册终端配色主题。");
+  }
+  const name = "liziq-termux-runtime-" + Date.now().toString(36) + "-" + (++terminalThemeSequence);
+  api.themes.register(name, theme, "liziq.termux-runtime");
+  return name;
+}
 
 const DEFAULT_TERMINAL_SETTINGS: DstermTerminalSettings = {
   theme: "termux",
@@ -119,7 +135,18 @@ export async function openDstermTerminal(
     throw new Error("当前 Acode 版本没有提供 createLocal Terminal API。");
   }
 
-  registerTermuxTheme(terminalApi);
+  let registeredThemeName: string | null = null;
+  if (settings.theme === "termux") {
+    let termuxTheme = parseTermuxColorsProperties("");
+    try {
+      const colorFile = await client.readRuntimeFile((await client.getStatus()).home + "/.termux/colors.properties", 16384);
+      termuxTheme = parseTermuxColorsProperties(new TextDecoder().decode(colorFile));
+      logger.info("terminal", "loaded Termux colors.properties");
+    } catch (error) {
+      logger.warn("terminal", "could not read ~/.termux/colors.properties; using the Termux-compatible fallback palette", error);
+    }
+    registeredThemeName = registerTermuxTheme(terminalApi, termuxTheme);
+  }
   const terminalOptions: Record<string, unknown> = {
     name: "Termux",
     rows: 24,
@@ -127,11 +154,17 @@ export async function openDstermTerminal(
     cursorStyle: settings.cursorStyle,
     cursorBlink: settings.cursorBlink,
     scrollback: settings.scrollback,
-    ...(settings.theme === "termux" ? { theme: TERMUX_THEME_NAME } : {}),
+    ...(registeredThemeName ? { theme: registeredThemeName } : {}),
     ...(settings.fontSize >= 8 && settings.fontSize <= 32 ? { fontSize: settings.fontSize } : {}),
     ...(settings.fontFamily.trim() ? { fontFamily: settings.fontFamily.trim() } : {}),
   };
-  const ui = await terminalApi.createLocal(terminalOptions);
+  let ui: AcodeTerminalInstance;
+  try {
+    ui = await terminalApi.createLocal(terminalOptions);
+  } catch (error) {
+    if (registeredThemeName) terminalApi.themes?.unregister?.(registeredThemeName, "liziq.termux-runtime");
+    throw error;
+  }
   const xterm = ui.component?.terminal;
   if (!xterm || typeof xterm.onData !== "function" || typeof xterm.onResize !== "function" || typeof xterm.write !== "function") {
     terminalApi.close(ui.id);
@@ -172,6 +205,7 @@ export async function openDstermTerminal(
       disposed = true;
       if (resizeTimer) clearTimeout(resizeTimer);
       observer?.disconnect();
+      if (registeredThemeName) terminalApi.themes?.unregister?.(registeredThemeName, "liziq.termux-runtime");
       dataSubscription.dispose();
       resizeSubscription.dispose();
       try { socket?.close(1000, "plugin-unloaded"); } catch { /* already closed */ }
