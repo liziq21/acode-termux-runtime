@@ -10,6 +10,7 @@ import { registerCodeActionsCommand } from "./codeActionsShortcut";
 import { registerDartNavigationCommands } from "./dartNavigationCommands";
 import { registerDartTestNavigationCommands } from "./dartTestNavigation";
 import { registerFlutterCommands } from "./flutterCommands";
+import { registerFlutterWidgetPreview, type FlutterWidgetPreview } from "./widgetPreview";
 import type { DstermTerminalSettings } from "./dstermTerminal";
 
 type SidebarAppsApi = {
@@ -224,6 +225,7 @@ class AcodePlugin {
   stopFlutterCommands: (() => void) | null = null;
   debugConsole: ReturnType<typeof createDebugConsole> | null = null;
   sidebarApps: SidebarAppsApi | null = null;
+  widgetPreview: FlutterWidgetPreview | null = null;
 
   async init(_page: Acode.WCPage, _cacheFile: Acode.FileSystem, _cacheFileUrl: string): Promise<void> {
     const lsp = acode.require("lsp");
@@ -261,7 +263,8 @@ class AcodePlugin {
           toast("无法打开 Termux 终端：" + (error instanceof Error ? error.message : String(error)), 7000);
         });
       });
-      logs.info("ui", "registered Termux sidebar app");
+      this.widgetPreview = registerFlutterWidgetPreview(this.sidebarApps, logs);
+      logs.info("ui", "registered Termux and Flutter Widget Preview sidebar apps");
     } catch (error) {
       logs.error("ui", "could not register Termux sidebar app", error);
     }
@@ -301,6 +304,8 @@ class AcodePlugin {
   }
 
   async destroy(): Promise<void> {
+    this.widgetPreview?.dispose();
+    this.widgetPreview = null;
     this.stopProjectInspector?.();
     this.stopProjectInspector = null;
     this.stopDartFormatter?.();
