@@ -1,3 +1,8 @@
+## 0.1.174
+
+- Make Main and Test Outline waits independently cancellable and event-driven through DartOutlineTracker.
+- Keep waiters alive when an Outline is invalidated; resolve only on fresh publication, explicit clear, cancellation, or timeout.
+
 ## 0.1.173
 
 - Render Dart CodeLens block widgets above their declaration line instead of after it; keep the corrected declaration-line association.

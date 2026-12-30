@@ -11,6 +11,7 @@ type CodeLensOptions = {
   getActiveClients: () => any[];
   getDocumentUri: (view: any) => string | null;
   getOutline: (uri: string) => any | null;
+  waitForOutline: (uri: string, options: { timeoutMs?: number; signal?: AbortSignal; isMatch?: (outline: any) => boolean }) => Promise<any | null>;
   invalidateOutline: (uri: string) => void;
   subscribeOutline: (listener: (uri: string) => void) => () => void;
   executeLocalCommand: (command: string, args: unknown[]) => Promise<void>;
@@ -160,6 +161,8 @@ export function createTermuxCodeLensExtension(options: CodeLensOptions): any {
       refreshAfterRequest = false;
       lastClient: any = null;
       unsubscribeOutline: (() => void) | null = null;
+      mainOutlineWait: AbortController | null = null;
+      testOutlineWait: AbortController | null = null;
 
       constructor(readonly editor: any) {
         this.documentUri = options.getDocumentUri(this.editor);
@@ -185,6 +188,10 @@ export function createTermuxCodeLensExtension(options: CodeLensOptions): any {
           this.documentUri = nextUri;
           this.revision++;
           this.requestId++;
+          this.mainOutlineWait?.abort();
+          this.testOutlineWait?.abort();
+          this.mainOutlineWait = null;
+          this.testOutlineWait = null;
           this.decorations = Decoration.none;
           this.lastClient = null;
           this.schedule(0);
@@ -195,6 +202,10 @@ export function createTermuxCodeLensExtension(options: CodeLensOptions): any {
           if (this.documentUri) options.invalidateOutline(this.documentUri);
           this.revision++;
           this.requestId++;
+          this.mainOutlineWait?.abort();
+          this.testOutlineWait?.abort();
+          this.mainOutlineWait = null;
+          this.testOutlineWait = null;
           // Do not map block widgets across edits: side association can leave a lens\n          // attached to the preceding line. Rebuild against the fresh Outline.\n          this.decorations = Decoration.none;\n          this.schedule(300);
         }
       }
@@ -235,16 +246,19 @@ export function createTermuxCodeLensExtension(options: CodeLensOptions): any {
         requestId: number,
         revision: number,
         requireMatchingLength: boolean,
+        signal: AbortSignal,
       ): Promise<any | null> {
-        const deadline = Date.now() + 5000;
-        while (!this.destroyed && requestId === this.requestId && revision === this.revision) {
-          const outline = options.getOutline(uri);
-          const end = outline?.range?.end ? validPosition(doc, outline.range.end) : null;
-          if (outline && (!requireMatchingLength || end === doc.length)) return outline;
-          if (Date.now() >= deadline) break;
-          await new Promise(resolve => setTimeout(resolve, 50));
-        }
-        return null;
+        return options.waitForOutline(uri, {
+          timeoutMs: 10000,
+          signal,
+          isMatch: outline => {
+            if (this.destroyed || signal.aborted ||
+                requestId !== this.requestId || revision !== this.revision) return false;
+            if (!requireMatchingLength) return true;
+            const end = outline?.range?.end ? validPosition(doc, outline.range.end) : null;
+            return end === doc.length;
+          },
+        });
       }
 
       async execute(command: string, args: unknown[]): Promise<void> {
@@ -315,10 +329,14 @@ export function createTermuxCodeLensExtension(options: CodeLensOptions): any {
           // MainCodeLensProvider uses waitForOutline() and does not require
           // a length match. TestCodeLensProvider independently waits for an
           // Outline whose end offset matches the current document exactly.
-          const testOutlinePromise = isDartCodeTestFile(uri)
-            ? this.waitForOutline(uri, snapshotDoc, requestId, snapshotRevision, true)
+          this.mainOutlineWait = new AbortController();
+          this.testOutlineWait = isDartCodeTestFile(uri) ? new AbortController() : null;
+          const testOutlinePromise = this.testOutlineWait
+            ? this.waitForOutline(uri, snapshotDoc, requestId, snapshotRevision, true, this.testOutlineWait.signal)
             : Promise.resolve(null);
-          const outline = await this.waitForOutline(uri, snapshotDoc, requestId, snapshotRevision, false);
+          const outline = await this.waitForOutline(
+            uri, snapshotDoc, requestId, snapshotRevision, false, this.mainOutlineWait.signal,
+          );
           if (this.destroyed || requestId !== this.requestId ||
               snapshotRevision !== this.revision ||
               options.getDocumentUri(this.editor) !== uri) return;
@@ -365,6 +383,10 @@ export function createTermuxCodeLensExtension(options: CodeLensOptions): any {
       destroy(): void {
         this.destroyed = true;
         this.requestId++;
+        this.mainOutlineWait?.abort();
+        this.testOutlineWait?.abort();
+        this.mainOutlineWait = null;
+        this.testOutlineWait = null;
         if (this.timer) clearTimeout(this.timer);
         this.timer = null;
         this.unsubscribeOutline?.();

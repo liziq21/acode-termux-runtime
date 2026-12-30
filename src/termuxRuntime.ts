@@ -992,6 +992,7 @@ export function registerTermuxDartServer(lsp: LspApi): void {
     getActiveClients,
     getDocumentUri,
     getOutline: uri => dartOutlineTracker.get(uri),
+    waitForOutline: (uri, options) => dartOutlineTracker.waitForOutline(uri, options),
     invalidateOutline: uri => dartOutlineTracker.invalidate(uri),
     subscribeOutline: listener => dartOutlineTracker.subscribe(change => listener(change.uri)),
     onCommandStart: title => notify(`正在启动：${title}`, 2500),

@@ -38,8 +38,10 @@ export class DartOutlineTracker<T = unknown> {
   invalidate(uri: string): void {
     if (!uri) return;
     this.entries.delete(uri);
+    // Invalidation means the cached snapshot is stale, not that an Outline
+    // request has failed. Keep waiters alive until a fresh publication,
+    // explicit clear/close, cancellation, or timeout.
     this.emit({ uri, outline: null, kind: "invalidated" });
-    this.resolve(uri, null);
   }
 
   clear(uri?: string): void {
