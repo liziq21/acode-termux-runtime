@@ -18,10 +18,37 @@ type CommandsApi = {
 
 const SIDEBAR_ID = "termux-widget-preview";
 const COMMAND_ID = "termuxRuntime.showWidgetPreview";
-const START_COMMAND = "flutter widget-preview start --machine --web-server";
 const START_TIMEOUT_MS = 90_000;
 
 type PreviewNotification = { event?: unknown; params?: Record<string, unknown> };
+
+export type WidgetPreviewIntegrationOptions = { dtdUrl?: string; devToolsServerUri?: string };
+type IntegrationOptionsProvider = () => WidgetPreviewIntegrationOptions;
+
+function validateIntegrationUrl(value: string | undefined, label: string): string | null {
+  if (!value?.trim()) return null;
+  let url: URL;
+  try { url = new URL(value.trim()); } catch { throw new Error(label + " URL 格式无效。"); }
+  if (!["http:", "https:"].includes(url.protocol) ||
+      !["127.0.0.1", "localhost", "[::1]"].includes(url.hostname) ||
+      url.username || url.password || url.search || url.hash) {
+    throw new Error(label + " URL 必须是无凭据、无 query/fragment 的本机 HTTP(S) 地址。");
+  }
+  return url.toString().replace(/\\/$/, "");
+}
+
+function shellQuote(value: string): string {
+  return "'" + value.replace(/'/g, "'\\\\''") + "'";
+}
+
+function buildStartCommand(options: WidgetPreviewIntegrationOptions): string {
+  const args = ["flutter widget-preview start --machine --web-server"];
+  const dtdUrl = validateIntegrationUrl(options.dtdUrl, "DTD");
+  const devToolsUrl = validateIntegrationUrl(options.devToolsServerUri, "DevTools");
+  if (dtdUrl) args.push("--dtd-url", shellQuote(dtdUrl));
+  if (devToolsUrl) args.push("--devtools-server-address", shellQuote(devToolsUrl));
+  return args.join(" ");
+}
 
 function activeEditorTermuxPath(): string | null {
   const manager = (globalThis as any).editorManager;
@@ -89,7 +116,7 @@ export class FlutterWidgetPreview {
   private outputTail = "";
   private themeObserver: MutationObserver | undefined;
 
-  constructor(private readonly apps: SidebarAppsApi, private readonly logger: Logger) {
+  constructor(private readonly apps: SidebarAppsApi, private readonly logger: Logger, private readonly integrationOptions: IntegrationOptionsProvider = () => ({})) {
     this.apps.add("icon visibility", SIDEBAR_ID, "Widget Preview",
       container => this.initializeView(container), false,
       container => {
