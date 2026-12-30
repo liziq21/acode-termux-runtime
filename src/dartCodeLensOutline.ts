@@ -181,7 +181,7 @@ export function isDartCodeTestFile(uri: string): boolean {
   return filePath.toLowerCase().endsWith("_test.dart") && hasTestDirectory;
 }
 
-export function buildDartOutlineCodeLenses(uri: string, outline: any, includeTests: boolean): DartOutlineCodeLens[] {
+export function buildDartOutlineCodeLenses(uri: string, outline: any, includeTests: boolean, launchTemplates: Array<{ target: string; title: string; config: Record<string, any>; workspacePath: string }> = []): DartOutlineCodeLens[] {
   if (!outline?.element || !Array.isArray(outline.children)) return [];
   const lenses: DartOutlineCodeLens[] = [];
 
@@ -189,10 +189,24 @@ export function buildDartOutlineCodeLenses(uri: string, outline: any, includeTes
   const mainFunction = outline.children.find((node: any) =>
     node?.element?.kind === "FUNCTION" && node.element.name === "main");
   if (mainFunction?.codeRange?.start) {
-    lenses.push({
-      range: mainFunction.codeRange,
-      command: { title: "Run", command: "termuxRuntime.runMain", arguments: [{ uri }] },
-    });
+    const templates = launchTemplates.filter(template =>
+      template.target === (isDartCodeTestFile(uri) ? "run-test-file" : "run-file"));
+    if (!templates.some(template => template.title.toLowerCase() === "run")) {
+      lenses.push({
+        range: mainFunction.codeRange,
+        command: { title: "Run", command: "termuxRuntime.runMain", arguments: [{ uri }] },
+      });
+    }
+    for (const template of templates) {
+      lenses.push({
+        range: mainFunction.codeRange,
+        command: {
+          title: template.title,
+          command: "termuxRuntime.runLaunchConfig",
+          arguments: [{ uri, config: template.config, workspacePath: template.workspacePath }],
+        },
+      });
+    }
   }
 
   if (!includeTests || !isDartCodeTestFile(uri)) return lenses;
@@ -201,21 +215,37 @@ export function buildDartOutlineCodeLenses(uri: string, outline: any, includeTes
   visitor.visit(outline);
   for (const test of visitor.tests) {
     if (!test.range?.start) continue;
-    lenses.push({
-      range: test.range,
-      command: {
-        title: "Run",
-        command: "termuxRuntime.runTest",
-        arguments: [{
-          uri,
-          segments: test.segments,
-          isDynamic: test.isDynamic,
-          isGroup: test.isGroup,
-          isOutlineNodeNotFromMainFunction: test.isOutlineNodeNotFromMainFunction,
-          name: test.fullName,
-        }],
-      },
-    });
+    const testTemplates = launchTemplates.filter(template => template.target === "run-test");
+    if (!testTemplates.some(template => template.title.toLowerCase() === "run")) {
+      lenses.push({
+        range: test.range,
+        command: {
+          title: "Run",
+          command: "termuxRuntime.runTest",
+          arguments: [{
+            uri, segments: test.segments, isDynamic: test.isDynamic, isGroup: test.isGroup,
+            isOutlineNodeNotFromMainFunction: test.isOutlineNodeNotFromMainFunction, name: test.fullName,
+          }],
+        },
+      });
+    }
+    for (const template of testTemplates) {
+      lenses.push({
+        range: test.range,
+        command: {
+          title: template.title,
+          command: "termuxRuntime.runLaunchConfig",
+          arguments: [{
+            uri, config: template.config, workspacePath: template.workspacePath,
+            test: {
+              segments: test.segments, isGroup: test.isGroup,
+              isOutlineNodeNotFromMainFunction: test.isOutlineNodeNotFromMainFunction,
+              name: test.fullName,
+            },
+          }],
+        },
+      });
+    }
   }
   return lenses;
 }

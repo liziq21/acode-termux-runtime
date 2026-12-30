@@ -3,6 +3,7 @@ import { createDstermLspTransport } from "./dstermLspTransport";
 import { createTermuxInlayHintsExtension } from "./inlayHintsRenderer";
 import { DartOutlineTracker } from "./dartOutlineTracker";
 import { createTermuxCodeLensExtension } from "./codeLensRenderer";
+import { parseDartLaunchTemplates, parseDartTestLaunchTemplates } from "./dartLaunchConfig";
 import { openDstermTerminal } from "./dstermTerminal";
 import { createTermuxClosingLabelsExtension } from "./closingLabelsRenderer";
 import { createTermuxFlutterUiGuidesExtension } from "./flutterUiGuidesRenderer";
@@ -988,9 +989,50 @@ export function registerTermuxDartServer(lsp: LspApi): void {
 
     return getTermuxDocumentUri(file.uri ?? file.file?.uri ?? null);
   };
+  const launchConfigCache = new Map<string, { loadedAt: number; source: string }>();
+  const loadLaunchConfigSource = async (filePath: string): Promise<{ root: string; source: string } | null> => {
+    const fsFactory = (globalThis as any).acode?.require?.("fs");
+    if (typeof fsFactory !== "function") return null;
+    let root = filePath.slice(0, filePath.lastIndexOf("/")) || "/";
+    const home = "/data/data/com.termux/files/home";
+    while (root.startsWith(home)) {
+      try {
+        const marker = await fsFactory(pathToFileUri(root + "/pubspec.yaml"));
+        if (await marker.exists()) break;
+      } catch { /* continue toward the workspace root */ }
+      const parent = root.slice(0, root.lastIndexOf("/")) || "/";
+      if (parent === root || !isInsidePath(parent, home)) break;
+      root = parent;
+    }
+    const now = Date.now();
+    const cached = launchConfigCache.get(root);
+    if (cached && now - cached.loadedAt < 1500) return { root, source: cached.source };
+    try {
+      const fileSystem = await fsFactory(pathToFileUri(root.replace(/\/$/, "") + "/.vscode/launch.json"));
+      const source = await fileSystem.exists() ? String(await fileSystem.readFile("utf-8")) : "";
+      launchConfigCache.set(root, { loadedAt: now, source });
+      return { root, source };
+    } catch {
+      launchConfigCache.set(root, { loadedAt: now, source: "" });
+      return { root, source: "" };
+    }
+  };
+  const getLaunchTemplates = async (uri: string) => {
+    const filePath = getTermuxPathForUri(uri);
+    if (!filePath) return [];
+    const loaded = await loadLaunchConfigSource(filePath);
+    if (!loaded?.source) return [];
+    const testFile = /(?:^|\/)(?:test|integration_test|test_driver)(?:\/|$)/i.test(filePath) &&
+      filePath.toLowerCase().endsWith("_test.dart");
+    return [
+      ...parseDartLaunchTemplates(loaded.source, filePath, loaded.root, testFile ? "test-file" : "file"),
+      ...(testFile ? parseDartTestLaunchTemplates(loaded.source, filePath, loaded.root) : []),
+    ];
+  };
   const codeLensExtension = createTermuxCodeLensExtension({
     getActiveClients,
     getDocumentUri,
+    getLaunchTemplates,
     getOutline: uri => dartOutlineTracker.get(uri),
     waitForOutline: (uri, options) => dartOutlineTracker.waitForOutline(uri, options),
     invalidateOutline: uri => dartOutlineTracker.invalidate(uri),
@@ -1037,6 +1079,84 @@ export function registerTermuxDartServer(lsp: LspApi): void {
           '; if string match -q "*_test.dart" -- "$file"; ' +
           'if ' + isFlutterProject + '; flutter test "$file"; else dart test "$file"; end; ' +
           'else if ' + isFlutterProject + '; flutter run -t "$file"; else dart run "$file"; end; end';
+      } else if (command === "termuxRuntime.runLaunchConfig") {
+        const config = payload?.config;
+        if (!config || config.type !== "dart" || config.request === "attach" || config.noDebug === false) {
+          throw new Error("Unsupported launch.json configuration.");
+        }
+        const validArgs = (value: unknown) => Array.isArray(value)
+          ? value.filter((item): item is string | number => typeof item === "string" || typeof item === "number").map(String)
+          : [];
+        const workspacePath = typeof payload.workspacePath === "string"
+          ? payload.workspacePath : filePath.slice(0, filePath.lastIndexOf("/"));
+        const replaceVariables = (value: string) => value
+          .replace(/\$\{workspaceFolder\}/g, workspacePath)
+          .replace(/\$\{file\}/g, filePath)
+          .replace(/\$\{fileDirname\}/g, filePath.slice(0, filePath.lastIndexOf("/")))
+          .replace(/\$\{fileBasename\}/g, filePath.slice(filePath.lastIndexOf("/") + 1));
+        const configCwd = typeof config.cwd === "string" ? replaceVariables(config.cwd) : "";
+        const cwd = configCwd ? (configCwd.startsWith("/") ? configCwd : workspacePath + "/" + configCwd) : workspacePath;
+        const rawProgram = typeof config.program === "string" ? replaceVariables(config.program) : filePath;
+        const program = rawProgram.startsWith("/") ? rawProgram : workspacePath + "/" + rawProgram;
+        const vmArgs = validArgs(config.vmAdditionalArgs);
+        const toolArgs = validArgs(config.toolArgs);
+        const scriptArgs = validArgs(config.args);
+        const env = config.env && typeof config.env === "object" ? config.env : {};
+        const envCommands = Object.entries(env).filter(([key, value]) =>
+          /^[A-Za-z_][A-Za-z0-9_]*$/.test(key) &&
+          (typeof value === "string" || typeof value === "number" || typeof value === "boolean"))
+          .map(([key, value]) => "set -lx " + key + " " + shellQuote(String(value))).join("; ");
+        const args = (values: string[]) => values.length ? " " + values.map(shellQuote).join(" ") : "";
+        const isTestLaunch = !!payload.test;
+        let testPattern = "";
+        if (isTestLaunch) {
+          const segments = Array.isArray(payload.test.segments) ? payload.test.segments : [];
+          if (!segments.length || segments.some((segment: any) =>
+            typeof segment?.name !== "string" || !segment.name || segment.name.includes("\0"))) {
+            throw new Error("Invalid test launch configuration.");
+          }
+          const escapeRegExp = (value: string) => value.replace(/[.*+?^\$\{\}()|[\]\\]/g, "\\$&");
+          const dynamicPattern = /(?:\\\$(?:[A-Za-z_]\w*|\\\{[\s\S]*?\\\}))+/g;
+          const parts = segments.map((segment: any) => {
+            const escaped = escapeRegExp(segment.name).replace(/\n/g, "\\n").replace(/\r/g, "\\r");
+            return segment.isDynamic ? escaped.replace(dynamicPattern, ".*") : escaped;
+          });
+          testPattern = (payload.test.isOutlineNodeNotFromMainFunction ? "" : "^") +
+            parts.join(" ") + (payload.test.isGroup ? "" : "( \\(variant: .*\\))?$");
+        }
+        const mode = config.flutterMode === "profile" ? " --profile" :
+          config.flutterMode === "release" ? " --release" : "";
+        commandLine = fishPrelude + "; cd " + shellQuote(cwd) +
+          (envCommands ? "; " + envCommands : "") + "; if " + isFlutterProject + "; " +
+          (isTestLaunch
+            ? 'flutter test "$file"' + args(toolArgs) + " --name " + shellQuote(testPattern) + args(scriptArgs)
+            : "flutter run" + mode + args(toolArgs) + " -t " + shellQuote(program) + args(scriptArgs)) +
+          "; else " +
+          (isTestLaunch
+            ? 'dart test "$file"' + args(toolArgs) + " --name " + shellQuote(testPattern) + args(scriptArgs)
+            : "dart" + args(vmArgs) + " run" + args(toolArgs) + " " + shellQuote(program) + args(scriptArgs)) +
+          "; end";
+      } else if (command === "termuxRuntime.runTest") {");
+          const dynamicPattern = /(?:\\\$(?:[A-Za-z_]\w*|\\\{[\s\S]*?\\\}))+/g;
+          const parts = segments.map((segment: any) => {
+            const escaped = escapeRegExp(segment.name).replace(/\n/g, "\\n").replace(/\r/g, "\\r");
+            return segment.isDynamic ? escaped.replace(dynamicPattern, ".*") : escaped;
+          });
+          testPattern = (payload.test.isOutlineNodeNotFromMainFunction ? "" : "^") +
+            parts.join(" ") + (payload.test.isGroup ? "" : "( \\(variant: .*\\))?$");
+        }
+        const mode = config.flutterMode === "profile" ? " --profile" :
+          config.flutterMode === "release" ? " --release" : "";
+        commandLine = fishPrelude + "; cd " + shellQuote(cwd) +
+          (envCommands ? "; " + envCommands : "") + "; if " + isFlutterProject + "; " +
+          (isTestLaunch
+            ? 'flutter test "$file"' + args(toolArgs) + " --name " + shellQuote(testPattern) + args(scriptArgs)
+            : "flutter run" + mode + args(toolArgs) + " -t " + shellQuote(program) + args(scriptArgs)) +
+          "; else " +
+          (isTestLaunch
+            ? 'dart test "$file"' + args(toolArgs) + " --name " + shellQuote(testPattern) + args(scriptArgs)
+            : "dart" + args(vmArgs) + " run" + args(toolArgs) + " " + shellQuote(program) + args(scriptArgs)) +
+          "; end";
       } else if (command === "termuxRuntime.runTest") {
         const segments = Array.isArray(payload?.segments) ? payload.segments : [
           { name: typeof payload?.name === "string" ? payload.name : "", isDynamic: false },

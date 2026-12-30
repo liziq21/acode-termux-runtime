@@ -10,6 +10,7 @@ import { buildDartOutlineCodeLenses, isDartCodeTestFile } from "./dartCodeLensOu
 type CodeLensOptions = {
   getActiveClients: () => any[];
   getDocumentUri: (view: any) => string | null;
+  getLaunchTemplates?: (uri: string) => Promise<Array<{ target: string; title: string; config: Record<string, any>; workspacePath: string }>>;
   getOutline: (uri: string) => any | null;
   waitForOutline: (uri: string, options: { timeoutMs?: number; signal?: AbortSignal; isMatch?: (outline: any) => boolean }) => Promise<any | null>;
   invalidateOutline: (uri: string) => void;
@@ -368,16 +369,20 @@ export function createTermuxCodeLensExtension(options: CodeLensOptions): any {
 
           // Keep Main and Test Outline work independent. A slow/missing Main
           // Outline must not hold back already-ready test CodeLens.
+          const launchTemplatesPromise = (options.getLaunchTemplates?.(uri) ?? Promise.resolve([])).catch(error => {
+            console.warn("[Termux Runtime] Could not load launch.json CodeLens templates", error);
+            return [];
+          });
           let latestTestOutline: any = null;
           const testOutlinePromise = this.testOutlineWait
             ? this.waitForOutline(uri, snapshotDoc, requestId, snapshotRevision, true, this.testOutlineWait.signal)
             : Promise.resolve(null);
-          const testOutlineApplyPromise = testOutlinePromise.then(testOutline => {
+          const testOutlineApplyPromise = testOutlinePromise.then(async testOutline => {
             if (!testOutline || this.destroyed || requestId !== this.requestId ||
                 snapshotRevision !== this.revision ||
                 options.getDocumentUri(this.editor) !== uri) return;
             latestTestOutline = testOutline;
-            applyDecorations(items.concat(buildDartOutlineCodeLenses(uri, testOutline, true)));
+            applyDecorations(items.concat(buildDartOutlineCodeLenses(uri, testOutline, true, await launchTemplatesPromise)));
           });
 
           // Server-provided CodeLens does not depend on Dart Outline. Render it
@@ -392,9 +397,10 @@ export function createTermuxCodeLensExtension(options: CodeLensOptions): any {
           if (this.destroyed || requestId !== this.requestId ||
               snapshotRevision !== this.revision ||
               options.getDocumentUri(this.editor) !== uri) return;
-          const mainItems = buildDartOutlineCodeLenses(uri, outline, false);
+          const launchTemplates = await launchTemplatesPromise;
+          const mainItems = buildDartOutlineCodeLenses(uri, outline, false, launchTemplates);
           const testItems = latestTestOutline
-            ? buildDartOutlineCodeLenses(uri, latestTestOutline, true).filter(item =>
+            ? buildDartOutlineCodeLenses(uri, latestTestOutline, true, launchTemplates).filter(item =>
                 item.command?.command === "termuxRuntime.runTest")
             : [];
           applyDecorations(items.concat(mainItems, testItems));
