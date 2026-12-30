@@ -147,8 +147,6 @@ export function createTermuxCodeLensExtension(options: CodeLensOptions): any {
     if ((name.startsWith("'") && name.endsWith("'")) ||
         (name.startsWith('"') && name.endsWith('"'))) {
       name = name.slice(1, -1);
-    } else {
-      return null;
     }
     // Dynamic/interpolated names cannot be represented by a stable plain-name filter.
     if (/(^|[^\\])\$\{?/.test(name)) return null;

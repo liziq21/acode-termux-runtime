@@ -113,6 +113,7 @@ export async function openDstermTerminal(
   logger: TerminalLogger,
   cwd?: string,
   settings: DstermTerminalSettings = DEFAULT_TERMINAL_SETTINGS,
+  initialCommand?: string,
 ): Promise<void> {
   const options = getDstermRuntimeOptions();
   if (!options) throw new Error("DSTerm 尚未配置。请先在插件设置中配置 DSTerm 地址和认证方式。");
@@ -166,6 +167,13 @@ export async function openDstermTerminal(
   let observer: MutationObserver | null = null;
   const pendingInput: string[] = [];
   let pendingBytes = 0;
+  if (initialCommand) {
+    const initialInput = initialCommand + "\r";
+    const initialBytes = new TextEncoder().encode(initialInput).byteLength;
+    if (initialBytes > 64 * 1024) throw new Error("Initial terminal command exceeds the input limit.");
+    pendingInput.push(initialInput);
+    pendingBytes = initialBytes;
+  }
   const dataSubscription = xterm.onData(data => {
     if (disposed || processExited) return;
     if (socket?.readyState === WebSocket.OPEN) {

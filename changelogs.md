@@ -1,3 +1,9 @@
+## 0.1.154
+
+- Route Outline-backed Run CodeLens through the existing DSTerm PTY bridge, ensuring commands execute in the actual Termux environment rather than Acode's unrelated terminal backend.
+- Queue the initial shell command until the authenticated DSTerm WebSocket is ready; retain the existing terminal lifecycle, theme, resize, and cleanup behavior.
+- Correct Outline test-name extraction to support the Dart Analysis Server's normal unquoted range representation while skipping dynamic/interpolated names.
+
 ## 0.1.153
 
 - Add Dart-Code-style Outline-backed CodeLens for top-level `main()` and statically named Dart tests/groups, driven by `dart/textDocument/publishOutline` notifications.

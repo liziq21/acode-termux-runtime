@@ -2,6 +2,7 @@ import { DstermClient, getDstermRuntimeOptions } from "./dstermClient";
 import { createDstermLspTransport } from "./dstermLspTransport";
 import { createTermuxInlayHintsExtension } from "./inlayHintsRenderer";
 import { createTermuxCodeLensExtension } from "./codeLensRenderer";
+import { openDstermTerminal } from "./dstermTerminal";
 import { createTermuxClosingLabelsExtension } from "./closingLabelsRenderer";
 import { createTermuxFlutterUiGuidesExtension } from "./flutterUiGuidesRenderer";
 import { createTermuxSemanticTokensExtension } from "./semanticTokensRenderer";
@@ -1007,10 +1008,6 @@ export function registerTermuxDartServer(lsp: LspApi): void {
       if (!activeUri || payload?.uri !== activeUri) {
         throw new Error("The CodeLens belongs to a document that is no longer active.");
       }
-      const terminal = (globalThis as any).acode?.require?.("terminal");
-      if (typeof terminal?.create !== "function" || typeof terminal?.write !== "function") {
-        throw new Error("Acode Terminal API is unavailable.");
-      }
       const filePath = getTermuxPathForUri(activeUri);
       if (!filePath || !filePath.startsWith("/")) {
         throw new Error("The active Dart document has no accessible Termux filesystem path.");
@@ -1026,17 +1023,19 @@ export function registerTermuxDartServer(lsp: LspApi): void {
           'if [ -f pubspec.yaml ] && grep -Eq "^[[:space:]]*flutter:" pubspec.yaml; then flutter run -t "$file"; else dart run "$file"; fi';
       } else if (command === "termuxRuntime.runTest") {
         const testName = typeof payload?.name === "string" ? payload.name : "";
-        if (!testName || /[\r\n]/.test(testName)) throw new Error("Invalid test name.");
+        if (!testName || /[\\r\\n]/.test(testName)) throw new Error("Invalid test name.");
         commandLine = rootSearch +
           'if [ -f pubspec.yaml ] && grep -Eq "^[[:space:]]*flutter:" pubspec.yaml; then flutter test "$file" --plain-name ' +
           shellQuote(testName) + '; else dart test "$file" --plain-name ' + shellQuote(testName) + '; fi';
       } else {
         throw new Error("Unsupported Dart CodeLens command: " + command);
       }
-      const instance = await terminal.create({
-        name: command === "termuxRuntime.runTest" ? "Dart Test" : "Dart Run",
-      });
-      terminal.write(instance.id, commandLine + "\r");
+      const logger = {
+        info: (scope: string, ...values: unknown[]) => console.info("[Termux Runtime]", scope, ...values),
+        warn: (scope: string, ...values: unknown[]) => console.warn("[Termux Runtime]", scope, ...values),
+        error: (scope: string, ...values: unknown[]) => console.error("[Termux Runtime]", scope, ...values),
+      };
+      await openDstermTerminal(logger, filePath.slice(0, filePath.lastIndexOf("/")) || "/", undefined, commandLine);
     },
   });
   const inlayHintsExtension = createTermuxInlayHintsExtension({
