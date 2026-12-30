@@ -1,3 +1,10 @@
+## 0.1.134
+
+- Replace inline Flutter UI Guide widgets with an SVG editor overlay that never participates in text layout, preserving exact tab and code alignment.
+- Render subtle, rounded parent-to-child guide connectors with a low-contrast halo; refresh them on scrolling and editor geometry changes.
+- Clear stale guides on document edits and retain bounded outline caching.
+- Bump plugin, package, and lockfile versions together.
+
 ## 0.1.133
 
 - Use a real CodeMirror WidgetType subclass for Flutter UI Guide decorations, ensuring correct widget lifecycle and DOM reuse semantics.

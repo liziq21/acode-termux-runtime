@@ -2,8 +2,8 @@
  * Dart-Code-compatible Flutter UI Guides for Acode's shared CodeMirror 6 editor.
  *
  * Dart Analysis Server produces the Flutter Outline tree. This adapter only
- * turns NEW_INSTANCE parent/child relationships into visual indentation guides;
- * it deliberately does not parse Dart or infer widget structure from source.
+ * turns NEW_INSTANCE parent/child relationships into SVG guides. The SVG is
+ * an editor overlay: it never inserts text or decorations into document flow.
  */
 type LspPosition = { line: number; character: number };
 type FlutterOutlineNode = {
@@ -22,11 +22,7 @@ type WidgetGuide = {
 const MAX_CACHED_DOCUMENTS = 64;
 const MAX_OUTLINE_NODES = 20000;
 const MAX_GUIDES = 10000;
-const NBSP = "\u00a0";
-const VERTICAL = "│";
-const HORIZONTAL = "─";
-const BOTTOM = "╰";
-const MIDDLE = "├";
+const SVG_NS = "http://www.w3.org/2000/svg";
 
 function validPosition(position: any, doc: any): position is LspPosition {
   return !!position && Number.isInteger(position.line) &&
@@ -42,14 +38,14 @@ function offsetFromPosition(doc: any, position: LspPosition): number | null {
 
 function firstNonWhitespace(doc: any, lineNumber: number): number {
   const text = doc.line(lineNumber + 1).text;
-  const index = text.search(/\S/);
+  const index = text.search(/\\S/);
   return index < 0 ? text.length : index;
 }
 
 function extractGuides(doc: any, outline: FlutterOutlineNode): WidgetGuide[] | null {
   if (!outline?.range?.end) return null;
-  // Dart-Code rejects outlines whose end position does not match the current
-  // document length. The server does not currently include a document version.
+  // Flutter Outline notifications have no document version. Reject an outline
+  // that clearly belongs to a different document snapshot.
   const outlineEnd = offsetFromPosition(doc, outline.range.end);
   if (outlineEnd !== doc.length) return null;
 
@@ -67,8 +63,8 @@ function extractGuides(doc: any, outline: FlutterOutlineNode): WidgetGuide[] | n
         const startCharacter = firstNonWhitespace(doc, parentLine);
         for (const child of children) {
           const childLine = child?.codeRange?.start?.line;
-          if (typeof childLine !== "number" || !Number.isInteger(childLine) || childLine <= parentLine ||
-              childLine >= doc.lines) continue;
+          if (typeof childLine !== "number" || !Number.isInteger(childLine) ||
+              childLine <= parentLine || childLine >= doc.lines) continue;
           guides.push({
             start: { line: parentLine, character: startCharacter },
             end: { line: childLine, character: firstNonWhitespace(doc, childLine) },
@@ -78,7 +74,6 @@ function extractGuides(doc: any, outline: FlutterOutlineNode): WidgetGuide[] | n
       }
     }
 
-    // Reverse push to preserve the source tree's traversal order.
     for (let index = children.length - 1; index >= 0; index--) {
       const child = children[index];
       if (child && typeof child === "object") stack.push(child);
@@ -87,108 +82,17 @@ function extractGuides(doc: any, outline: FlutterOutlineNode): WidgetGuide[] | n
   return guides;
 }
 
-function buildGuideDecorations(doc: any, guides: WidgetGuide[], tabSize: number, rangeSet: any, view: any, WidgetType: any): any | null {
-  if (!Array.isArray(guides)) return null;
-  const byLine = new Map<number, WidgetGuide[]>();
-  for (const guide of guides) {
-    if (!validPosition(guide?.start, doc) || !validPosition(guide?.end, doc) ||
-        guide.end.line < guide.start.line) return null;
-    for (let line = guide.start.line; line <= guide.end.line; line++) {
-      const lineGuides = byLine.get(line) ?? [];
-      lineGuides.push(guide);
-      byLine.set(line, lineGuides);
-    }
-  }
-
-  const ranges: any[] = [];
-  for (const [lineNumber, lineGuides] of byLine) {
-    const line = doc.line(lineNumber + 1);
-    const firstGuideCharacter = Math.min(...lineGuides.map(guide =>
-      Math.min(guide.start.character, guide.end.character)));
-    const lastGuideCharacter = Math.max(...lineGuides.map(guide =>
-      Math.max(guide.start.character, guide.end.character)));
-    const anchor = Math.max(line.length < firstGuideCharacter ? 0 : firstGuideCharacter, 0);
-    const chars = new Array(Math.max(0, lastGuideCharacter + 1)).fill(NBSP);
-
-    for (const guide of lineGuides) {
-      const start = guide.start.character;
-      if (lineNumber !== guide.end.line) {
-        if (chars[start] === NBSP) chars[start] = VERTICAL;
-        else if (chars[start] === BOTTOM) chars[start] = MIDDLE;
-      } else {
-        for (let column = start; column <= guide.end.character; column++) {
-          chars[column] = column === start ? BOTTOM : HORIZONTAL;
-        }
-      }
-    }
-
-    // Never paint over source code; guides only occupy indentation whitespace.
-    chars.fill(NBSP, line.text.search(/\S/) < 0 ? line.length : line.text.search(/\S/), line.length);
-    chars.splice(0, anchor);
-
-    // LSP positions count tabs as one UTF-16 code unit; expand their visual
-    // width so the overlay stays aligned with CodeMirror's tab rendering.
-    const expanded: string[] = [];
-    const safeTabSize = Number.isInteger(tabSize) && tabSize > 0 ? Math.min(tabSize, 16) : 2;
-    for (let index = 0; index < chars.length; index++) {
-      const character = chars[index];
-      expanded.push(character);
-      if (line.text[anchor + index] === "\t") {
-        const pad = character === HORIZONTAL || character === BOTTOM || character === MIDDLE
-          ? HORIZONTAL : NBSP;
-        for (let extra = 1; extra < safeTabSize; extra++) expanded.push(pad);
-      }
-    }
-
-    if (!expanded.length) continue;
-    ranges.push(view.Decoration.widget({
-      widget: new WidgetType(expanded.join("")),
-      side: -1,
-    }).range(line.from + anchor));
-  }
-  return ranges.length ? rangeSet.of(ranges, true) : view.Decoration.none;
+function createSvgElement(name: string): SVGElement {
+  return document.createElementNS(SVG_NS, name);
 }
 
 export function createTermuxFlutterUiGuidesExtension(options: UiGuidesOptions): any {
   const acodeApi = (globalThis as any).acode;
-  const state = acodeApi?.require?.("@codemirror/state");
   const view = acodeApi?.require?.("@codemirror/view");
-  if (!state?.StateEffect || !state?.RangeSet || !view?.Decoration ||
-      !view?.ViewPlugin || !view?.EditorView || !view?.WidgetType) {
+  if (!view?.ViewPlugin || !view?.EditorView) {
     throw new Error("Acode shared CodeMirror modules are unavailable; cannot install Flutter UI Guides.");
   }
 
-  class FlutterUiGuideWidget extends view.WidgetType {
-    constructor(readonly text: string) { super(); }
-
-    eq(other: FlutterUiGuideWidget): boolean {
-      return this.text === other.text;
-    }
-
-    toDOM(): HTMLSpanElement {
-      const element = document.createElement("span");
-      element.className = "cm-dart-flutter-ui-guide";
-      element.textContent = this.text;
-      element.setAttribute("aria-hidden", "true");
-      element.style.cssText = [
-        "display:inline-block",
-        "width:0",
-        "overflow:visible",
-        "white-space:pre",
-        "font:inherit",
-        "line-height:inherit",
-        "color:currentColor",
-        "opacity:0.42",
-        "pointer-events:none",
-        "user-select:none",
-      ].join(";");
-      return element;
-    }
-
-    ignoreEvent(): boolean { return true; }
-  }
-
-  const setDecorations = state.StateEffect.define();
   const outlinesByUri = new Map<string, FlutterOutlineNode>();
   const viewsByUri = new Map<string, Set<any>>();
 
@@ -198,6 +102,7 @@ export function createTermuxFlutterUiGuidesExtension(options: UiGuidesOptions): 
     if (!instances) viewsByUri.set(uri, instances = new Set());
     instances.add(instance);
   }
+
   function unregister(uri: string | null, instance: any): void {
     if (!uri) return;
     const instances = viewsByUri.get(uri);
@@ -207,12 +112,49 @@ export function createTermuxFlutterUiGuidesExtension(options: UiGuidesOptions): 
   }
 
   const editorExtension = view.ViewPlugin.fromClass(class {
-    decorations = view.Decoration.none;
     uri: string | null = null;
+    guides: WidgetGuide[] = [];
     destroyed = false;
+    readonly overlay: SVGSVGElement;
+    readonly halo: SVGGElement;
+    readonly strokes: SVGGElement;
+    frame = 0;
+    readonly onScroll = (): void => this.scheduleRender();
 
     constructor(readonly editor: any) {
+      this.overlay = createSvgElement("svg") as SVGSVGElement;
+      this.overlay.classList.add("cm-dart-flutter-ui-guides");
+      this.overlay.setAttribute("aria-hidden", "true");
+      this.overlay.setAttribute("focusable", "false");
+      this.overlay.style.cssText = [
+        "position:absolute",
+        "inset:0",
+        "width:100%",
+        "height:100%",
+        "overflow:hidden",
+        "pointer-events:none",
+        "z-index:0",
+      ].join(";");
+      this.halo = createSvgElement("g") as SVGGElement;
+      this.halo.setAttribute("fill", "none");
+      this.halo.setAttribute("stroke", "currentColor");
+      this.halo.setAttribute("stroke-width", "3");
+      this.halo.setAttribute("stroke-opacity", "0.055");
+      this.halo.setAttribute("stroke-linecap", "round");
+      this.halo.setAttribute("stroke-linejoin", "round");
+      this.strokes = createSvgElement("g") as SVGGElement;
+      this.strokes.setAttribute("fill", "none");
+      this.strokes.setAttribute("stroke", "currentColor");
+      this.strokes.setAttribute("stroke-width", "1");
+      this.strokes.setAttribute("stroke-opacity", "0.30");
+      this.strokes.setAttribute("stroke-linecap", "round");
+      this.strokes.setAttribute("stroke-linejoin", "round");
+      this.overlay.append(this.halo, this.strokes);
+      this.editor.dom.appendChild(this.overlay);
+      this.editor.scrollDOM?.addEventListener("scroll", this.onScroll, { passive: true });
+      if (typeof window !== "undefined") window.addEventListener("resize", this.onScroll, { passive: true });
       this.refreshUri();
+      this.render();
     }
 
     refreshUri(): boolean {
@@ -222,41 +164,78 @@ export function createTermuxFlutterUiGuidesExtension(options: UiGuidesOptions): 
       this.uri = nextUri;
       register(this.uri, this);
       const cached = this.uri ? outlinesByUri.get(this.uri) : undefined;
-      this.decorations = cached
-        ? buildForOutline(this.editor.state.doc, cached, this.editor)
-        : view.Decoration.none;
+      const guides = cached ? extractGuides(this.editor.state.doc, cached) : null;
+      this.guides = guides ?? [];
       return true;
     }
 
     setOutline(outline: FlutterOutlineNode): void {
       if (this.destroyed) return;
-      const next = buildForOutline(this.editor.state.doc, outline, this.editor);
-      if (next == null) return;
-      this.editor.dispatch({ effects: setDecorations.of(next) });
+      const guides = extractGuides(this.editor.state.doc, outline);
+      if (!guides) {
+        this.guides = [];
+      } else {
+        this.guides = guides;
+      }
+      this.render();
+    }
+
+    scheduleRender(): void {
+      if (this.destroyed || this.frame) return;
+      this.frame = requestAnimationFrame(() => {
+        this.frame = 0;
+        this.render();
+      });
+    }
+
+    render(): void {
+      if (this.destroyed) return;
+      const rootRect = this.editor.dom.getBoundingClientRect();
+      const width = Math.max(0, this.editor.dom.clientWidth);
+      const height = Math.max(0, this.editor.dom.clientHeight);
+      this.overlay.setAttribute("width", String(width));
+      this.overlay.setAttribute("height", String(height));
+      this.overlay.setAttribute("viewBox", `0 0 ${width} ${height}`);
+      this.halo.replaceChildren();
+      this.strokes.replaceChildren();
+      if (!width || !height || !this.guides.length) return;
+
+      for (const guide of this.guides) {
+        const startOffset = offsetFromPosition(this.editor.state.doc, guide.start);
+        const endOffset = offsetFromPosition(this.editor.state.doc, guide.end);
+        if (startOffset == null || endOffset == null || guide.end.line <= guide.start.line) continue;
+        const startRect = this.editor.coordsAtPos(startOffset);
+        const endRect = this.editor.coordsAtPos(endOffset);
+        if (!startRect || !endRect) continue;
+
+        const x1 = startRect.left - rootRect.left;
+        const x2 = endRect.left - rootRect.left;
+        const y1 = startRect.bottom - rootRect.top - 1;
+        const y2 = (endRect.top + endRect.bottom) / 2 - rootRect.top;
+        if (![x1, x2, y1, y2].every(Number.isFinite)) continue;
+        // A small rounded elbow connects the parent guide to the child widget.
+        const bend = Math.min(4, Math.max(1, Math.abs(x2 - x1) / 2));
+        const direction = x2 >= x1 ? 1 : -1;
+        const elbowX = x1 + direction * bend;
+        const pathData = `M ${x1} ${y1} L ${x1} ${y2 - 3} Q ${x1} ${y2} ${elbowX} ${y2} L ${x2} ${y2}`;
+        for (const group of [this.halo, this.strokes]) {
+          const path = createSvgElement("path") as SVGPathElement;
+          path.setAttribute("d", pathData);
+          group.appendChild(path);
+        }
+      }
     }
 
     update(update: any): void {
       const uriChanged = this.refreshUri();
-      let received = false;
-      for (const transaction of update.transactions) {
-        for (const effect of transaction.effects) {
-          if (effect.is(setDecorations)) {
-            this.decorations = effect.value;
-            received = true;
-          }
-        }
+      if (update.docChanged) {
+        // Never retain guides after an edit: the server notification has no
+        // version, so mapped or cached positions could point at the wrong code.
+        this.guides = [];
+        if (this.uri) outlinesByUri.delete(this.uri);
       }
-      if (update.docChanged && !received) {
-        if (uriChanged && this.uri) {
-          const cached = outlinesByUri.get(this.uri);
-          this.decorations = cached
-            ? buildForOutline(update.state.doc, cached, this.editor)
-            : view.Decoration.none;
-        } else {
-          // Outline notifications have no version. Do not display stale guides
-          // at mapped positions after a source edit; wait for fresh analysis.
-          this.decorations = view.Decoration.none;
-        }
+      if (uriChanged || update.docChanged || update.viewportChanged || update.geometryChanged) {
+        this.render();
       }
     }
 
@@ -264,14 +243,14 @@ export function createTermuxFlutterUiGuidesExtension(options: UiGuidesOptions): 
       this.destroyed = true;
       unregister(this.uri, this);
       this.uri = null;
+      this.editor.scrollDOM?.removeEventListener("scroll", this.onScroll);
+      if (typeof window !== "undefined") window.removeEventListener("resize", this.onScroll);
+      if (this.frame) cancelAnimationFrame(this.frame);
+      this.frame = 0;
+      this.overlay.remove();
+      this.guides = [];
     }
-  }, { decorations: (instance: any) => instance.decorations });
-
-  function buildForOutline(doc: any, outline: FlutterOutlineNode, editor: any): any | null {
-    const guides = extractGuides(doc, outline);
-    if (!guides) return null;
-    return buildGuideDecorations(doc, guides, editor.state.tabSize, state.RangeSet, view, FlutterUiGuideWidget);
-  }
+  });
 
   return {
     notificationHandlers: {
