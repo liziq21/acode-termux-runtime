@@ -82,7 +82,6 @@ export class FlutterWidgetPreview {
   }
 
   private initializeView(container: HTMLElement): void {
-    this.container = container;
     container.replaceChildren();
     const root = document.createElement("div");
     root.style.cssText = "height:100%;min-height:240px;display:flex;flex-direction:column;gap:8px;padding:10px;box-sizing:border-box;";
