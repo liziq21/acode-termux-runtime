@@ -259,8 +259,8 @@ function mapWorkspaceEditUris(edit: any, lsp: LspApi): any {
     typeof candidate?.client?.workspace?.getFile === "function"
   );
   const workspace = state?.client?.workspace;
-  const mapUri = (uri: unknown): unknown => {
-    if (typeof uri !== "string" || !workspace) return uri;
+  const mapUri = (uri: string): string => {
+    if (!workspace) return uri;
     // Keep canonical LSP identity for documents already tracked by Acode.
     if (workspace.getFile(uri)) return uri;
     const termuxUri = getTermuxDocumentUri(uri);
@@ -270,7 +270,7 @@ function mapWorkspaceEditUris(edit: any, lsp: LspApi): any {
   const mapped: any = { ...edit };
   if (edit.changes && typeof edit.changes === "object" && !Array.isArray(edit.changes)) {
     mapped.changes = Object.fromEntries(
-      Object.entries(edit.changes).map(([uri, edits]) => [mapUri(uri), edits]),
+      Object.entries(edit.changes).map(([uri, edits]) => [mapUri(uri), edits] as const),
     );
   }
   if (Array.isArray(edit.documentChanges)) {

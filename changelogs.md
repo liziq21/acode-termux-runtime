@@ -1,3 +1,7 @@
+## 0.1.148
+
+- Tighten WorkspaceEdit URI mapper types for the cross-file Rename and Code Action fix.
+
 ## 0.1.147
 
 - Fix cross-file Dart Rename and Code Actions by mapping only unopened WorkspaceEdit documents to Acode SAF URIs while preserving canonical LSP URIs for open documents. This follows Acode's native workspace lookup and file-opening flow.
