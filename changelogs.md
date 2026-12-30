@@ -1,3 +1,8 @@
+## 0.1.178
+
+- Replace block CodeLens widgets with compact inline controls that do not add editor rows or shift vertical layout.
+- Group multiple CodeLens actions on the same declaration line into one widget to reduce decoration and DOM overhead.
+
 ## 0.1.177
 
 - Apply Test Outline-backed CodeLens as soon as its independent waiter resolves, without waiting for the Main Outline waiter.

@@ -63,44 +63,50 @@ export function createTermuxCodeLensExtension(options: CodeLensOptions): any {
     }
   }
 
+  type CodeLensAction = {
+    title: string;
+    command: string;
+    args: unknown[];
+  };
+
   class CodeLensWidget extends WidgetType {
     constructor(
-      readonly title: string,
-      readonly command: string,
-      readonly args: unknown[],
+      readonly actions: CodeLensAction[],
       readonly execute: (command: string, args: unknown[]) => Promise<void>,
       readonly identity: string,
     ) { super(); }
 
     eq(other: CodeLensWidget): boolean {
-      return this.identity === other.identity && this.title === other.title;
+      return this.identity === other.identity;
     }
 
-    toDOM(): HTMLDivElement {
-      const wrapper = document.createElement("div");
-      wrapper.className = "cm-dart-code-lens-row";
-      const button = document.createElement("button");
-      button.type = "button";
-      button.className = "cm-dart-code-lens";
-      button.textContent = this.title;
-      button.title = this.title;
-      button.setAttribute("aria-label", this.title);
-      button.addEventListener("click", event => {
-        event.preventDefault();
-        event.stopPropagation();
-        button.disabled = true;
-        options.onCommandStart?.(this.title);
-        void this.execute(this.command, this.args).catch(error => {
-          console.error("[Termux Runtime] CodeLens command failed", {
-            command: this.command,
-            error: error instanceof Error ? error.message : String(error),
+    toDOM(): HTMLSpanElement {
+      const wrapper = document.createElement("span");
+      wrapper.className = "cm-dart-code-lens-inline";
+      for (const action of this.actions) {
+        const button = document.createElement("button");
+        button.type = "button";
+        button.className = "cm-dart-code-lens";
+        button.textContent = action.title;
+        button.title = action.title;
+        button.setAttribute("aria-label", action.title);
+        button.addEventListener("click", event => {
+          event.preventDefault();
+          event.stopPropagation();
+          button.disabled = true;
+          options.onCommandStart?.(action.title);
+          void this.execute(action.command, action.args).catch(error => {
+            console.error("[Termux Runtime] CodeLens command failed", {
+              command: action.command,
+              error: error instanceof Error ? error.message : String(error),
+            });
+            options.onCommandError?.(error);
+          }).finally(() => {
+            if (button.isConnected) button.disabled = false;
           });
-          options.onCommandError?.(error);
-        }).finally(() => {
-          if (button.isConnected) button.disabled = false;
         });
-      });
-      wrapper.append(button);
+        wrapper.append(button);
+      }
       return wrapper;
     }
 
@@ -109,8 +115,7 @@ export function createTermuxCodeLensExtension(options: CodeLensOptions): any {
 
   function buildDecorations(doc: any, items: LspCodeLens[], execute: CodeLensWidget["execute"]): any | null {
     if (!Array.isArray(items)) return null;
-    const ranges: any[] = [];
-    const seen = new Set<string>();
+    const byLine = new Map<number, { actions: CodeLensAction[]; identities: Set<string> }>();
 
     for (const item of items.slice(0, MAX_CODE_LENSES)) {
       if (!item || !item.range || !item.command ||
@@ -118,30 +123,34 @@ export function createTermuxCodeLensExtension(options: CodeLensOptions): any {
           typeof item.command.command !== "string" ||
           !item.command.command || !item.command.title.trim()) continue;
 
-      const sourcePosition = validPosition(doc, item.range.start);
-      if (sourcePosition == null) continue;
-      // CodeLens is a line-level UI. CodeMirror block widgets must be anchored
-      // at the beginning of the source line; using the LSP character offset
-      // can insert the block after indentation or split a line's content.
+      if (validPosition(doc, item.range.start) == null) continue;
       const position = doc.line(item.range.start.line + 1).from;
       const title = item.command.title.trim().slice(0, MAX_COMMAND_TITLE_LENGTH);
-      const identity = position + ":" + commandKey(item);
-      if (seen.has(identity)) continue;
-      seen.add(identity);
+      const action: CodeLensAction = {
+        title,
+        command: item.command.command,
+        args: Array.isArray(item.command.arguments) ? item.command.arguments : [],
+      };
+      let group = byLine.get(position);
+      if (!group) {
+        group = { actions: [], identities: new Set<string>() };
+        byLine.set(position, group);
+      }
+      const identity = commandKey(item);
+      if (group.identities.has(identity)) continue;
+      group.identities.add(identity);
+      group.actions.push(action);
+    }
 
+    const ranges: any[] = [];
+    for (const [position, group] of byLine) {
+      const identity = position + ":" + group.actions.map(action =>
+        JSON.stringify([action.title, action.command, action.args])).join("|");
       ranges.push(Decoration.widget({
-        widget: new CodeLensWidget(
-          title,
-          item.command.command,
-          Array.isArray(item.command.arguments) ? item.command.arguments : [],
-          execute,
-          identity,
-        ),
-        // Place the block before the declaration line. side: 1 inserts it
-        // after the line, which visually makes CodeLens look like it belongs
-        // to the following source line and leaves the gutter without a line number.
+        widget: new CodeLensWidget(group.actions, execute, identity),
+        // Inline widgets share the declaration's text line. They do not create
+        // a block row, change document height, or consume an extra gutter line.
         side: -1,
-        block: true,
       }).range(position));
     }
 
@@ -422,11 +431,14 @@ export function createTermuxCodeLensExtension(options: CodeLensOptions): any {
     }, { decorations: (plugin: any) => plugin.decorations }),
 
     EditorView.baseTheme({
-      ".cm-dart-code-lens-row": {
-        display: "block",
-        height: "1.35em",
-        lineHeight: "1.35em",
+      ".cm-dart-code-lens-inline": {
+        display: "inline-flex",
+        alignItems: "baseline",
+        verticalAlign: "baseline",
         whiteSpace: "nowrap",
+        marginRight: "0.45em",
+        gap: "0.35em",
+        maxWidth: "min(45%, 22em)",
         overflow: "hidden",
       },
       ".cm-dart-code-lens": {
@@ -438,10 +450,10 @@ export function createTermuxCodeLensExtension(options: CodeLensOptions): any {
         background: "transparent",
         color: "var(--cm-lsp-code-lens-color, #7a8490)",
         font: "inherit",
-        fontSize: "0.78em",
-        lineHeight: "1.35em",
-        padding: "0 5px",
-        margin: "0 4px 0 0",
+        fontSize: "0.72em",
+        lineHeight: "1",
+        padding: "0.12em 0.38em",
+        margin: "0",
         cursor: "pointer",
         textAlign: "left",
         opacity: "0.9",
