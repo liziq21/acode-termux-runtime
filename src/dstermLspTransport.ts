@@ -45,7 +45,7 @@ export function createDstermLspTransport(
   onWorkspaceApplyEdit?: (params: any) => Promise<{ applied: boolean; failureReason?: string }> | { applied: boolean; failureReason?: string },
 ): DstermLspTransportHandle {
   const listeners = new Set<(message: string) => void>();
-  const pendingServerRequests = new Map<string, { method: string; startedAt: number }>();
+  const pendingServerRequests = new Map<string, { startedAt: number }>();
   const outbound: string[] = [];
   let outboundBytes = 0;
   let socket: WebSocket | null = null;
@@ -158,7 +158,6 @@ export function createDstermLspTransport(
         ? edit.documentChanges.length
         : 0;
       pendingServerRequests.set(requestKey, {
-        method: rpc.method,
         startedAt: performance.now(),
       });
       console.info("[Termux Runtime] Handling workspace edit in the active Acode document", {
@@ -206,8 +205,7 @@ export function createDstermLspTransport(
           ? edit.documentChanges.length
           : 0;
         pendingServerRequests.set(JSON.stringify(rpc.id), {
-          method: rpc.method,
-          startedAt: performance.now(),
+            startedAt: performance.now(),
         });
         console.info("[Termux Runtime] Server requested workspace edit", {
           sessionId: activeSession.id,

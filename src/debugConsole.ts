@@ -216,25 +216,6 @@ export class DebugConsole {
     this.renderProjectStatus();
   }
 
-  setProjectLspStatus(status: string): void {
-    const nextLine=`LSP：${status}`;
-    const currentLine=this.projectStatus.details.find(line=>line.startsWith("LSP："));
-    if(currentLine===nextLine)return;
-    this.projectStatus={
-      ...this.projectStatus,
-      details:currentLine
-        ?this.projectStatus.details.map(line=>line.startsWith("LSP：")?nextLine:line)
-        :[...this.projectStatus.details,nextLine],
-    };
-    // Update only the LSP row. Never rebuild the selectable project card on
-    // the polling timer: replacing its text nodes cancels Android WebView
-    // long-press selection handles.
-    const details=this.projectStatusElement?.children[2] as HTMLElement|undefined;
-    const row=details?.querySelector<HTMLElement>('[data-project-detail="lsp"]');
-    if(row)row.textContent=nextLine;
-    else this.renderProjectStatus();
-  }
-
   private renderProjectStatus(): void {
     if (!this.projectStatusElement) return;
     const [title,subtitle,details]=Array.from(this.projectStatusElement.children) as HTMLElement[];
