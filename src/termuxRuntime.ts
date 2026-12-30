@@ -1004,7 +1004,7 @@ export function registerTermuxDartServer(lsp: LspApi): void {
     executeLocalCommand: async (command, args) => {
       const manager = (globalThis as any).editorManager;
       const activeUri = getDocumentUri(manager?.editor);
-      const payload = Array.isArray(args) ? args[0] : null;
+      const payload: any = Array.isArray(args) ? args[0] : null;
       if (!activeUri || payload?.uri !== activeUri) {
         throw new Error("The CodeLens belongs to a document that is no longer active.");
       }

@@ -1,3 +1,7 @@
+## 0.1.155
+
+- Fix TypeScript narrowing for Outline-backed CodeLens command arguments.
+
 ## 0.1.154
 
 - Route Outline-backed Run CodeLens through the existing DSTerm PTY bridge, ensuring commands execute in the actual Termux environment rather than Acode's unrelated terminal backend.
