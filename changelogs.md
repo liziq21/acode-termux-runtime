@@ -1,3 +1,10 @@
+## 0.1.169
+
+- Refactor Dart Outline caching into a dedicated tracker and invalidate cached Outlines synchronously on document edits, preventing stale equal-length Outlines from producing missing or misplaced Run lenses.
+- Match Dart-Code's OutlineVisitor behavior for UNKNOWN nodes by traversing their children; restrict Main Run discovery to a top-level FUNCTION named `main`.
+- Retry CodeLens activation while Acode is still attaching the active document instead of silently abandoning the initial request.
+- Clear Acode's local-terminal placeholder through the exact xterm instance returned by `createLocal()`, including its scrollback, before attaching DSTerm output.
+
 ## 0.1.168
 
 - Replace POSIX shell argument quoting with fish-native single-quote escaping for file paths and test-name filters, preventing apostrophes and backslashes from corrupting Run commands.

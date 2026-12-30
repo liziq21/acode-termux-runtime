@@ -9,6 +9,7 @@ type CodeLensOptions = {
   getActiveClients: () => any[];
   getDocumentUri: (view: any) => string | null;
   getOutline: (uri: string) => any | null;
+  invalidateOutline: (uri: string) => void;
   subscribeOutline: (listener: (uri: string) => void) => () => void;
   executeLocalCommand: (command: string, args: unknown[]) => Promise<void>;
   onCommandStart?: (title: string) => void;
@@ -266,8 +267,9 @@ export function createTermuxCodeLensExtension(options: CodeLensOptions): any {
           break;
         case "UNKNOWN":
         default:
-          // Match Dart-Code's OutlineVisitor: unknown node kinds are not
-          // traversed because their child semantics are not understood.
+          // Dart-Code's OutlineVisitor delegates UNKNOWN nodes to
+          // visitUnknown(), whose default implementation visits children.
+          this.visitChildren(outline);
           break;
       }
     }
@@ -316,7 +318,8 @@ export function createTermuxCodeLensExtension(options: CodeLensOptions): any {
     const lenses: LspCodeLens[] = [];
 
     // Port of MainCodeLensProvider: anchor to the declaration codeRange.
-    const mainFunction = outline.children.find((node: any) => node?.element?.name === "main");
+    const mainFunction = outline.children.find((node: any) =>
+      node?.element?.kind === "FUNCTION" && node.element.name === "main");
     if (mainFunction?.codeRange?.start) {
       lenses.push({
         range: mainFunction.codeRange,
@@ -389,7 +392,11 @@ export function createTermuxCodeLensExtension(options: CodeLensOptions): any {
           this.decorations = Decoration.none;
           this.lastClient = null;
           this.schedule(0);
-        } else if (update.docChanged && !received) {
+        } else if (update.docChanged) {
+          // publishOutline carries no document version. Invalidate before
+          // requesting another lens so an equal-length stale Outline cannot
+          // be mistaken for the current document.
+          if (this.documentUri) options.invalidateOutline(this.documentUri);
           this.revision++;
           this.requestId++;
           this.decorations = this.decorations.map(update.changes);
@@ -459,7 +466,13 @@ export function createTermuxCodeLensExtension(options: CodeLensOptions): any {
       async fetch(): Promise<void> {
         if (this.destroyed) return;
         const uri = options.getDocumentUri(this.editor);
-        if (!uri) return;
+        if (!uri) {
+          // Acode can create the shared EditorView before its active file is
+          // fully attached. Retry instead of permanently losing CodeLens
+          // until the next document edit.
+          this.schedule(750);
+          return;
+        }
         const client = this.findClient(uri);
         if (!client) {
           this.schedule(2000);

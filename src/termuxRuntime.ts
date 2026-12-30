@@ -1,6 +1,7 @@
 import { DstermClient, getDstermRuntimeOptions } from "./dstermClient";
 import { createDstermLspTransport } from "./dstermLspTransport";
 import { createTermuxInlayHintsExtension } from "./inlayHintsRenderer";
+import { DartOutlineTracker } from "./dartOutlineTracker";
 import { createTermuxCodeLensExtension } from "./codeLensRenderer";
 import { openDstermTerminal } from "./dstermTerminal";
 import { createTermuxClosingLabelsExtension } from "./closingLabelsRenderer";
@@ -950,23 +951,11 @@ export function createTermuxRuntime(lsp: LspApi): Acode.LspRuntimeProvider {
   };
 }
 
-const dartOutlines = new Map<string, any>();
-const outlineListeners = new Set<(uri: string) => void>();
+const dartOutlineTracker = new DartOutlineTracker<any>();
 
 function publishDartOutline(params: any): void {
   if (typeof params?.uri !== "string" || !params?.outline) return;
-  dartOutlines.delete(params.uri);
-  dartOutlines.set(params.uri, params.outline);
-  while (dartOutlines.size > 200) {
-    const oldestUri = dartOutlines.keys().next().value;
-    if (typeof oldestUri !== "string") break;
-    dartOutlines.delete(oldestUri);
-  }
-  for (const listener of outlineListeners) {
-    try { listener(params.uri); } catch (error) {
-      console.warn("[Termux Runtime] Outline listener failed", error);
-    }
-  }
+  dartOutlineTracker.publish(params.uri, params.outline);
 }
 
 export function registerTermuxDartServer(lsp: LspApi): void {
@@ -1002,11 +991,9 @@ export function registerTermuxDartServer(lsp: LspApi): void {
   const codeLensExtension = createTermuxCodeLensExtension({
     getActiveClients,
     getDocumentUri,
-    getOutline: uri => dartOutlines.get(uri) ?? null,
-    subscribeOutline: listener => {
-      outlineListeners.add(listener);
-      return () => outlineListeners.delete(listener);
-    },
+    getOutline: uri => dartOutlineTracker.get(uri),
+    invalidateOutline: uri => dartOutlineTracker.invalidate(uri),
+    subscribeOutline: listener => dartOutlineTracker.subscribe(listener),
     onCommandStart: title => notify(`正在启动：${title}`, 2500),
     onCommandError: error => notify(
       error instanceof Error ? `CodeLens 执行失败：${error.message}` : "CodeLens 执行失败，请检查 Acode 控制台。",
@@ -1212,7 +1199,7 @@ async function disposeActiveDartClients(lsp: LspApi): Promise<number> {
 }
 
 export async function unregisterTermuxDartServer(lsp: LspApi): Promise<void> {
-  dartOutlines.clear();
+  dartOutlineTracker.clear();
   cancelPendingStartupDartLspRestart();
   clearPendingEditorRestarts();
   try {

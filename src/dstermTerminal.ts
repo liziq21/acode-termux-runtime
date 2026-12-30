@@ -154,15 +154,20 @@ export async function openDstermTerminal(
     if (registeredThemeName) terminalApi.themes?.unregister?.(registeredThemeName, "liziq.termux-runtime");
     throw error;
   }
-  // Acode's createLocal() intentionally writes this banner because it has
-  // no backend. This plugin attaches its own DSTerm PTY transport, so remove
-  // the placeholder before replaying the real shell scrollback.
-  terminalApi.clear?.(ui.id);
+  // Acode's createLocal() writes a local-only banner before returning. Clear
+  // the actual xterm instance owned by this terminal (rather than relying on
+  // terminalApi.clear(id), whose manager lookup can race tab registration).
   const xterm = ui.component?.terminal;
   if (!xterm || typeof xterm.onData !== "function" || typeof xterm.onResize !== "function" || typeof xterm.write !== "function") {
     terminalApi.close(ui.id);
     throw new Error("Acode TerminalComponent 未公开可用的 xterm 实例；为避免连接错误的 Alpine 后端，已停止创建会话。");
   }
+
+  // Clear both the visible viewport and scrollback after Acode's local-mode
+  // initialization has completed. The escape sequence is queued on the same
+  // xterm instance before any DSTerm PTY output is attached.
+  xterm.clear?.();
+  xterm.write("\x1b[H\x1b[2J\x1b[3J");
 
   let pid: number | null = null;
   let socket: WebSocket | null = null;
