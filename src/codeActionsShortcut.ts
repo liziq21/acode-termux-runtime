@@ -1,7 +1,7 @@
 import { isActiveDartEditorDocument } from "./termuxRuntime";
 
 const COMMAND_NAME = "termuxRuntime.showCodeActions";
-const DEFAULT_BINDING = "Alt-Enter";
+const DEFAULT_BINDING = "Ctrl-Shift-A";
 
 type CommandsApi = {
   addCommand(descriptor: {

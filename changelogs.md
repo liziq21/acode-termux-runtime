@@ -1,3 +1,10 @@
+## 0.1.116
+
+- Replace the unusable `Alt-Enter` default with `Ctrl-Shift-A`, which can be invoked with Acode's mobile QuickTools Ctrl modifier and is also available from the Command Palette.
+- Extend privacy-safe code-action diagnostics to observe server-originated `workspace/applyEdit` requests and their acceptance/rejection, LSP execute-command identifiers, and document-change metadata without recording source text, edit text, command arguments, or file paths.
+- Preserve Acode's native code-action resolution and application path; do not patch LSP payloads or implement a second edit engine.
+- Bump plugin, package, and lockfile versions together.
+
 ## 0.1.115
 
 - Fix the Acode Selection Menu API type bridge by explicitly narrowing its runtime callable shape after the public API lookup.

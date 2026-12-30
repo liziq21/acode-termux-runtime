@@ -50,6 +50,7 @@ export function createDstermLspTransport(
     "codeAction/resolve",
     "workspace/executeCommand",
   ]);
+  const pendingServerRequests = new Map<string, { method: string; startedAt: number }>();
   const outbound: string[] = [];
   let outboundBytes = 0;
   let socket: WebSocket | null = null;
@@ -148,6 +149,28 @@ export function createDstermLspTransport(
       return;
     }
     const rpc = parseJsonRpc(message);
+    if (rpc && typeof rpc.method === "string" &&
+        (typeof rpc.id === "string" || typeof rpc.id === "number")) {
+      if (rpc.method === "workspace/applyEdit") {
+        const edit = rpc.params?.edit;
+        const changes = edit?.changes && typeof edit.changes === "object"
+          ? Object.keys(edit.changes).length
+          : 0;
+        const documentChanges = Array.isArray(edit?.documentChanges)
+          ? edit.documentChanges.length
+          : 0;
+        pendingServerRequests.set(JSON.stringify(rpc.id), {
+          method: rpc.method,
+          startedAt: performance.now(),
+        });
+        console.info("[Termux Runtime] Server requested workspace edit", {
+          sessionId: activeSession.id,
+          requestId: rpc.id,
+          changedUriCount: changes,
+          documentChangeCount: documentChanges,
+        });
+      }
+    }
     if (rpc && (typeof rpc.id === "string" || typeof rpc.id === "number")) {
       const requestKey = JSON.stringify(rpc.id);
       const pending = trackedFeatureRequests.get(requestKey);
@@ -425,6 +448,46 @@ export function createDstermLspTransport(
       }
 
       const rpc = parseJsonRpc(message);
+      if (rpc && (typeof rpc.id === "string" || typeof rpc.id === "number") &&
+          !rpc.method && pendingServerRequests.has(JSON.stringify(rpc.id))) {
+        const pending = pendingServerRequests.get(JSON.stringify(rpc.id))!;
+        pendingServerRequests.delete(JSON.stringify(rpc.id));
+        console.info("[Termux Runtime] Server workspace edit response", {
+          sessionId: activeSession.id,
+          requestId: rpc.id,
+          elapsedMs: Math.round(performance.now() - pending.startedAt),
+          applied: rpc.result?.applied ?? null,
+          failureReason: typeof rpc.result?.failureReason === "string"
+            ? rpc.result.failureReason.slice(0, 180)
+            : null,
+          error: rpc.error ? {
+            code: rpc.error.code ?? null,
+            message: typeof rpc.error.message === "string" ? rpc.error.message.slice(0, 180) : null,
+          } : null,
+        });
+      }
+      if (rpc?.method === "textDocument/didChange") {
+        const changes = Array.isArray(rpc.params?.contentChanges)
+          ? rpc.params.contentChanges
+          : [];
+        console.info("[Termux Runtime] Document change notification", {
+          sessionId: activeSession.id,
+          changeCount: changes.length,
+          changes: changes.slice(0, 10).map((change: any) => ({
+            hasRange: !!change?.range,
+            rangeLength: typeof change?.rangeLength === "number" ? change.rangeLength : null,
+            textLength: typeof change?.text === "string" ? change.text.length : null,
+          })),
+        });
+      }
+      if (rpc?.method === "workspace/executeCommand") {
+        console.info("[Termux Runtime] Executing LSP command", {
+          sessionId: activeSession.id,
+          requestId: rpc.id ?? null,
+          command: typeof rpc.params?.command === "string" ? rpc.params.command.slice(0, 160) : null,
+          argumentCount: Array.isArray(rpc.params?.arguments) ? rpc.params.arguments.length : 0,
+        });
+      }
       if (rpc && typeof rpc.method === "string" && trackedMethods.has(rpc.method) &&
           (typeof rpc.id === "string" || typeof rpc.id === "number")) {
         trackedFeatureRequests.set(JSON.stringify(rpc.id), {
