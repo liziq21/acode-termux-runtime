@@ -136,7 +136,7 @@ export function createTermuxCodeLensExtension(options: CodeLensOptions): any {
           execute,
           identity,
         ),
-        side: -1,
+        side: 1,
         block: true,
       }).range(position));
     }
@@ -192,8 +192,7 @@ export function createTermuxCodeLensExtension(options: CodeLensOptions): any {
           if (this.documentUri) options.invalidateOutline(this.documentUri);
           this.revision++;
           this.requestId++;
-          this.decorations = this.decorations.map(update.changes);
-          this.schedule(300);
+          // Do not map block widgets across edits: side association can leave a lens\n          // attached to the preceding line. Rebuild against the fresh Outline.\n          this.decorations = Decoration.none;\n          this.schedule(300);
         }
       }
 

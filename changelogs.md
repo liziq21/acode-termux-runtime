@@ -1,3 +1,9 @@
+## 0.1.171
+
+- Correct CodeLens block-widget side association so each lens belongs to its declaration line, not the preceding line.
+- Clear stale block decorations on document edits instead of mapping them across line changes.
+- Replace the Outline cache with an event-driven, independently cancellable waiter tracker and explicit per-URI invalidation/clear notifications.
+
 ## 0.1.170
 
 - Separate Dart-specific Outline discovery, test-name parsing, and test visitor logic from the generic Acode CodeMirror CodeLens renderer.
