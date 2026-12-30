@@ -1,3 +1,9 @@
+## 0.1.115
+
+- Fix the Acode Selection Menu API type bridge by explicitly narrowing its runtime callable shape after the public API lookup.
+- Keep the native Code Actions shortcut and privacy-safe request/response diagnostics from 0.1.114.
+- Bump plugin, package, and lockfile versions together.
+
 ## 0.1.114
 
 - Add a rebindable `Alt-Enter` command that opens Acode's native Dart Code Actions picker directly, reusing Acode's own fetch, resolve, and edit-application flow.

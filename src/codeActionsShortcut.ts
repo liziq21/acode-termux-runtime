@@ -20,7 +20,7 @@ type SelectionMenuItem = {
 
 export function registerCodeActionsShortcut(): () => void {
   const commands = acode.require("commands") as CommandsApi;
-  const selectionMenu = acode.require("selectionMenu") as
+  const selectionMenu = acode.require("selectionMenu") as unknown as
     ((options: { view: any; codeActionsAvailable: boolean; lspActionsAvailable: boolean }) => SelectionMenuItem[]) | undefined;
 
   if (typeof commands?.addCommand !== "function" ||
