@@ -1,3 +1,8 @@
+## 0.1.133
+
+- Use a real CodeMirror WidgetType subclass for Flutter UI Guide decorations, ensuring correct widget lifecycle and DOM reuse semantics.
+- Bump plugin, package, and lockfile versions together.
+
 ## 0.1.132
 
 - Fix strict TypeScript narrowing for optional child positions in Flutter Outline traversal.

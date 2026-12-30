@@ -87,7 +87,7 @@ function extractGuides(doc: any, outline: FlutterOutlineNode): WidgetGuide[] | n
   return guides;
 }
 
-function buildGuideDecorations(doc: any, guides: WidgetGuide[], tabSize: number, rangeSet: any, view: any): any | null {
+function buildGuideDecorations(doc: any, guides: WidgetGuide[], tabSize: number, rangeSet: any, view: any, WidgetType: any): any | null {
   if (!Array.isArray(guides)) return null;
   const byLine = new Map<number, WidgetGuide[]>();
   for (const guide of guides) {
@@ -141,31 +141,8 @@ function buildGuideDecorations(doc: any, guides: WidgetGuide[], tabSize: number,
     }
 
     if (!expanded.length) continue;
-    const element = document.createElement("span");
-    element.className = "cm-dart-flutter-ui-guide";
-    element.textContent = expanded.join("");
-    element.setAttribute("aria-hidden", "true");
-    element.style.cssText = [
-      "display:inline-block",
-      "width:0",
-      "overflow:visible",
-      "white-space:pre",
-      "font:inherit",
-      "line-height:inherit",
-      "color:currentColor",
-      "opacity:0.42",
-      "pointer-events:none",
-      "user-select:none",
-    ].join(";");
-
-    const decorationWidget = {
-      eq(other: any) { return other?.text === element.textContent; },
-      toDOM() { return element.cloneNode(true); },
-      ignoreEvent() { return true; },
-      get text() { return element.textContent; },
-    };
     ranges.push(view.Decoration.widget({
-      widget: decorationWidget,
+      widget: new WidgetType(expanded.join("")),
       side: -1,
     }).range(line.from + anchor));
   }
@@ -179,6 +156,36 @@ export function createTermuxFlutterUiGuidesExtension(options: UiGuidesOptions): 
   if (!state?.StateEffect || !state?.RangeSet || !view?.Decoration ||
       !view?.ViewPlugin || !view?.EditorView || !view?.WidgetType) {
     throw new Error("Acode shared CodeMirror modules are unavailable; cannot install Flutter UI Guides.");
+  }
+
+  class FlutterUiGuideWidget extends view.WidgetType {
+    constructor(readonly text: string) { super(); }
+
+    eq(other: FlutterUiGuideWidget): boolean {
+      return this.text === other.text;
+    }
+
+    toDOM(): HTMLSpanElement {
+      const element = document.createElement("span");
+      element.className = "cm-dart-flutter-ui-guide";
+      element.textContent = this.text;
+      element.setAttribute("aria-hidden", "true");
+      element.style.cssText = [
+        "display:inline-block",
+        "width:0",
+        "overflow:visible",
+        "white-space:pre",
+        "font:inherit",
+        "line-height:inherit",
+        "color:currentColor",
+        "opacity:0.42",
+        "pointer-events:none",
+        "user-select:none",
+      ].join(";");
+      return element;
+    }
+
+    ignoreEvent(): boolean { return true; }
   }
 
   const setDecorations = state.StateEffect.define();
@@ -263,7 +270,7 @@ export function createTermuxFlutterUiGuidesExtension(options: UiGuidesOptions): 
   function buildForOutline(doc: any, outline: FlutterOutlineNode, editor: any): any | null {
     const guides = extractGuides(doc, outline);
     if (!guides) return null;
-    return buildGuideDecorations(doc, guides, editor.state.tabSize, state.RangeSet, view);
+    return buildGuideDecorations(doc, guides, editor.state.tabSize, state.RangeSet, view, FlutterUiGuideWidget);
   }
 
   return {
