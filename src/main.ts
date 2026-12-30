@@ -185,6 +185,7 @@ class AcodePlugin {
     const lsp = acode.require("lsp");
     const toast = acode.require("toast") as (message: string, duration?: number) => void;
     const alert = acode.require("alert") as (title: string, message: string, onhide?: () => void) => void;
+    const select = acode.require("select") as (title: string, items: Array<{ value: string; text: string }>) => Promise<string | undefined>;
     const logs = createDebugConsole(plugin.version);
     this.debugConsole = logs;
     debugConsoleInstance = logs;
@@ -221,7 +222,7 @@ class AcodePlugin {
       logs.error("ui", "could not register Termux sidebar app", error);
     }
 
-    setRuntimeUi({ toast, alert });
+    setRuntimeUi({ toast, alert, select });
     applyDstermSettings();
     registerTermuxDartServer(lsp);
     this.stopCodeActionsCommand = registerCodeActionsCommand();

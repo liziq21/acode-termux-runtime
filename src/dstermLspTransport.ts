@@ -43,6 +43,12 @@ export function createDstermLspTransport(
   onSessionLost?: (sessionId: string, error: Error) => void,
   recoverSession?: () => Promise<DstermLspSession>,
   onWorkspaceApplyEdit?: (params: any) => Promise<{ applied: boolean; failureReason?: string }> | { applied: boolean; failureReason?: string },
+  handlers?: {
+    workspaceConfiguration?: Record<string, unknown>;
+    workspaceFolders?: Array<{ uri: string; name: string }>;
+    onShowMessageRequest?: (params: any) => Promise<any | null> | any | null;
+    onClientCommand?: (command: string, args: unknown[]) => Promise<boolean> | boolean;
+  },
 ): DstermLspTransportHandle {
   const listeners = new Set<(message: string) => void>();
   const pendingServerRequests = new Map<string, { startedAt: number }>();
@@ -74,6 +80,33 @@ export function createDstermLspTransport(
         : null;
     } catch {
       return null;
+    }
+  };
+
+  const deliverToListeners = (message: string): void => {
+    deliverToListeners(message);
+  };
+
+  const resolveWorkspaceConfiguration = (section: unknown): unknown => {
+    const configuration = handlers?.workspaceConfiguration ?? null;
+    if (typeof section !== "string" || !section.trim()) return configuration;
+    let value: unknown = configuration;
+    for (const key of section.split(".")) {
+      if (!value || typeof value !== "object" ||
+          !Object.prototype.hasOwnProperty.call(value, key)) return null;
+      value = (value as Record<string, unknown>)[key];
+    }
+    return value;
+  };
+
+  const sendServerResponse = (id: string | number, result: unknown): void => {
+    try {
+      if (!sendInternalMessage) throw new Error("Transport response path is not ready");
+      sendInternalMessage(JSON.stringify({ jsonrpc: "2.0", id, result }));
+    } catch (error) {
+      console.error("[DSTerm LSP] Could not return a server request response", {
+        sessionId: activeSession.id, requestId: id, error,
+      });
     }
   };
 
@@ -145,6 +178,54 @@ export function createDstermLspTransport(
       return;
     }
     const rpc = parseJsonRpc(message);
+    if (rpc && typeof rpc.method === "string" &&
+        (typeof rpc.id === "string" || typeof rpc.id === "number")) {
+      const requestId = rpc.id;
+      switch (rpc.method) {
+        case "workspace/configuration": {
+          const items = Array.isArray(rpc.params?.items) ? rpc.params.items : [];
+          sendServerResponse(requestId, items.map((item: any) =>
+            resolveWorkspaceConfiguration(item?.section),
+          ));
+          return;
+        }
+        case "workspace/workspaceFolders":
+          sendServerResponse(requestId, handlers?.workspaceFolders ?? null);
+          return;
+        case "window/workDoneProgress/create":
+        case "workspace/diagnostic/refresh":
+        case "client/registerCapability":
+        case "client/unregisterCapability":
+          sendServerResponse(requestId, null);
+          return;
+        case "window/showMessageRequest": {
+          if (!handlers?.onShowMessageRequest) {
+            sendServerResponse(requestId, null);
+            return;
+          }
+          const requestKey = JSON.stringify(requestId);
+          pendingServerRequests.set(requestKey, { startedAt: performance.now() });
+          void Promise.resolve()
+            .then(() => handlers.onShowMessageRequest!(rpc.params))
+            .catch(error => {
+              console.error("[Termux Runtime] Acode showMessageRequest handler failed", error);
+              return null;
+            })
+            .then(result => {
+              const pending = pendingServerRequests.get(requestKey);
+              pendingServerRequests.delete(requestKey);
+              console.info("[Termux Runtime] Completed Dart showMessageRequest", {
+                sessionId: activeSession.id,
+                requestId,
+                elapsedMs: pending ? Math.round(performance.now() - pending.startedAt) : null,
+                selected: result != null,
+              });
+              sendServerResponse(requestId, result ?? null);
+            });
+          return;
+        }
+      }
+    }
     if (rpc?.method === "workspace/applyEdit" &&
         (typeof rpc.id === "string" || typeof rpc.id === "number") &&
         onWorkspaceApplyEdit) {
@@ -182,8 +263,7 @@ export function createDstermLspTransport(
             },
           };
           try {
-            if (!sendInternalMessage) throw new Error("Transport response path is not ready");
-            sendInternalMessage(JSON.stringify(response));
+            sendServerResponse(requestId, response.result);
           } catch (error) {
             console.error("[Termux Runtime] Could not return workspace edit result to Dart Analysis Server", {
               sessionId: activeSession.id,
@@ -450,6 +530,34 @@ export function createDstermLspTransport(
       }
 
       const rpc = parseJsonRpc(message);
+      if (rpc?.method === "workspace/executeCommand" &&
+          (typeof rpc.id === "string" || typeof rpc.id === "number") &&
+          rpc.params?.command === "dart.goToLocation") {
+        const requestId = rpc.id;
+        const args = Array.isArray(rpc.params?.arguments) ? rpc.params.arguments : [];
+        if (!handlers?.onClientCommand || args.length !== 1) {
+          deliverToListeners(JSON.stringify({
+            jsonrpc: "2.0", id: requestId,
+            error: { code: -32602, message: "Invalid dart.goToLocation command arguments." },
+          }));
+          return;
+        }
+        void Promise.resolve()
+          .then(() => handlers.onClientCommand!("dart.goToLocation", args))
+          .then(success => {
+            deliverToListeners(success
+              ? JSON.stringify({ jsonrpc: "2.0", id: requestId, result: null })
+              : JSON.stringify({ jsonrpc: "2.0", id: requestId, error: { code: -32603, message: "Acode could not navigate to the requested Dart location." } }));
+          })
+          .catch(error => {
+            console.error("[Termux Runtime] dart.goToLocation failed", error);
+            deliverToListeners(JSON.stringify({
+              jsonrpc: "2.0", id: requestId,
+              error: { code: -32603, message: error instanceof Error ? error.message.slice(0, 180) : "Navigation failed." },
+            }));
+          });
+        return;
+      }
       if (rpc && (typeof rpc.id === "string" || typeof rpc.id === "number") &&
           !rpc.method && pendingServerRequests.has(JSON.stringify(rpc.id))) {
         const pending = pendingServerRequests.get(JSON.stringify(rpc.id))!;
@@ -470,8 +578,12 @@ export function createDstermLspTransport(
       }
       const isInitialize = rpc?.method === "initialize";
       if (isInitialize) {
-        console.info("[Termux Runtime] LSP workspace edit capability", {
+        console.info("[Termux Runtime] Dart LSP client capability negotiation", {
           applyEdit: rpc.params?.capabilities?.workspace?.applyEdit === true,
+          workspaceConfiguration: rpc.params?.capabilities?.workspace?.configuration === true,
+          workspaceFolders: rpc.params?.capabilities?.workspace?.workspaceFolders === true,
+          experimentalCommands: rpc.params?.capabilities?.experimental?.commands ?? [],
+          showMessageRequest: rpc.params?.capabilities?.experimental?.supportsWindowShowMessageRequest === true,
         });
         if (initializeRequestId !== null || initializeCompleted || rpc.id == null) {
           throw new Error("Unexpected or duplicate LSP initialize request on a live DSTerm transport.");

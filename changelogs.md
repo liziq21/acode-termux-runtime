@@ -1,3 +1,13 @@
+## 0.1.138
+
+- Implement Dart Analysis Server reverse requests in the DSTerm transport adapter: workspace/configuration, workspace/workspaceFolders, showMessageRequest, progress creation, and capability registration responses.
+- Supply documented Dart workspace settings for snippets, function-call completion, full documentation, dependency symbols, inlay hints, and safe rename defaults.
+- Match Dart-Code client capabilities for supportsWindowShowMessageRequest and dart.goToLocation only after implementing their handlers.
+- Implement dart.goToLocation command execution through Acode's existing LSP workspace displayFile API, with strict URI/range validation and editor selection/scrolling.
+- Enable and handle dart/openUri for supported Termux file URIs and external HTTP(S) links.
+- Keep all LSP protocol adaptation inside acode-termux-runtime; DSTerm remains an independent standard transport.
+- Bump plugin, package, and lockfile versions together.
+
 ## 0.1.137
 
 - Preserve Acode's runtime-supported workspaceConfiguration field while remaining compatible with the published LSP type declarations that omit it.

@@ -26,6 +26,7 @@ type LspApi = Acode.LspApi;
 type RuntimeUi = {
   toast: (message: string, duration?: number) => void;
   alert: (title: string, message: string, onhide?: () => void) => void;
+  select?: (title: string, items: Array<{ value: string; text: string }>) => Promise<string | undefined>;
 };
 
 let runtimeUi: RuntimeUi | null = null;
@@ -179,6 +180,100 @@ export function getTermuxPathForUri(uri: string): string | null {
  * targets the currently active Dart document. Unsupported or ambiguous edits
  * are rejected rather than partially applied.
  */
+async function navigateToDartLocation(location: any, lsp: LspApi): Promise<boolean> {
+  if (!location || typeof location.uri !== "string" ||
+      !location.range?.start || !location.range?.end) return false;
+  const uri = getTermuxDocumentUri(location.uri);
+  if (!uri) throw new Error("Dart location is outside the supported Termux workspace.");
+  const start = location.range.start;
+  const end = location.range.end;
+  if (![start.line, start.character, end.line, end.character].every(Number.isInteger) ||
+      start.line < 0 || end.line < start.line || start.character < 0 || end.character < 0) {
+    throw new Error("Dart server returned an invalid navigation range.");
+  }
+  const states = ((lsp as any).clientManager?.getActiveClients?.() ?? []) as any[];
+  const state = states.find(candidate =>
+    candidate?.server?.id === DART_SERVER_ID &&
+    typeof candidate?.client?.workspace?.displayFile === "function"
+  );
+  if (!state) throw new Error("The active Dart LSP workspace is unavailable.");
+  const view = await state.client.workspace.displayFile(uri);
+  if (!view?.state?.doc || view.destroyed) throw new Error("Acode could not open the requested Dart file.");
+  const doc = view.state.doc;
+  if (start.line >= doc.lines || end.line >= doc.lines) {
+    throw new Error("Dart location is outside the opened document.");
+  }
+  const startLine = doc.line(start.line + 1);
+  const endLine = doc.line(end.line + 1);
+  if (start.character > startLine.length || end.character > endLine.length) {
+    throw new Error("Dart location character is outside the opened line.");
+  }
+  const from = startLine.from + start.character;
+  const to = endLine.from + end.character;
+  const viewApi = (globalThis as any).acode?.require?.("@codemirror/view");
+  const effects = viewApi?.EditorView?.scrollIntoView
+    ? viewApi.EditorView.scrollIntoView(from, { y: "center" })
+    : undefined;
+  view.dispatch({
+    selection: { anchor: from, head: to },
+    ...(effects ? { effects } : {}),
+  });
+  view.focus?.();
+  return true;
+}
+
+async function handleDartShowMessageRequest(params: any): Promise<any | null> {
+  const message = typeof params?.message === "string" ? params.message : "";
+  const actions = Array.isArray(params?.actions) ? params.actions : [];
+  if (!message) return null;
+  if (!actions.length || !runtimeUi?.select) {
+    notify(message, params?.type === 1 ? 8000 : 5000);
+    return null;
+  }
+  const title = params.type === 1 ? "Dart Analysis Server — Error"
+    : params.type === 2 ? "Dart Analysis Server — Warning"
+    : "Dart Analysis Server";
+  const selected = await runtimeUi.select(title, actions.map((action: any, index: number) => ({
+    value: String(index),
+    text: typeof action?.title === "string" ? action.title : `Option ${index + 1}`,
+  })));
+  if (selected == null) return null;
+  const index = Number.parseInt(String(selected), 10);
+  return Number.isInteger(index) && index >= 0 && index < actions.length
+    ? actions[index]
+    : null;
+}
+
+function handleDartOpenUri(params: any, lsp: LspApi): boolean {
+  const uri = typeof params?.uri === "string" ? params.uri : "";
+  if (!uri) return true;
+  let parsed: URL;
+  try { parsed = new URL(uri); }
+  catch { notify("Dart Analysis Server 请求打开了无效 URI。"); return true; }
+  if (parsed.protocol === "http:" || parsed.protocol === "https:") {
+    try {
+      const opened = window.open(parsed.toString(), "_blank", "noopener,noreferrer");
+      if (!opened) notify(`无法打开链接：${parsed.toString()}`, 7000);
+    } catch (error) {
+      console.warn("[Termux Runtime] Could not open external URI", error);
+      notify(`无法打开链接：${parsed.toString()}`, 7000);
+    }
+    return true;
+  }
+  if (parsed.protocol === "file:") {
+    void navigateToDartLocation({
+      uri,
+      range: { start: { line: 0, character: 0 }, end: { line: 0, character: 0 } },
+    }, lsp).catch(error => {
+      console.error("[Termux Runtime] Could not open Dart URI", error);
+      notify(error instanceof Error ? error.message : "无法打开 Dart 文件。", 7000);
+    });
+    return true;
+  }
+  notify("Dart Analysis Server 请求打开了不支持的 URI 类型。");
+  return true;
+}
+
 function applyActiveDartWorkspaceEdit(params: any): { applied: boolean; failureReason?: string } {
   const manager = (globalThis as any).editorManager;
   const file = manager?.activeFile;
@@ -524,6 +619,25 @@ export function createTermuxRuntime(lsp: LspApi): Acode.LspRuntimeProvider {
               });
             },
             params => applyActiveDartWorkspaceEdit(params),
+            {
+              workspaceConfiguration: {
+                dart: {
+                  enableSnippets: true,
+                  completeFunctionCalls: true,
+                  documentation: "full",
+                  includeDependenciesInWorkspaceSymbols: true,
+                  inlayHints: true,
+                  renameFilesWithClasses: "never",
+                  updateImportsOnRename: false,
+                },
+              },
+              workspaceFolders: [{ uri: pathToFileUri(rootPath), name: rootPath.split("/").filter(Boolean).pop() || rootPath }],
+              onShowMessageRequest: handleDartShowMessageRequest,
+              onClientCommand: async (command, args) => {
+                if (command !== "dart.goToLocation") return false;
+                return navigateToDartLocation(args[0], lsp);
+              },
+            },
           );
           transportHandle = createdTransport;
           console.info("[Termux Runtime] Starting reconnectable DSTerm LSP transport", {
@@ -655,6 +769,7 @@ export function registerTermuxDartServer(lsp: LspApi): void {
       closingLabels: true,
       outline: true,
       flutterOutline: true,
+      allowOpenUri: true,
       // Match Dart-Code defaults normally supplied by VS Code workspace configuration.
       suggestFromUnimportedLibraries: true,
       onlyAnalyzeProjectsWithOpenFiles: false,
@@ -683,7 +798,19 @@ export function registerTermuxDartServer(lsp: LspApi): void {
         semanticTokensExtension,
         closingLabelsExtension,
         flutterUiGuidesExtension,
-        { clientCapabilities: { workspace: { applyEdit: true } } } as any,
+        {
+          clientCapabilities: {
+            workspace: { applyEdit: true },
+            experimental: {
+              commands: ["dart.goToLocation"],
+              supportsWindowShowMessageRequest: true,
+            },
+          },
+          notificationHandlers: {
+            "dart/openUri": (_client: any, params: any): boolean =>
+              handleDartOpenUri(params, lsp),
+          },
+        } as any,
       ],
     },
     startupTimeout: 30000,
