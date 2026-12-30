@@ -1,3 +1,7 @@
+## 0.1.147
+
+- Fix cross-file Dart Rename and Code Actions by mapping only unopened WorkspaceEdit documents to Acode SAF URIs while preserving canonical LSP URIs for open documents. This follows Acode's native workspace lookup and file-opening flow.
+
 ## 0.1.146
 
 - Fix Dart Rename and Code Action edits by preserving canonical LSP document URIs in WorkspaceEdit responses. SAF URIs remain limited to Acode file-opening/navigation paths; they must not replace LSP workspace document identity keys.

@@ -243,7 +243,52 @@ function mapLocationUris(value: any): any {
   return value;
 }
 
-function adaptDartServerResponse(method: string, result: any): any {
+/**
+ * Acode's native Rename and Code Action handlers first look up each edit URI
+ * in the LSP workspace. Open documents must keep their canonical file:// URI
+ * so that lookup and position mapping continue to work. For unopened documents
+ * Acode falls back to workspace.displayFile(uri), which needs the granted SAF
+ * URI rather than the Dart server's Termux file URI.
+ */
+function mapWorkspaceEditUris(edit: any, lsp: LspApi): any {
+  if (!edit || typeof edit !== "object" || Array.isArray(edit)) return edit;
+
+  const states = ((lsp as any).clientManager?.getActiveClients?.() ?? []) as any[];
+  const state = states.find(candidate =>
+    candidate?.server?.id === DART_SERVER_ID &&
+    typeof candidate?.client?.workspace?.getFile === "function"
+  );
+  const workspace = state?.client?.workspace;
+  const mapUri = (uri: unknown): unknown => {
+    if (typeof uri !== "string" || !workspace) return uri;
+    // Keep canonical LSP identity for documents already tracked by Acode.
+    if (workspace.getFile(uri)) return uri;
+    const termuxUri = getTermuxDocumentUri(uri);
+    return termuxUri ? fileUriToAcodeUri(termuxUri) : uri;
+  };
+
+  const mapped: any = { ...edit };
+  if (edit.changes && typeof edit.changes === "object" && !Array.isArray(edit.changes)) {
+    mapped.changes = Object.fromEntries(
+      Object.entries(edit.changes).map(([uri, edits]) => [mapUri(uri), edits]),
+    );
+  }
+  if (Array.isArray(edit.documentChanges)) {
+    mapped.documentChanges = edit.documentChanges.map((change: any) => {
+      if (!change?.textDocument || !Array.isArray(change.edits)) return change;
+      return {
+        ...change,
+        textDocument: {
+          ...change.textDocument,
+          uri: mapUri(change.textDocument.uri),
+        },
+      };
+    });
+  }
+  return mapped;
+}
+
+function adaptDartServerResponse(method: string, result: any, runtimeLspForResponse: LspApi): any {
   switch (method) {
     case "textDocument/definition":
     case "textDocument/declaration":
@@ -251,15 +296,13 @@ function adaptDartServerResponse(method: string, result: any): any {
     case "textDocument/implementation":
     case "textDocument/references":
       return mapLocationUris(result);
-    // WorkspaceEdit document URIs must remain in the exact canonical
-    // namespace used by Acode's LSP WorkspaceFile registry (file:// for
-    // Termux documents). Unlike navigation locations, these URIs are lookup
-    // keys used to find open documents, versions and change mappings. Replacing
-    // them with SAF content:// URIs makes even same-file Rename fail because
-    // Acode cannot match the edit to the document it synchronized.
     case "textDocument/rename":
+      return mapWorkspaceEditUris(result, runtimeLspForResponse);
     case "textDocument/codeAction":
-      return result;
+      return Array.isArray(result) ? result.map((action: any) => ({
+        ...action,
+        ...(action?.edit ? { edit: mapWorkspaceEditUris(action.edit, runtimeLspForResponse) } : {}),
+      })) : result;
     case "workspace/symbol":
       return Array.isArray(result) ? result.map((symbol: any) => ({
         ...symbol,
@@ -812,7 +855,7 @@ export function createTermuxRuntime(lsp: LspApi): Acode.LspRuntimeProvider {
                 return navigateToDartLocation(args[0], lsp, originalRoot);
               },
               mapServerResponse: (method, result) =>
-                adaptDartServerResponse(method, result),
+                adaptDartServerResponse(method, result, lsp),
             },
           );
           transportHandle = createdTransport;
