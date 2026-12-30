@@ -67,3 +67,13 @@ The implementation does not change the LSP transport, install SDKs, or mutate Te
 ## Plugin progress — 0.1.36
 The plugin's native Runtime Provider uses DSTerm exclusively. It sends an authenticated `POST /lsp/start`, includes the Termux project root as `cwd`, validates the returned session and one-time ticket, and returns the ticket-bearing WebSocket URL to Acode without logging it. The long-lived token remains in encrypted plugin Secret Storage and runtime memory only.
 The remaining work is ongoing device regression validation of initialize, completion, diagnostics, and Inlay Hints on physical Android hardware.
+
+## Flutter Widget Preview process ownership — 0.1.192
+
+The Acode Widget Preview sidebar delegates discovery, compilation, and rendering to Flutter's official `flutter widget-preview start --machine --web-server` command. It does not create another Dart Analysis Server client and does not implement a preview renderer.
+
+The plugin creates a DSTerm PTY with the active Dart file's directory as its working directory, mints the normal short-lived single-use terminal WebSocket ticket over authenticated HTTP, and connects without putting the long-lived token in the WebSocket URL. It waits for DSTerm's first `command_exit` prompt marker before sending the fixed Flutter command. The Flutter machine protocol's `widget_preview.started` event supplies the preview URL; `widget_preview.initializing` supplies the child PID.
+
+Before embedding, the URL is validated as HTTP loopback only (`127.0.0.1`, `localhost`, or `::1`). Stopping or unloading interrupts the foreground PTY command, asks DSTerm to terminate the announced child only if its current process arguments still identify `widget-preview`, then terminates the PTY. The PID check reduces the risk of signaling an unrelated process if a stale PID has been reused.
+
+This initial Acode port intentionally omits VS Code-specific WebView URL authentication, DTD/DevTools URI injection, theme synchronization messages, and editor-tab placement. The preview is hosted in an Acode Sidebar Apps iframe. Flutter Widget Preview is stable in Flutter 3.47 and newer; older SDKs report their CLI error through the sidebar. Physical-device validation is still required for PTY prompt timing, WebView embedding, and process cleanup. Nested Pub Workspace working-directory selection must also be checked on-device.
