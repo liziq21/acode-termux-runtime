@@ -1,3 +1,8 @@
+## 0.1.150
+
+- Align Dart Analysis Server client capabilities with current Dart-Code by advertising experimental closing-label support while retaining the legacy initialization option.
+- Match Dart-Code's default local workspace completion limit with `maxCompletionItems: 1000`.
+
 ## 0.1.149
 
 - Fix cross-file Dart Rename opening of unopened documents by preserving percent-encoded Termux SAF URI components across Acode's whole-URI decode in `workspace.displayFile()`.

@@ -853,6 +853,7 @@ export function createTermuxRuntime(lsp: LspApi): Acode.LspRuntimeProvider {
                   enableSnippets: true,
                   completeFunctionCalls: true,
                   documentation: "full",
+                  maxCompletionItems: 1000,
                   includeDependenciesInWorkspaceSymbols: true,
                   inlayHints: true,
                   renameFilesWithClasses: "never",
@@ -1030,6 +1031,9 @@ export function registerTermuxDartServer(lsp: LspApi): void {
               },
             },
             experimental: {
+              // Dart-Code advertises closing-label support through this
+              // capability; keep the initialization option for older SDKs.
+              closingLabels: {},
               commands: ["dart.goToLocation"],
               supportsWindowShowMessageRequest: true,
             },
