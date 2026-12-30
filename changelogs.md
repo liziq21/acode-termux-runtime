@@ -1,3 +1,7 @@
+## 0.1.186
+
+- Fix CodeLens decoration placement metadata scope so inline Run widgets compile and retain their after-indentation anchor.
+
 ## 0.1.185
 
 - Render Run CodeLens with a high-contrast text play glyph and anchor it after the final indentation character, avoiding SVG paint and inline token-boundary issues in Acode's CodeMirror editor.

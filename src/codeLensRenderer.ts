@@ -124,7 +124,7 @@ export function createTermuxCodeLensExtension(options: CodeLensOptions): any {
 
   function buildDecorations(doc: any, items: LspCodeLens[], execute: CodeLensWidget["execute"]): any | null {
     if (!Array.isArray(items)) return null;
-    const byLine = new Map<number, { actions: CodeLensAction[]; identities: Set<string> }>();
+    const byLine = new Map<number, { widgetPosition: number; widgetSide: number; actions: CodeLensAction[]; identities: Set<string> }>();
 
     for (const item of items.slice(0, MAX_CODE_LENSES)) {
       if (!item || !item.range || !item.command ||
@@ -152,7 +152,7 @@ export function createTermuxCodeLensExtension(options: CodeLensOptions): any {
       };
       let group = byLine.get(position);
       if (!group) {
-        group = { actions: [], identities: new Set<string>() };
+        group = { widgetPosition, widgetSide, actions: [], identities: new Set<string>() };
         byLine.set(position, group);
       }
       const identity = commandKey(item);
@@ -169,8 +169,8 @@ export function createTermuxCodeLensExtension(options: CodeLensOptions): any {
         widget: new CodeLensWidget(group.actions, execute, identity),
         // Inline widgets share the declaration's text line. They do not create
         // a block row, change document height, or consume an extra gutter line.
-        side: widgetSide,
-      }).range(widgetPosition));
+        side: group.widgetSide,
+      }).range(group.widgetPosition));
     }
 
     return ranges.length ? RangeSet.of(ranges, true) : Decoration.none;
