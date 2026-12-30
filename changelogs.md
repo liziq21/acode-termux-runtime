@@ -1,3 +1,9 @@
+## 0.1.122
+
+- Add privacy-safe diagnostics for the registered Code Actions command key reported by Acode's Commands API and command invocation.
+- Keep shortcut ownership with Acode; do not add plugin-level keyboard listeners or override user bindings.
+- Bump plugin, package, and lockfile versions together.
+
 ## 0.1.120
 
 - Rename the Code Actions command registration lifecycle; this release did not yet remove the legacy shortcut listeners and is superseded by 0.1.121.
