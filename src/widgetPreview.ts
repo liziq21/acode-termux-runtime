@@ -34,7 +34,7 @@ function validateIntegrationUrl(value: string | undefined, label: string): strin
       url.username || url.password || url.search || url.hash || (url.pathname !== "/" && url.pathname !== "")) {
     throw new Error(label + " URL 必须是无凭据、无 query/fragment 的本机 HTTP(S) 地址。");
   }
-  return url.toString().replace(/\\/$/, "");
+  return url.origin;
 }
 
 
@@ -105,6 +105,7 @@ export class FlutterWidgetPreview {
   private startupTimer: ReturnType<typeof setTimeout> | undefined;
   private disposed = false;
   private starting = false;
+  private startupFailed = false;
   private generation = 0;
   private commandSent = false;
   private previewStarted = false;
@@ -117,7 +118,7 @@ export class FlutterWidgetPreview {
     this.apps.add("icon visibility", SIDEBAR_ID, "Widget Preview",
       container => this.initializeView(container), false,
       container => {
-        if (!this.previewStarted && !this.starting) {
+        if (!this.previewStarted && !this.starting && !this.startupFailed) {
           if (isActiveDartEditorDocument()) void this.start();
           else this.setStatus("打开 Flutter 项目中的 Dart 文件后，Widget Preview 将自动启动。");
         }
@@ -184,7 +185,7 @@ export class FlutterWidgetPreview {
     this.themeObserver?.disconnect();
     this.themeObserver = themeObserver;
     if (this.previewUrl) {
-      frame.src = this.previewUrl;
+      frame.src = themedPreviewUrl(this.previewUrl);
       frame.hidden = false;
       status.textContent = "预览服务已启动：" + this.previewUrl;
       this.setBusy(true);
@@ -224,6 +225,7 @@ export class FlutterWidgetPreview {
     }
 
     const generation = ++this.generation;
+    this.startupFailed = false;
     this.starting = true;
     this.commandSent = false;
     this.outputBuffer = "";
@@ -286,7 +288,7 @@ export class FlutterWidgetPreview {
           if (control?.type === "command_exit") {
             if (!this.commandSent) {
               this.commandSent = true;
-              socket.send(new TextEncoder().encode(START_COMMAND + "\r"));
+              socket.send(new TextEncoder().encode(buildStartCommand(this.integrationOptions()) + "\r"));
               this.setStatus("Flutter Widget Preview 正在编译并启动…");
             } else {
               this.fail(new Error(this.outputTail.trim() || "Flutter Widget Preview 进程已退出。"), generation);
@@ -370,6 +372,7 @@ export class FlutterWidgetPreview {
     this.startupTimer = undefined;
     this.generation++;
     this.starting = false;
+    this.startupFailed = true;
     this.previewStarted = false;
     this.previewUrl = null;
     if (this.frame) { this.frame.src = "about:blank"; this.frame.hidden = true; }
@@ -435,6 +438,6 @@ export class FlutterWidgetPreview {
   }
 }
 
-export function registerFlutterWidgetPreview(apps: SidebarAppsApi, logger: Logger): FlutterWidgetPreview {
-  return new FlutterWidgetPreview(apps, logger);
+export function registerFlutterWidgetPreview(apps: SidebarAppsApi, logger: Logger, integrationOptions?: IntegrationOptionsProvider): FlutterWidgetPreview {
+  return new FlutterWidgetPreview(apps, logger, integrationOptions);
 }
