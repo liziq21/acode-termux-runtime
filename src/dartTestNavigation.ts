@@ -296,7 +296,7 @@ function safeProjectPath(root: string, relativePath: string): string | null {
       segments.pop();
     } else segments.push(segment);
   }
-  const result = root.replace(/\\/+$/, "") + "/" + segments.join("/");
+  const result = root.replace(/\/+$/, "") + "/" + segments.join("/");
   return segments.length && isInside(root, result) ? result : null;
 }
 async function ensureDirectory(path: string, fsFactory: (uri: string) => Promise<AcodeFs>): Promise<void> {
@@ -371,7 +371,7 @@ async function createMappedTestFile(
     notifyRuntime("当前 Acode 版本不支持创建确认对话框，未创建测试文件。");
     return false;
   }
-  const relative = targetPath.slice(root.replace(/\\/+$/, "").length + 1);
+  const relative = targetPath.slice(root.replace(/\/+$/, "").length + 1);
   const accepted = await confirm("Create Dart Test File", `Would you like to create a test file at ${relative}?`);
   if (!accepted) return false;
 
@@ -381,7 +381,7 @@ async function createMappedTestFile(
   const parentFs = await fsFactory(fileUri(dirname(targetPath)));
   if (typeof parentFs.createFile !== "function") throw new Error("Acode File System API does not support createFile().");
   const isFlutter = await isFlutterProject(root, fsFactory);
-  const sourceName = basename(sourcePath).replace(/\\.dart$/i, "").replace(/_/g, " ");
+  const sourceName = basename(sourcePath).replace(/\.dart$/i, "").replace(/_/g, " ");
   const template = defaultTestFileContents(isFlutter, sourceName);
   await parentFs.createFile(basename(targetPath), template.contents);
 
@@ -456,7 +456,7 @@ async function runNavigation(
       notifyRuntime("当前文件不匹配 dart.testFileMappings 中的任何规则。"); return;
     }
     const safeCandidates = resolution.candidates
-      .map(path => safeProjectPath(root, path.slice(root.replace(/\\/+$/, "").length + 1)))
+      .map(path => safeProjectPath(root, path.slice(root.replace(/\/+$/, "").length + 1)))
       .filter((path): path is string => !!path && path !== filePath);
     const candidates: string[] = [];
     for (const path of safeCandidates) {
