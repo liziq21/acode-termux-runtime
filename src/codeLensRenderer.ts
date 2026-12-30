@@ -91,17 +91,10 @@ export function createTermuxCodeLensExtension(options: CodeLensOptions): any {
         button.className = "cm-dart-code-lens";
         button.title = action.title;
         button.setAttribute("aria-label", action.title);
-        button.style.cssText = "display:inline-flex;align-items:center;justify-content:center;width:1em;height:1em;padding:0;margin:0;border:0;border-radius:3px;background:transparent;color:inherit;opacity:0.72;cursor:pointer;vertical-align:middle;line-height:1";
-        const icon = document.createElementNS("http://www.w3.org/2000/svg", "svg");
-        icon.setAttribute("viewBox", "0 0 16 16");
-        icon.setAttribute("width", "1em");
-        icon.setAttribute("height", "1em");
-        icon.setAttribute("aria-hidden", "true");
-        const path = document.createElementNS("http://www.w3.org/2000/svg", "path");
-        path.setAttribute("d", "M4.1 2.9a.8.8 0 0 1 1.2-.7l8 5.1a.85.85 0 0 1 0 1.4l-8 5.1a.8.8 0 0 1-1.2-.7z");
-        path.setAttribute("fill", "currentColor");
-        icon.append(path);
-        button.append(icon);
+        button.style.cssText = "display:inline-flex;align-items:center;justify-content:center;width:1.1em;height:1.1em;min-width:1.1em;padding:0;margin:0;border:0;border-radius:3px;background:transparent;color:var(--cm-lsp-code-lens-color,#858585);font:inherit;font-size:.82em;opacity:1;cursor:pointer;vertical-align:middle;line-height:1";
+        // Use a text glyph rather than SVG: Acode's embedded editor may
+        // sanitize or fail to paint SVG descendants inside CodeMirror widgets.
+        button.textContent = "▶";
         button.addEventListener("mouseenter", () => { button.style.opacity = "1"; });
         button.addEventListener("mouseleave", () => { button.style.opacity = button.disabled ? "0.4" : "0.72"; });
         button.addEventListener("focus", () => { button.style.opacity = "1"; });
@@ -146,6 +139,11 @@ export function createTermuxCodeLensExtension(options: CodeLensOptions): any {
       const firstCodeCharacter = line.text.search(/\S/);
       if (firstCodeCharacter < 0) continue;
       const position = line.from + firstCodeCharacter;
+      // Anchor after the final indentation character (side=1), rather than
+      // before the first code token (side=-1). This avoids Acode's inline
+      // syntax-span boundary swallowing the widget at token-start positions.
+      const widgetPosition = firstCodeCharacter > 0 ? position - 1 : position;
+      const widgetSide = firstCodeCharacter > 0 ? 1 : -1;
       const title = item.command.title.trim().slice(0, MAX_COMMAND_TITLE_LENGTH);
       const action: CodeLensAction = {
         title,
@@ -171,8 +169,8 @@ export function createTermuxCodeLensExtension(options: CodeLensOptions): any {
         widget: new CodeLensWidget(group.actions, execute, identity),
         // Inline widgets share the declaration's text line. They do not create
         // a block row, change document height, or consume an extra gutter line.
-        side: -1,
-      }).range(position));
+        side: widgetSide,
+      }).range(widgetPosition));
     }
 
     return ranges.length ? RangeSet.of(ranges, true) : Decoration.none;

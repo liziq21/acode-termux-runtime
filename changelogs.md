@@ -1,3 +1,8 @@
+## 0.1.185
+
+- Render Run CodeLens with a high-contrast text play glyph and anchor it after the final indentation character, avoiding SVG paint and inline token-boundary issues in Acode's CodeMirror editor.
+- Replace the Flutter-only package command with the Dart-Code-style `Pub: Get Packages`: detect Flutter SDK dependencies from the nearest `pubspec.yaml`, use `flutter pub get` only for Flutter projects, and use `dart pub get` for pure Dart packages.
+
 ## 0.1.184
 
 - Restore the complete CodeLens renderer after correcting the Git blob reference used for the previous commit; retain the new inline icon placement and styling.

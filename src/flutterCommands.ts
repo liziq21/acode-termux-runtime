@@ -11,7 +11,7 @@ type Logger = {
   error(scope: string, ...values: unknown[]): void;
 };
 
-const PUB_GET_COMMAND = "termuxRuntime.flutterPubGet";
+const PUB_GET_COMMAND = "termuxRuntime.pubGetPackages";
 const DOCTOR_COMMAND = "termuxRuntime.flutterDoctor";
 
 function activeProjectDirectory(): string | null {
@@ -35,7 +35,7 @@ export function registerFlutterCommands(
 ): () => void {
   const commands = acode.require("commands") as CommandsApi;
   if (typeof commands?.addCommand !== "function" || typeof commands?.removeCommand !== "function") {
-    throw new Error("Acode Commands API is unavailable; cannot register Flutter commands.");
+    throw new Error("Acode Commands API is unavailable; cannot register Dart/Flutter commands.");
   }
 
   const run = async (kind: "pubGet" | "doctor"): Promise<boolean> => {
@@ -53,31 +53,38 @@ export function registerFlutterCommands(
       ? "if command -q flutter; flutter doctor -v; else; echo 'Flutter SDK was not found on PATH'; end"
       : [
           "set project_dir " + shellQuote(directory),
-          'while test "$project_dir" != / -a ! -f "$project_dir/pubspec.yaml"',
-          '  set project_dir (dirname "$project_dir")',
+          'while test "$project_dir" != /; and not test -f "$project_dir/pubspec.yaml"',
+          '  set project_dir (dirname -- "$project_dir")',
           "end",
-          'if test -f "$project_dir/pubspec.yaml"',
-          '  cd "$project_dir"',
-          "  if command -q flutter; flutter pub get; else; dart pub get; end",
-          "else",
+          'if not test -f "$project_dir/pubspec.yaml"',
           "  echo 'Could not find pubspec.yaml in the current directory or its parents'",
+          "else",
+          '  cd "$project_dir"; or exit 1',
+          // A Flutter SDK dependency is the reliable project-type signal.
+          // Merely having flutter on PATH must not make a pure Dart package
+          // run "flutter pub get".
+          "  if grep -Eq '^[[:space:]]{2}flutter:[[:space:]]*$' pubspec.yaml; and grep -Eq '^[[:space:]]{4}sdk:[[:space:]]*flutter[[:space:]]*$' pubspec.yaml",
+          "    if command -q flutter; flutter pub get; else; echo 'Flutter project detected, but Flutter SDK is not on PATH'; end",
+          "  else",
+          "    dart pub get",
+          "  end",
           "end",
         ].join("; ");
 
     try {
-      logger.info("flutter", kind === "doctor" ? "starting Flutter Doctor" : "starting Pub Get", { directory });
+      logger.info("pub", kind === "doctor" ? "starting Flutter Doctor" : "starting Pub Get", { directory });
       await openDstermTerminal(logger, directory, getTerminalSettings(), command);
       return true;
     } catch (error) {
-      logger.error("flutter", "could not open Flutter command terminal", error);
-      acode.require("toast")("无法启动 Flutter 命令：" + (error instanceof Error ? error.message : String(error)), 7000);
+      logger.error("pub", "could not open Dart/Flutter command terminal", error);
+      acode.require("toast")("无法启动命令： " + (error instanceof Error ? error.message : String(error)), 7000);
       return false;
     }
   };
 
   commands.addCommand({
     name: PUB_GET_COMMAND,
-    description: "Flutter: Get Packages (flutter pub get)",
+    description: "Pub: Get Packages",
     exec: () => { void run("pubGet"); return true; },
   });
   commands.addCommand({
@@ -89,7 +96,7 @@ export function registerFlutterCommands(
   return () => {
     for (const name of [PUB_GET_COMMAND, DOCTOR_COMMAND]) {
       try { commands.removeCommand(name); }
-      catch (error) { logger.warn("flutter", "could not unregister Flutter command", { name, error }); }
+      catch (error) { logger.warn("pub", "could not unregister Dart/Flutter command", { name, error }); }
     }
   };
 }
