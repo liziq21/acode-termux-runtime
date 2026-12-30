@@ -8,14 +8,11 @@ type EditorView = {
   state: { doc: { toString(): string; lines: number; line(number: number): { from: number; length: number } } };
   dispatch(transaction: { changes: Array<{ from: number; to: number; insert: string }> }): void;
 };
-type LspClientState = {
-  server?: { id?: string };
-  client?: {
-    serverCapabilities?: { documentFormattingProvider?: unknown };
-    request?: (method: string, params: unknown) => Promise<unknown>;
-  };
+type LspApi = Acode.LspApi;
+type FormattingClient = {
+  serverCapabilities?: { documentFormattingProvider?: unknown };
+  request?: (method: string, params: unknown) => Promise<unknown>;
 };
-type LspApi = { clientManager?: { getActiveClients?: () => LspClientState[] } };
 type FormatterApi = {
   registerFormatter(id: string, extensions: string[], format: () => Promise<void>, displayName: string): void;
   unregisterFormatter(id: string): void;
@@ -87,17 +84,19 @@ async function formatActiveDartFile(lsp: LspApi, logs: DebugConsole): Promise<vo
   const uri = getTermuxDocumentUri(file.uri);
   if (!uri) throw new Error("The active Dart file is outside the configured Termux workspace.");
 
-  const state = lsp.clientManager?.getActiveClients?.().find(candidate =>
-    candidate.server?.id?.toLowerCase() === DART_SERVER_ID &&
-    !!candidate.client?.serverCapabilities?.documentFormattingProvider &&
-    typeof candidate.client.request === "function",
-  );
-  if (!state?.client?.request) {
+  const state = lsp.clientManager?.getActiveClients?.().find((candidate: any) => {
+    const client = candidate?.client as FormattingClient | undefined;
+    return candidate?.server?.id?.toLowerCase() === DART_SERVER_ID &&
+      !!client?.serverCapabilities?.documentFormattingProvider &&
+      typeof client.request === "function";
+  });
+  const client = state?.client as FormattingClient | undefined;
+  if (!client?.request) {
     throw new Error("The Termux Dart Analysis Server is not ready for document formatting.");
   }
 
   const originalDocument = view.state.doc.toString();
-  const result = await withTimeout(state.client.request("textDocument/formatting", {
+  const result = await withTimeout(client.request("textDocument/formatting", {
     textDocument: { uri },
     options: { tabSize: 2, insertSpaces: true },
   }));
