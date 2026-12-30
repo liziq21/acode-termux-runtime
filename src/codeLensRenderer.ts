@@ -10,7 +10,6 @@ type CodeLensOptions = {
   getDocumentUri: (view: any) => string | null;
   getOutline: (uri: string) => any | null;
   subscribeOutline: (listener: (uri: string) => void) => () => void;
-  invalidateOutline?: (uri: string) => void;
   executeLocalCommand: (command: string, args: unknown[]) => Promise<void>;
   onCommandStart?: (title: string) => void;
   onCommandError?: (error: unknown) => void;
@@ -139,78 +138,119 @@ export function createTermuxCodeLensExtension(options: CodeLensOptions): any {
   }
 
 
-  function parseOutlineTestName(elementName: string): string | null {
-    // Dart Analysis Server constructs these names as test("description") and
-    // group("description"), using the first argument's source text.
-    const match = /^(?:test|group)\(("(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*')\)$/.exec(elementName.trim());
-    if (!match) return null;
-    const literal = match[1];
-    const quote = literal[0];
-    const body = literal.slice(1, -1);
-    // Interpolated strings are expressions, not stable test descriptions.
-    if (quote === '"' && /(^|[^\\\\])\$\{?/.test(body)) return null;
-    return body.replace(/\\\\([\\\\'"nrt])/g, (_all, escaped: string) => {
-      switch (escaped) {
-        case "n": return "\\n";
-        case "r": return "\\r";
-        case "t": return "\\t";
-        default: return escaped;
+  type ParsedOutlineTestName = { name: string; isDynamic: boolean };
+
+  function stripSourceQuotes(value: string): string {
+    for (const quote of ["'''", '"""']) {
+      if (value.startsWith(quote) && value.endsWith(quote) && value.length >= quote.length * 2) {
+        return value.slice(quote.length, -quote.length).replace(/\r\n|\r/g, "\n").replace(/^[ \t]*\n/, "");
       }
-    });
+    }
+    if (value.startsWith("'''") || value.endsWith("'''") ||
+        value.startsWith('"""') || value.endsWith('"""')) return value;
+    for (const quote of ["'", '"']) {
+      if (value.startsWith(quote) && value.endsWith(quote) && value.length >= 2) {
+        return value.slice(1, -1);
+      }
+    }
+    return value;
+  }
+
+  // Mirrors Dart-Code's parseTestNameFromOutline() rather than assuming only
+  // test("...") / group("..."). Flutter's testWidgets() and other test APIs
+  // use the same Outline element-name representation.
+  function parseOutlineTestName(elementName: string): ParsedOutlineTestName | null {
+    if (!elementName) return null;
+    const openParen = elementName.indexOf("(");
+    const closeParen = elementName.lastIndexOf(")");
+    if (openParen < 0 || closeParen < 0 || openParen >= closeParen) return null;
+
+    let name = elementName.substring(openParen + 2, closeParen - 1);
+    let unparenthesized = name;
+    while (unparenthesized.startsWith("(") && unparenthesized.endsWith(")") && unparenthesized.length >= 2) {
+      unparenthesized = unparenthesized.substring(1, unparenthesized.length - 1).trim();
+    }
+    const startsWithQuote = unparenthesized.startsWith("'") || unparenthesized.startsWith('"') ||
+      unparenthesized.startsWith("r'") || unparenthesized.startsWith('r"');
+    const endsWithQuote = unparenthesized.endsWith("'") || unparenthesized.endsWith('"');
+    const minQuotedLength = unparenthesized.startsWith("r") ? 3 : 2;
+    const hasSourceQuotes = startsWithQuote && endsWithQuote && unparenthesized.length >= minQuotedLength;
+    name = stripSourceQuotes(name);
+    const isDynamic = hasSourceQuotes && /\$(?:[A-Za-z_]\w*|\{[\s\S]*?\})/.test(name);
+    return { name, isDynamic };
   }
 
   function buildOutlineCodeLenses(doc: any, uri: string, outline: any): LspCodeLens[] {
     if (!outline?.element || !outline?.range?.end) return [];
-    // Outline ranges can legitimately differ from the editor's current length
-    // while Analysis Server is publishing a replacement snapshot. Validate
-    // individual lens positions instead of dropping the entire Outline.
+    // Outline notifications have no document version. Like Dart-Code's
+    // waitForOutlineWithLength(), reject snapshots that do not describe this
+    // exact editor document instead of rendering stale offsets.
+    const outlineEnd = validPosition(doc, outline.range.end);
+    if (outlineEnd == null || outlineEnd !== doc.length) return [];
 
     const lenses: LspCodeLens[] = [];
     const children = Array.isArray(outline.children) ? outline.children : [];
-    const visitMain = (node: any): void => {
-      const element = node?.element;
-      const name = typeof element?.name === "string" ? element.name.trim() : "";
-      if (element?.kind === "FUNCTION" && (name === "main" || name.startsWith("main("))) {
-        // Analysis Server versions expose the executable span as codeRange;
-        // tolerate the standard Outline range when that optional span is absent.
-        const range = node.codeRange ?? node.range;
-        if (range?.start) {
+
+    // Dart-Code deliberately looks only for the top-level main declaration
+    // under the compilation unit; a nested/local function named main is not
+    // an application entry point.
+    const mainFunction = children.find((node: any) =>
+      node?.element?.kind === "FUNCTION" && node.element.name === "main");
+    if (mainFunction) {
+      const range = mainFunction.codeRange ?? mainFunction.range;
+      if (range?.start) {
+        lenses.push({
+          range: { start: range.start, end: range.end ?? range.start },
+          command: { title: "Run", command: "termuxRuntime.runMain", arguments: [{ uri }] },
+        });
+      }
+    }
+
+    const filePath = (() => {
+      try { return decodeURIComponent(new URL(uri).pathname); } catch { return ""; }
+    })();
+    const isTestFile = filePath.endsWith("_test.dart") ||
+      filePath.includes("/test/") || filePath.includes("/test_driver/");
+    if (!isTestFile) return lenses;
+
+    type TestNameSegment = { name: string; isDynamic: boolean };
+    const visit = (node: any, segments: TestNameSegment[], insideTopLevelMain: boolean): void => {
+      const kind = node?.element?.kind;
+      const isGroup = kind === "UNIT_TEST_GROUP";
+      const isTest = kind === "UNIT_TEST_TEST";
+      let nextSegments = segments;
+
+      if (isGroup || isTest) {
+        const parsed = typeof node?.element?.name === "string"
+          ? parseOutlineTestName(node.element.name)
+          : null;
+        const range = node.codeRange ?? node.range ?? (
+          node.element?.range ? { start: node.element.range.start, end: node.element.range.end } : null
+        );
+        if (parsed?.name && range?.start && node.element?.range) {
+          nextSegments = [...segments, parsed];
           lenses.push({
             range: { start: range.start, end: range.end ?? range.start },
-            command: { title: "Run", command: "termuxRuntime.runMain", arguments: [{ uri }] },
+            command: {
+              title: "Run",
+              command: "termuxRuntime.runTest",
+              arguments: [{
+                uri,
+                segments: nextSegments,
+                isGroup,
+                isOutlineNodeNotFromMainFunction: !insideTopLevelMain,
+              }],
+            },
           });
         }
       }
-      for (const child of Array.isArray(node?.children) ? node.children : []) visitMain(child);
-    };
-    for (const child of children) visitMain(child);
 
-    const filePath = (() => {
-      try { return new URL(uri).pathname; } catch { return ""; }
-    })();
-    if (!filePath.endsWith("_test.dart") && !filePath.includes("/test/")) return lenses;
-
-    const visit = (node: any, groups: string[]): void => {
-      const kind = node?.element?.kind;
-      const name = typeof node?.element?.name === "string"
-        ? parseOutlineTestName(node.element.name)
-        : null;
-      const isGroup = kind === "UNIT_TEST_GROUP";
-      const isTest = kind === "UNIT_TEST_TEST";
-      const nextGroups = isGroup && name ? [...groups, name] : groups;
-      if (isTest && name && node.codeRange?.start) {
-        lenses.push({
-          range: { start: node.codeRange.start, end: node.codeRange.end ?? node.codeRange.start },
-          command: {
-            title: "Run",
-            command: "termuxRuntime.runTest",
-            arguments: [{ uri, name: [...groups, name].join(" ") }],
-          },
-        });
+      const inMain = insideTopLevelMain || node === mainFunction;
+      for (const child of Array.isArray(node?.children) ? node.children : []) {
+        visit(child, nextSegments, inMain);
       }
-      for (const child of Array.isArray(node?.children) ? node.children : []) visit(child, nextGroups);
     };
-    for (const child of children) visit(child, []);
+    for (const child of children) visit(child, [], false);
     return lenses;
   }
 
@@ -257,8 +297,7 @@ export function createTermuxCodeLensExtension(options: CodeLensOptions): any {
         } else if (update.docChanged && !received) {
           this.revision++;
           this.requestId++;
-          if (this.documentUri) options.invalidateOutline?.(this.documentUri);
-          this.decorations = Decoration.none;
+          this.decorations = this.decorations.map(update.changes);
           this.schedule(300);
         }
       }

@@ -165,20 +165,27 @@ export async function openDstermTerminal(
   let processExited = false;
   let resizeTimer: ReturnType<typeof setTimeout> | null = null;
   let observer: MutationObserver | null = null;
+  // Do not inject a command as soon as the WebSocket opens: the shell may
+  // still be printing its login/welcome output. DSTerm emits command_exit when
+  // its shell-integration script reaches the first ready prompt.
+  let initialCommandPending = typeof initialCommand === "string" && initialCommand.length > 0;
+  if (initialCommandPending) {
+    const initialBytes = new TextEncoder().encode(initialCommand + "\r").byteLength;
+    if (initialBytes > 64 * 1024) throw new Error("Initial terminal command exceeds the input limit.");
+  }
   const pendingInput: string[] = [];
   let pendingBytes = 0;
-  if (initialCommand) {
-    const initialInput = initialCommand + "\r";
-    const initialBytes = new TextEncoder().encode(initialInput).byteLength;
-    if (initialBytes > 64 * 1024) throw new Error("Initial terminal command exceeds the input limit.");
-    pendingInput.push(initialInput);
-    pendingBytes = initialBytes;
-  }
+  const flushPendingInput = (): void => {
+    if (socket?.readyState !== WebSocket.OPEN) return;
+    for (const data of pendingInput.splice(0)) socket.send(new TextEncoder().encode(data));
+    pendingBytes = 0;
+  };
   const dataSubscription = xterm.onData(data => {
     if (disposed || processExited) return;
-    if (socket?.readyState === WebSocket.OPEN) {
+    if (socket?.readyState === WebSocket.OPEN && !initialCommandPending) {
       socket.send(new TextEncoder().encode(data));
-    } else if (!socket || socket.readyState === WebSocket.CONNECTING) {
+    } else if (!socket || socket.readyState === WebSocket.CONNECTING ||
+               (socket.readyState === WebSocket.OPEN && initialCommandPending)) {
       const bytes = new TextEncoder().encode(data).byteLength;
       if (pendingBytes + bytes <= 64 * 1024) { pendingInput.push(data); pendingBytes += bytes; }
     }
@@ -221,8 +228,7 @@ export async function openDstermTerminal(
     socket.binaryType = "arraybuffer";
     socket.addEventListener("open", () => {
       if (disposed || !socket) return;
-      for (const data of pendingInput.splice(0)) socket.send(new TextEncoder().encode(data));
-      pendingBytes = 0;
+      if (!initialCommandPending) flushPendingInput();
       xterm.focus?.();
       logger.info("terminal", "connected to Termux PTY", { pid });
     }, { once: true });
@@ -242,7 +248,16 @@ export async function openDstermTerminal(
             xterm.write("\r\n\r\n[Termux process exited" + (typeof code === "number" ? " · code " + code : "") + "]\r\n");
             socket?.close(1000, "process-exited");
           } else if (message.type === "command_exit") {
-            // Shell integration control event; the PTY stream already contains the prompt.
+            // DSTerm strips the shell's OSC 633 prompt marker and reports it as
+            // command_exit. The first marker means login scripts and welcome
+            // output are complete, so it is now safe to submit our one-shot
+            // initial command without echoing it into the startup banner.
+            if (initialCommandPending && initialCommand) {
+              initialCommandPending = false;
+              socket?.send(new TextEncoder().encode(initialCommand + "\r"));
+              logger.info("terminal", "submitted initial command after shell prompt became ready");
+              flushPendingInput();
+            }
           }
         } catch {
           xterm.write(event.data);

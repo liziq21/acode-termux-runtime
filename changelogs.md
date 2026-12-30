@@ -1,3 +1,9 @@
+## 0.1.160
+
+- Align Outline-backed Run CodeLens discovery with Dart-Code: recognize Flutter testWidgets, nested groups, dynamic test names, and only top-level main declarations.
+- Preserve Outline snapshots across edits, map existing CodeLens decorations, and refresh from server Outline notifications instead of deleting the cache on every keystroke.
+- Submit auto-run commands only after DSTerm reports the first shell prompt ready, preventing command echo from mixing with login and welcome output.
+
 ## 0.1.159
 
 - Correct the escaped-string matcher used for Dart test and group Outline names so ordinary descriptions are recognized consistently.

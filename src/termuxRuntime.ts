@@ -1007,9 +1007,6 @@ export function registerTermuxDartServer(lsp: LspApi): void {
       outlineListeners.add(listener);
       return () => outlineListeners.delete(listener);
     },
-    invalidateOutline: uri => {
-      dartOutlines.delete(uri);
-    },
     onCommandStart: title => notify(`正在启动：${title}`, 2500),
     onCommandError: error => notify(
       error instanceof Error ? `CodeLens 执行失败：${error.message}` : "CodeLens 执行失败，请检查 Acode 控制台。",
@@ -1050,11 +1047,36 @@ export function registerTermuxDartServer(lsp: LspApi): void {
           'if ' + isFlutterProject + '; flutter test "$file"; else dart test "$file"; end; ' +
           'else if ' + isFlutterProject + '; flutter run -t "$file"; else dart run "$file"; end; end';
       } else if (command === "termuxRuntime.runTest") {
+        const segments = Array.isArray(payload?.segments) ? payload.segments : [
+          { name: typeof payload?.name === "string" ? payload.name : "", isDynamic: false },
+        ];
+        if (!segments.length || segments.some((segment: any) =>
+          typeof segment?.name !== "string" || !segment.name || segment.name.includes("\\0"))) {
+          throw new Error("Invalid test name.");
+        }
+        const escapeRegex = (value: string) => value
+          .replace(/[.*+?^${}()|[\\]\\\\]/g, "\\\\      } else if (command === "termuxRuntime.runTest") {
         const testName = typeof payload?.name === "string" ? payload.name : "";
         if (!testName || testName.includes("\\0")) throw new Error("Invalid test name.");
         commandLine = fishPrelude +
           '; if ' + isFlutterProject + '; flutter test "$file" --plain-name ' +
           shellQuote(testName) + '; else dart test "$file" --plain-name ' + shellQuote(testName) + '; end';
+      } else {")
+          .replace(/\\n/g, "\\\\n")
+          .replace(/\\r/g, "\\\\r");
+        const regexSegments = segments.map((segment: any) => {
+          let escaped = escapeRegex(segment.name);
+          if (segment.isDynamic) {
+            escaped = escaped.replace(/\\\\\\$(?:[A-Za-z_]\\w*|\\\\\\{[\\s\\S]*?\\\\\\})/g, ".*");
+          }
+          return escaped;
+        });
+        const prefix = payload?.isOutlineNodeNotFromMainFunction === true ? "" : "^";
+        const suffix = payload?.isGroup === true ? "" : "( \\\\(variant: .*\\\\))?$";
+        const testPattern = prefix + regexSegments.join(" ") + suffix;
+        commandLine = fishPrelude +
+          '; if ' + isFlutterProject + '; flutter test "$file" --name ' +
+          shellQuote(testPattern) + '; else dart test "$file" --name ' + shellQuote(testPattern) + '; end';
       } else {
         throw new Error("Unsupported Dart CodeLens command: " + command);
       }
