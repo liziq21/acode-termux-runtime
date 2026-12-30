@@ -296,7 +296,18 @@ export function createTermuxCodeLensExtension(options: CodeLensOptions): any {
     }
   }
 
-  function buildOutlineCodeLenses(doc: any, uri: string, outline: any): LspCodeLens[] {
+  function isDartCodeTestFile(uri: string): boolean {
+    let filePath = "";
+    try { filePath = decodeURIComponent(new URL(uri).pathname); } catch { return false; }
+    // Dart-Code's default isTestFile() rule: a _test.dart file must be
+    // under test, integration_test, or test_driver.
+    const pathSegments = filePath.split("/").filter(Boolean);
+    const hasTestDirectory = pathSegments.slice(0, -1).some(segment =>
+      ["test", "integration_test", "test_driver"].includes(segment.toLowerCase()));
+    return filePath.toLowerCase().endsWith("_test.dart") && hasTestDirectory;
+  }
+
+  function buildOutlineCodeLenses(uri: string, outline: any, includeTests: boolean): LspCodeLens[] {
     if (!outline?.element || !Array.isArray(outline.children)) return [];
     const lenses: LspCodeLens[] = [];
 
@@ -309,16 +320,7 @@ export function createTermuxCodeLensExtension(options: CodeLensOptions): any {
       });
     }
 
-    const filePath = (() => {
-      try { return decodeURIComponent(new URL(uri).pathname); } catch { return ""; }
-    })();
-    // Dart-Code's default isTestFile() rule: a _test.dart file must be
-    // under test, integration_test, or test_driver.
-    const pathSegments = filePath.split("/").filter(Boolean);
-    const hasTestDirectory = pathSegments.slice(0, -1).some(segment =>
-      ["test", "integration_test", "test_driver"].includes(segment.toLowerCase()));
-    const isTestFile = filePath.toLowerCase().endsWith("_test.dart") && hasTestDirectory;
-    if (!isTestFile) return lenses;
+    if (!includeTests || !isDartCodeTestFile(uri)) return lenses;
 
     const visitor = new TestOutlineVisitor();
     visitor.visit(outline);
@@ -421,12 +423,18 @@ export function createTermuxCodeLensExtension(options: CodeLensOptions): any {
         }
       }
 
-      async waitForOutline(uri: string, doc: any, requestId: number, revision: number): Promise<any | null> {
+      async waitForOutline(
+        uri: string,
+        doc: any,
+        requestId: number,
+        revision: number,
+        requireMatchingLength: boolean,
+      ): Promise<any | null> {
         const deadline = Date.now() + 5000;
         while (!this.destroyed && requestId === this.requestId && revision === this.revision) {
           const outline = options.getOutline(uri);
           const end = outline?.range?.end ? validPosition(doc, outline.range.end) : null;
-          if (outline && end === doc.length) return outline;
+          if (outline && (!requireMatchingLength || end === doc.length)) return outline;
           if (Date.now() >= deadline) break;
           await new Promise(resolve => setTimeout(resolve, 50));
         }
@@ -492,21 +500,36 @@ export function createTermuxCodeLensExtension(options: CodeLensOptions): any {
               options.getDocumentUri(this.editor) !== uri ||
               this.findClient(uri) !== client) return;
 
-          // Match Dart-Code's FileTracker: wait for the matching Outline rather
-          // than rendering once and silently losing CodeLens when the notification
-          // arrives after the first editor update.
-          const outline = await this.waitForOutline(uri, snapshotDoc, requestId, snapshotRevision);
+          // MainCodeLensProvider uses waitForOutline() and does not require
+          // a length match. TestCodeLensProvider independently waits for an
+          // Outline whose end offset matches the current document exactly.
+          const outline = await this.waitForOutline(uri, snapshotDoc, requestId, snapshotRevision, false);
           if (this.destroyed || requestId !== this.requestId ||
               snapshotRevision !== this.revision ||
               options.getDocumentUri(this.editor) !== uri) return;
-          items = items.concat(buildOutlineCodeLenses(snapshotDoc, uri, outline));
-          const decorations = buildDecorations(snapshotDoc, items, (command, args) =>
+          const baseItems = items.concat(buildOutlineCodeLenses(uri, outline, false));
+          const createDecorations = (lenses: LspCodeLens[]) => buildDecorations(snapshotDoc, lenses, (command, args) =>
             command.startsWith("termuxRuntime.")
               ? options.executeLocalCommand(command, args)
               : this.execute(command, args));
-          if (decorations == null) return;
-          this.editor.dispatch({ effects: setDecorations.of(decorations) });
+          const baseDecorations = createDecorations(baseItems);
+          if (baseDecorations == null) return;
+          this.editor.dispatch({ effects: setDecorations.of(baseDecorations) });
           this.lastClient = client;
+
+          if (isDartCodeTestFile(uri)) {
+            const testOutline = await this.waitForOutline(uri, snapshotDoc, requestId, snapshotRevision, true);
+            if (this.destroyed || requestId !== this.requestId ||
+                snapshotRevision !== this.revision ||
+                options.getDocumentUri(this.editor) !== uri) return;
+            if (testOutline) {
+              const testItems = items.concat(buildOutlineCodeLenses(uri, testOutline, true));
+              const testDecorations = createDecorations(testItems);
+              if (testDecorations != null) {
+                this.editor.dispatch({ effects: setDecorations.of(testDecorations) });
+              }
+            }
+          }
         } catch (error) {
           retry = true;
           console.warn("[Termux Runtime] Dart CodeLens request failed", {

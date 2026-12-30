@@ -1,3 +1,8 @@
+## 0.1.164
+
+- Separate main and test Outline readiness to match Dart-Code's providers: main Run waits for any Outline, while test Run waits for an Outline matching the current document length.
+- Render main CodeLens immediately while waiting for a fresh test Outline, preventing test-file startup latency from hiding the main entry point.
+
 ## 0.1.163
 
 - Match Dart-Code's default test-file eligibility rules: only `_test.dart` files under `test`, `integration_test`, or `test_driver` receive test CodeLens.
