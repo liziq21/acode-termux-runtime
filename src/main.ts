@@ -7,6 +7,7 @@ import { getTermuxPathForUri, isActiveDartEditorDocument, registerTermuxDartServ
 import { getDstermStoredToken, hasDstermSecretStorage, initializeDstermSecretStorage, setDstermRuntimeOptions } from "./dstermClient";
 import { openDstermTerminal, stopAllDstermTerminals } from "./dstermTerminal";
 import { registerCodeActionsCommand } from "./codeActionsShortcut";
+import { registerDartNavigationCommands } from "./dartNavigationCommands";
 import type { DstermTerminalSettings } from "./dstermTerminal";
 
 type SidebarAppsApi = {
@@ -178,6 +179,7 @@ class AcodePlugin {
   stopDartFormatter: (() => void) | null = null;
   stopFlutterIcons: (() => void) | null = null;
   stopCodeActionsCommand: (() => void) | null = null;
+  stopDartNavigationCommands: (() => void) | null = null;
   debugConsole: ReturnType<typeof createDebugConsole> | null = null;
   sidebarApps: SidebarAppsApi | null = null;
 
@@ -225,6 +227,7 @@ class AcodePlugin {
     setRuntimeUi({ toast, alert, select });
     applyDstermSettings();
     registerTermuxDartServer(lsp);
+    this.stopDartNavigationCommands = registerDartNavigationCommands(lsp);
     this.stopCodeActionsCommand = registerCodeActionsCommand();
     // Acode may restore the previous editor after plugin initialization.
     // restartLsp() is a no-op while the active file is still loading, so wait
@@ -253,6 +256,8 @@ class AcodePlugin {
     this.stopDartFormatter = null;
     this.stopFlutterIcons?.();
     this.stopFlutterIcons = null;
+    this.stopDartNavigationCommands?.();
+    this.stopDartNavigationCommands = null;
     this.stopCodeActionsCommand?.();
     this.stopCodeActionsCommand = null;
     await stopAllDstermTerminals();

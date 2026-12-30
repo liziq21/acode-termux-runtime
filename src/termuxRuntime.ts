@@ -374,6 +374,11 @@ async function navigateToDartLocation(location: any, lsp: LspApi, rootSafUri: st
   return true;
 }
 
+/** Navigate using the same URI conversion and Acode workspace path as Dart server commands. */
+export async function navigateToDartLocationFromCommand(location: any, lsp: LspApi): Promise<boolean> {
+  return navigateToDartLocation(location, lsp, findTermuxSafRoot(location?.uri));
+}
+
 async function handleDartShowMessageRequest(params: any): Promise<any | null> {
   const message = typeof params?.message === "string" ? params.message : "";
   const actions = Array.isArray(params?.actions) ? params.actions : [];

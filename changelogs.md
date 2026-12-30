@@ -1,3 +1,8 @@
+## 0.1.151
+
+- Add Dart-Code-compatible navigation commands for Go to Super, Go to Imports, Go to Augmented, and Go to Augmentation using Dart Analysis Server's documented custom LSP requests.
+- Synchronize the active document before each position-sensitive request, reuse the existing Termux URI navigation path, and let users choose among multiple Import targets.
+
 ## 0.1.150
 
 - Align Dart Analysis Server client capabilities with current Dart-Code by advertising experimental closing-label support while retaining the legacy initialization option.
