@@ -9,7 +9,13 @@ type CommandsApi = {
   removeCommand(name: string): void;
 };
 type FsEntry = { name?: string; url?: string; isDirectory?: boolean; isFile?: boolean };
-type AcodeFs = { exists(): Promise<boolean>; lsDir?(): Promise<FsEntry[]> };
+type AcodeFs = {
+  exists(): Promise<boolean>;
+  lsDir?(): Promise<FsEntry[]>;
+  readFile?(encoding?: string): Promise<string | ArrayBuffer>;
+  createDirectory?(name: string): Promise<string>;
+  createFile?(name: string, content: string): Promise<string>;
+};
 export type DartTestFileMappings = Record<string, string | string[]>;
 type ParsedPattern = { body: string; globstar: boolean };
 type Captures = { prefix?: string; dir?: string; name?: string };
@@ -19,6 +25,7 @@ type DirectionState = { best?: RuleMatch; candidates: string[]; searchNames: str
 
 const GO_COMMAND = "dart.goToTestOrImplementationFile";
 const FIND_COMMAND = "dart.findTestOrImplementationFile";
+const GO_TO_TESTS_COMMAND = "dart.goToTests";
 const MAX_SCAN_ENTRIES = 2500;
 const MAX_SCAN_DEPTH = 12;
 const DEFAULT_MAPPINGS: DartTestFileMappings = {
@@ -279,8 +286,139 @@ async function selectTarget(paths: string[]): Promise<string | null> {
   const index = Number.parseInt(String(chosen), 10);
   return Number.isInteger(index) && index >= 0 && index < paths.length ? paths[index] : null;
 }
+function safeProjectPath(root: string, relativePath: string): string | null {
+  const segments: string[] = [];
+  for (const segment of relativePath.replace(/\\/g, "/").split("/")) {
+    if (!segment || segment === ".") continue;
+    if (segment === "..") {
+      if (!segments.length) return null;
+      segments.pop();
+    } else segments.push(segment);
+  }
+  const result = root.replace(/\\/+$/, "") + "/" + segments.join("/");
+  return segments.length && isInside(root, result) ? result : null;
+}
+async function ensureDirectory(path: string, fsFactory: (uri: string) => Promise<AcodeFs>): Promise<void> {
+  if (await (await fsFactory(fileUri(path))).exists()) return;
+  const parent = dirname(path);
+  if (parent === path) throw new Error("Cannot create a directory above filesystem root.");
+  await ensureDirectory(parent, fsFactory);
+  const parentFs = await fsFactory(fileUri(parent));
+  if (typeof parentFs.createDirectory !== "function") throw new Error("Acode File System API does not support createDirectory().");
+  await parentFs.createDirectory(basename(path));
+}
+function escapeDartString(value: string): string {
+  return value.replace(/\\/g, "\\\\").replace(/'/g, "\\'").replace(/\$/g, "\\$");
+}
+function defaultTestFileContents(isFlutterProject: boolean, testName: string): { contents: string; selectionOffset: number; selectionLength: number } {
+  const placeholder = "// TODO: Implement test";
+  const escapedName = escapeDartString(testName);
+  const contents = (isFlutterProject ? `
+import 'package:flutter_test/flutter_test.dart';
+
+void main() {
+  testWidgets('${escapedName} ...', (tester) async {
+    ${placeholder}
+  });
+}
+` : `
+import 'package:test/test.dart';
+
+void main() {
+  test('${escapedName} ...', () async {
+    ${placeholder}
+  });
+}
+`).trim();
+  return { contents, selectionOffset: contents.indexOf(placeholder), selectionLength: placeholder.length };
+}
+async function isFlutterProject(root: string, fsFactory: (uri: string) => Promise<AcodeFs>): Promise<boolean> {
+  try {
+    const file = await fsFactory(fileUri(root + "/pubspec.yaml"));
+    const text = await file.readFile?.("utf8");
+    if (typeof text !== "string") return false;
+    return /(?:^|\\n)dependencies:\\s*(?:\\n[^\\n]*)*?\\n\\s{2}flutter:\\s*\\n\\s{4}sdk:\\s*flutter(?:\\s|$)/m.test(text);
+  } catch { return false; }
+}
+async function openTarget(path: string, lsp: any): Promise<boolean> {
+  const location = {
+    uri: fileUri(path),
+    range: { start: { line: 0, character: 0 }, end: { line: 0, character: 0 } },
+  };
+  return navigateToDartLocationFromCommand(location, lsp);
+}
+async function createMappedTestFile(
+  sourcePath: string, targetPath: string, root: string,
+  fsFactory: (uri: string) => Promise<AcodeFs>, lsp: any,
+): Promise<boolean> {
+  if (!isInside(root, targetPath) || targetPath === root) {
+    notifyRuntime("映射目标超出当前 Dart package，已阻止创建。", 6000);
+    return false;
+  }
+  const confirm = (globalThis as any).acode?.require?.("confirm") as
+    | ((title: string, message: string) => Promise<boolean>)
+    | undefined;
+  if (typeof confirm !== "function") {
+    notifyRuntime("当前 Acode 版本不支持创建确认对话框，未创建测试文件。");
+    return false;
+  }
+  const relative = targetPath.slice(root.replace(/\\/+$/, "").length + 1);
+  const accepted = await confirm("Create Dart Test File", `Would you like to create a test file at ${relative}?`);
+  if (!accepted) return false;
+
+  const targetFs = await fsFactory(fileUri(targetPath));
+  if (await targetFs.exists()) return openTarget(targetPath, lsp);
+  await ensureDirectory(dirname(targetPath), fsFactory);
+  const parentFs = await fsFactory(fileUri(dirname(targetPath)));
+  if (typeof parentFs.createFile !== "function") throw new Error("Acode File System API does not support createFile().");
+  const isFlutter = await isFlutterProject(root, fsFactory);
+  const sourceName = basename(sourcePath).replace(/\\.dart$/i, "").replace(/_/g, " ");
+  const template = defaultTestFileContents(isFlutter, sourceName);
+  await parentFs.createFile(basename(targetPath), template.contents);
+
+  if (!await openTarget(targetPath, lsp)) {
+    notifyRuntime("测试文件已创建，但 Acode 无法自动打开它。", 7000);
+    return false;
+  }
+  const manager = (globalThis as any).editorManager;
+  const view = manager?.editor;
+  if (view?.state?.doc && typeof view.dispatch === "function") {
+    const start = Math.min(template.selectionOffset, view.state.doc.length);
+    const end = Math.min(start + template.selectionLength, view.state.doc.length);
+    view.dispatch({ selection: { anchor: start, head: end }, scrollIntoView: true });
+    view.focus?.();
+  }
+  notifyRuntime("测试文件已创建。", 3000);
+  return true;
+}
+async function browseForDartFile(root: string, lsp: any): Promise<void> {
+  const browser = (globalThis as any).acode?.require?.("fileBrowser") as
+    | ((mode: "file" | "folder" | "both", info: string, doesOpenLast?: boolean, defaultDir?: Array<{ name: string; url: string }>) => Promise<{ type: string; url: string; name: string }>)
+    | undefined;
+  if (typeof browser !== "function") {
+    notifyRuntime("当前 Acode 版本不支持文件浏览器。");
+    return;
+  }
+  try {
+    const selected = await browser("file", "选择对应的 Dart 测试文件或实现文件", false, [
+      { name: basename(root), url: root },
+    ]);
+    if (!selected || selected.type !== "file" || !selected.url) return;
+    const selectedPath = selected.url.startsWith("file://")
+      ? getTermuxPathForUri(selected.url)
+      : getTermuxPathForUri(selected.url) ?? selected.url;
+    if (!selectedPath || !selectedPath.endsWith(".dart")) {
+      notifyRuntime("请选择一个可访问的 Dart 文件。");
+      return;
+    }
+    if (!await openTarget(selectedPath, lsp)) notifyRuntime("Acode 无法打开所选 Dart 文件。");
+  } catch {
+    // The Acode File Browser rejects its promise when the user cancels.
+  }
+}
 async function runNavigation(
-  lsp: any, findAll: boolean, providedView: any, getMappings: () => DartTestFileMappings,
+  lsp: any, mode: "go" | "find" | "goToTests", providedView: any,
+  getMappings: () => DartTestFileMappings,
 ): Promise<void> {
   const manager = (globalThis as any).editorManager;
   const file = manager?.activePane?.activeFile ?? manager?.activeFile;
@@ -308,43 +446,47 @@ async function runNavigation(
     if (!resolution.candidates.length && !resolution.searchNames.length) {
       notifyRuntime("当前文件不匹配 dart.testFileMappings 中的任何规则。"); return;
     }
-    let candidates: string[] = [];
-    if (findAll) {
-      for (const path of resolution.candidates) {
-        try { if (await (await fsFactory(fileUri(path))).exists()) candidates.push(path); }
-        catch { /* Continue through remaining mapped candidates. */ }
+    const safeCandidates = resolution.candidates
+      .map(path => safeProjectPath(root, path.slice(root.replace(/\\/+$/, "").length + 1)))
+      .filter((path): path is string => !!path && path !== filePath);
+    const candidates: string[] = [];
+    for (const path of safeCandidates) {
+      try { if (await (await fsFactory(fileUri(path))).exists()) candidates.push(path); }
+      catch { /* Continue through remaining mappings. */ }
+    }
+
+    if (mode === "go" || mode === "goToTests") {
+      if (candidates.length) {
+        if (await openTarget(candidates[0], lsp)) return;
+        notifyRuntime("Acode 无法打开测试/实现文件。");
+        return;
       }
-      if (!candidates.length) {
-        const names = new Set(resolution.searchNames);
-        if (names.size) candidates.push(...await collectMatchingFiles([root], names, fsFactory));
+      // A test without an implementation must never cause an implementation file to be created.
+      if (resolution.isTest) {
+        notifyRuntime("没有找到对应的实现文件。");
+        return;
       }
-    } else {
-      for (const path of resolution.candidates) {
-        try {
-          if (await (await fsFactory(fileUri(path))).exists()) {
-            const location = {
-              uri: fileUri(path),
-              range: { start: { line: 0, character: 0 }, end: { line: 0, character: 0 } },
-            };
-            if (!await navigateToDartLocationFromCommand(location, lsp)) notifyRuntime("Acode 无法打开测试/实现文件。");
-            return;
-          }
-        } catch { /* Continue through lower-priority mappings. */ }
+      const firstCandidate = safeCandidates[0];
+      if (!firstCandidate) {
+        notifyRuntime("映射规则无法生成完整目标路径，无法自动创建。请使用 Find 命令搜索。");
+        return;
       }
-      notifyRuntime("对应文件不存在。可使用 Dart: Find Test/Implementation File 搜索。");
+      await createMappedTestFile(filePath, firstCandidate, root, fsFactory, lsp);
       return;
     }
-    candidates = [...new Set(candidates)].filter(path => path !== filePath);
-    const targetPath = await selectTarget(candidates);
-    if (!targetPath) {
-      notifyRuntime("没有找到匹配的测试/实现文件。");
+
+    let findCandidates = [...candidates];
+    if (!findCandidates.length) {
+      const names = new Set(resolution.searchNames);
+      if (names.size) findCandidates = await collectMatchingFiles([root], names, fsFactory);
+    }
+    findCandidates = [...new Set(findCandidates)].filter(path => path !== filePath && path.endsWith(".dart"));
+    if (findCandidates.length) {
+      const targetPath = await selectTarget(findCandidates);
+      if (targetPath && !await openTarget(targetPath, lsp)) notifyRuntime("Acode 无法打开测试/实现文件。");
       return;
     }
-    const location = {
-      uri: fileUri(targetPath),
-      range: { start: { line: 0, character: 0 }, end: { line: 0, character: 0 } },
-    };
-    if (!await navigateToDartLocationFromCommand(location, lsp)) notifyRuntime("Acode 无法打开测试/实现文件。");
+    await browseForDartFile(root, lsp);
   } catch (error) {
     console.error("[Termux Runtime] Test/implementation navigation failed", error);
     notifyRuntime(error instanceof Error ? `测试/实现文件导航失败：${error.message}` : "测试/实现文件导航失败。", 7000);
@@ -359,14 +501,18 @@ export function registerDartTestNavigationCommands(
   }
   commands.addCommand({
     name: GO_COMMAND, description: "Dart: Go to Test/Implementation File",
-    exec: view => { void runNavigation(lsp, false, view, getMappings); },
+    exec: view => { void runNavigation(lsp, "go", view, getMappings); },
   });
   commands.addCommand({
     name: FIND_COMMAND, description: "Dart: Find Test/Implementation File",
-    exec: view => { void runNavigation(lsp, true, view, getMappings); },
+    exec: view => { void runNavigation(lsp, "find", view, getMappings); },
+  });
+  commands.addCommand({
+    name: GO_TO_TESTS_COMMAND, description: "Dart: Go to Tests",
+    exec: view => { void runNavigation(lsp, "goToTests", view, getMappings); },
   });
   return () => {
-    for (const name of [GO_COMMAND, FIND_COMMAND]) {
+    for (const name of [GO_COMMAND, FIND_COMMAND, GO_TO_TESTS_COMMAND]) {
       try { commands.removeCommand(name); }
       catch (error) { console.warn("[Termux Runtime] Could not unregister Dart test navigation command", { name, error }); }
     }

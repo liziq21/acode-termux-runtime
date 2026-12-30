@@ -1,3 +1,11 @@
+## 0.1.191
+
+- Complete Dart test navigation workflows: Go to Test/Implementation now creates a missing mapped test after explicit confirmation.
+- Add Dart: Go to Tests command as a direct test-navigation entry point.
+- Generate official-style Dart or Flutter test templates and select the TODO implementation placeholder after opening the new file.
+- Create missing mapped parent directories safely through Acode's File System API.
+- Find Test/Implementation now falls back to Acode's native File Browser when mapped filename search finds no result.
+
 ## 0.1.190
 
 - Replace hard-coded test/implementation path conversion with a Dart-Code-style bidirectional test-file mapping resolver.
