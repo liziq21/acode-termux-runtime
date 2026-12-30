@@ -1,0 +1,320 @@
+import { DstermClient, getDstermRuntimeOptions } from "./dstermClient";
+import { getTermuxPathForUri, isActiveDartEditorDocument } from "./termuxRuntime";
+
+type Logger = {
+  info(scope: string, ...values: unknown[]): void;
+  warn(scope: string, ...values: unknown[]): void;
+  error(scope: string, ...values: unknown[]): void;
+};
+type SidebarAppsApi = {
+  add(icon: string, id: string, title: string, init: (container: HTMLElement) => void, prepend: boolean, onSelected: (container: HTMLElement) => void): void;
+  remove(id: string): void;
+};
+type CommandsApi = {
+  addCommand(descriptor: { name: string; description: string; exec: () => boolean | void }): void;
+  removeCommand(name: string): void;
+};
+
+const SIDEBAR_ID = "termux-widget-preview";
+const COMMAND_ID = "termuxRuntime.showWidgetPreview";
+const START_COMMAND = "flutter widget-preview start --machine --web-server";
+const START_TIMEOUT_MS = 90_000;
+
+type PreviewNotification = { event?: unknown; params?: Record<string, unknown> };
+
+function activeProjectDirectory(): string | null {
+  const manager = (globalThis as any).editorManager;
+  const file = manager?.activePane?.activeFile ?? manager?.activeFile;
+  const uri = file?.uri ?? file?.file?.uri ?? file?.fileUri;
+  if (typeof uri !== "string") return null;
+  const path = getTermuxPathForUri(uri);
+  if (!path || !path.startsWith("/")) return null;
+  return path.slice(0, Math.max(1, path.lastIndexOf("/")));
+}
+
+function validatePreviewUrl(value: unknown): string {
+  if (typeof value !== "string") throw new Error("Flutter Widget Preview 没有返回预览地址。");
+  let url: URL;
+  try { url = new URL(value); } catch { throw new Error("Flutter Widget Preview 返回了无效 URL。"); }
+  if (url.protocol !== "http:" || !["127.0.0.1", "localhost", "[::1]"].includes(url.hostname) ||
+      url.username || url.password || url.search || url.hash) {
+    throw new Error("预览服务地址不是受支持的本机 HTTP 地址，已拒绝加载。");
+  }
+  return url.toString();
+}
+
+/**
+ * Acode-side lifecycle owner for Flutter's official Widget Preview CLI.
+ * The renderer and preview discovery remain owned by Flutter; this class only
+ * starts the CLI in Termux and embeds its loopback web server.
+ */
+export class FlutterWidgetPreview {
+  private container: HTMLElement | undefined;
+  private frame: HTMLIFrameElement | undefined;
+  private status: HTMLElement | undefined;
+  private startButton: HTMLButtonElement | undefined;
+  private stopButton: HTMLButtonElement | undefined;
+  private client: DstermClient | undefined;
+  private terminalPid: number | undefined;
+  private socket: WebSocket | undefined;
+  private startupTimer: ReturnType<typeof setTimeout> | undefined;
+  private disposed = false;
+  private starting = false;
+  private generation = 0;
+  private commandSent = false;
+  private previewStarted = false;
+  private outputBuffer = "";
+  private outputTail = "";
+
+  constructor(private readonly apps: SidebarAppsApi, private readonly logger: Logger) {
+    this.apps.add("icon visibility", SIDEBAR_ID, "Widget Preview",
+      container => this.initializeView(container), false,
+      container => {
+        this.container = container;
+        if (!this.previewStarted && !this.starting) this.setStatus("打开 Flutter 项目后，点击“启动预览”。");
+      });
+    const commands = acode.require("commands") as CommandsApi;
+    commands.addCommand({
+      name: COMMAND_ID,
+      description: "Flutter: Show Widget Preview",
+      exec: () => { void this.start(); return true; },
+    });
+  }
+
+  private initializeView(container: HTMLElement): void {
+    this.container = container;
+    container.replaceChildren();
+    const root = document.createElement("div");
+    root.style.cssText = "height:100%;min-height:240px;display:flex;flex-direction:column;gap:8px;padding:10px;box-sizing:border-box;";
+    const toolbar = document.createElement("div");
+    toolbar.style.cssText = "display:flex;gap:8px;align-items:center;flex-wrap:wrap;";
+    const start = document.createElement("button");
+    start.type = "button";
+    start.textContent = "启动预览";
+    start.className = "btn";
+    start.addEventListener("click", () => { void this.start(); });
+    const stop = document.createElement("button");
+    stop.type = "button";
+    stop.textContent = "停止";
+    stop.className = "btn";
+    stop.disabled = true;
+    stop.addEventListener("click", () => { void this.stop(); });
+    const status = document.createElement("div");
+    status.setAttribute("role", "status");
+    status.style.cssText = "font-size:12px;opacity:.8;overflow-wrap:anywhere;";
+    status.textContent = "打开 Flutter 项目后，点击“启动预览”。";
+    const frame = document.createElement("iframe");
+    frame.title = "Flutter Widget Preview";
+    frame.style.cssText = "border:0;flex:1;min-height:180px;width:100%;background:var(--background-color,transparent);";
+    frame.referrerPolicy = "no-referrer";
+    frame.setAttribute("sandbox", "allow-scripts allow-same-origin allow-forms allow-pointer-lock");
+    frame.hidden = true;
+    toolbar.append(start, stop);
+    root.append(toolbar, status, frame);
+    container.append(root);
+    this.startButton = start;
+    this.stopButton = stop;
+    this.status = status;
+    this.frame = frame;
+  }
+
+  private setStatus(message: string): void {
+    if (this.status) this.status.textContent = message;
+  }
+
+  private setBusy(busy: boolean): void {
+    if (this.startButton) this.startButton.disabled = busy;
+    if (this.stopButton) this.stopButton.disabled = !busy;
+  }
+
+  async start(): Promise<void> {
+    if (this.disposed || this.starting || this.previewStarted) return;
+    if (!isActiveDartEditorDocument()) {
+      this.setStatus("请先打开 Flutter 项目中的 Dart 文件。");
+      return;
+    }
+    const cwd = activeProjectDirectory();
+    if (!cwd) {
+      this.setStatus("无法将当前文件映射到 Termux 路径。请从 Termux SAF 或共享存储打开项目。");
+      return;
+    }
+    const options = getDstermRuntimeOptions();
+    if (!options) {
+      this.setStatus("DSTerm 尚未配置。请先在 Termux Runtime 插件设置中配置连接。");
+      return;
+    }
+
+    const generation = ++this.generation;
+    this.starting = true;
+    this.commandSent = false;
+    this.outputBuffer = "";
+    this.outputTail = "";
+    this.setBusy(true);
+    this.setStatus("正在连接 Termux 并启动 Flutter Widget Preview…");
+    const client = new DstermClient(options);
+    this.client = client;
+
+    try {
+      const status = await client.getStatus();
+      if (status.status !== "OK") throw new Error("DSTerm 当前不可用。");
+      const pid = await client.createTerminal(120, 40, cwd);
+      if (this.disposed || generation !== this.generation) {
+        await client.terminateTerminal(pid).catch(() => undefined);
+        return;
+      }
+      this.terminalPid = pid;
+      const ticket = await client.createTerminalTicket(pid);
+      const base = new URL(client.baseUrl);
+      base.protocol = "ws:";
+      base.pathname = "/terminals/" + pid;
+      base.search = "?ticket=" + encodeURIComponent(ticket);
+      const socket = new WebSocket(base.toString());
+      this.socket = socket;
+      socket.binaryType = "arraybuffer";
+
+      await new Promise<void>((resolve, reject) => {
+        const timer = setTimeout(() => reject(new Error("连接 Termux 预览终端超时。")), 15_000);
+        socket.addEventListener("open", () => {
+          clearTimeout(timer);
+          // Fish may wait for the terminal's primary device-attributes response
+          // before emitting its first prompt marker.
+          socket.send(new TextEncoder().encode("\x1b[?1;2c"));
+          resolve();
+        }, { once: true });
+        socket.addEventListener("error", () => {
+          clearTimeout(timer);
+          reject(new Error("无法建立 DSTerm 预览 WebSocket。"));
+        }, { once: true });
+      });
+
+      socket.addEventListener("message", event => {
+        if (this.disposed || generation !== this.generation) return;
+        if (typeof event.data === "string") {
+          let control: Record<string, unknown> | undefined;
+          try { control = JSON.parse(event.data) as Record<string, unknown>; } catch { /* PTY text */ }
+          if (control?.type === "command_exit") {
+            if (!this.commandSent) {
+              this.commandSent = true;
+              socket.send(new TextEncoder().encode(START_COMMAND + "\r"));
+              this.setStatus("Flutter Widget Preview 正在编译并启动…");
+            } else if (!this.previewStarted) {
+              this.fail(new Error(this.outputTail.trim() || "Flutter Widget Preview 在启动完成前退出。"), generation);
+            }
+            return;
+          }
+          if (control?.type === "exit") {
+            this.fail(new Error("Termux 预览终端已退出。"), generation);
+            return;
+          }
+          this.consumeOutput(event.data, generation);
+        } else if (event.data instanceof ArrayBuffer) {
+          this.consumeOutput(new TextDecoder().decode(event.data), generation);
+        } else if (event.data instanceof Blob) {
+          void event.data.text().then(text => this.consumeOutput(text, generation));
+        }
+      });
+      socket.addEventListener("close", () => {
+        if (!this.disposed && generation === this.generation && !this.previewStarted) {
+          this.fail(new Error("Termux 预览连接意外关闭。"), generation);
+        }
+      });
+      this.startupTimer = setTimeout(() => {
+        if (!this.previewStarted) this.fail(new Error("等待 Flutter Widget Preview 启动超过 90 秒。"), generation);
+      }, START_TIMEOUT_MS);
+      this.logger.info("widget-preview", "started preview PTY", { cwd, pid });
+    } catch (error) {
+      this.fail(error instanceof Error ? error : new Error(String(error)), generation);
+    }
+  }
+
+  private consumeOutput(chunk: string, generation: number): void {
+    this.outputTail = (this.outputTail + chunk).slice(-6000);
+    this.outputBuffer += chunk;
+    if (this.outputBuffer.length > 128 * 1024) this.outputBuffer = this.outputBuffer.slice(-64 * 1024);
+    const lines = this.outputBuffer.split(/\r?\n/);
+    this.outputBuffer = lines.pop() ?? "";
+    for (const line of lines) {
+      const candidate = line.trim();
+      if (!candidate.startsWith("[{") || !candidate.endsWith("}]")) continue;
+      try {
+        const notifications = JSON.parse(candidate) as PreviewNotification[];
+        if (!Array.isArray(notifications)) continue;
+        for (const notification of notifications) {
+          if (notification?.event === "widget_preview.started") {
+            const url = validatePreviewUrl(notification.params?.url);
+            this.showPreview(url, generation);
+          }
+        }
+      } catch (error) {
+        this.logger.warn("widget-preview", "ignored an invalid Flutter machine notification", error);
+      }
+    }
+  }
+
+  private showPreview(url: string, generation: number): void {
+    if (this.disposed || generation !== this.generation) return;
+    if (this.startupTimer) clearTimeout(this.startupTimer);
+    this.startupTimer = undefined;
+    this.previewStarted = true;
+    this.starting = false;
+    if (this.frame) {
+      this.frame.src = url;
+      this.frame.hidden = false;
+    }
+    this.setBusy(true);
+    this.setStatus("预览服务已启动：" + url);
+    this.logger.info("widget-preview", "Flutter Widget Preview is ready", { url });
+  }
+
+  private fail(error: Error, generation: number): void {
+    if (this.disposed || generation !== this.generation) return;
+    if (this.startupTimer) clearTimeout(this.startupTimer);
+    this.startupTimer = undefined;
+    this.starting = false;
+    this.previewStarted = false;
+    this.setBusy(false);
+    this.setStatus("预览启动失败：" + error.message);
+    this.logger.error("widget-preview", "Flutter Widget Preview startup failed", error);
+    void this.cleanupSession();
+  }
+
+  async stop(): Promise<void> {
+    ++this.generation;
+    this.starting = false;
+    this.previewStarted = false;
+    if (this.startupTimer) clearTimeout(this.startupTimer);
+    this.startupTimer = undefined;
+    if (this.frame) {
+      this.frame.src = "about:blank";
+      this.frame.hidden = true;
+    }
+    this.setBusy(false);
+    this.setStatus("预览已停止。");
+    await this.cleanupSession();
+  }
+
+  private async cleanupSession(): Promise<void> {
+    const socket = this.socket;
+    this.socket = undefined;
+    try { socket?.close(1000, "widget-preview-stop"); } catch { /* already closed */ }
+    const pid = this.terminalPid;
+    this.terminalPid = undefined;
+    const client = this.client;
+    this.client = undefined;
+    if (pid !== undefined && client) {
+      try { await client.terminateTerminal(pid); }
+      catch (error) { this.logger.warn("widget-preview", "could not terminate preview PTY", error); }
+    }
+  }
+
+  dispose(): void {
+    this.disposed = true;
+    void this.stop();
+    try { (acode.require("commands") as CommandsApi).removeCommand(COMMAND_ID); } catch { /* unloading */ }
+    try { this.apps.remove(SIDEBAR_ID); } catch { /* unloading */ }
+  }
+}
+
+export function registerFlutterWidgetPreview(apps: SidebarAppsApi, logger: Logger): FlutterWidgetPreview {
+  return new FlutterWidgetPreview(apps, logger);
+}
