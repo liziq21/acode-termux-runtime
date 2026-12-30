@@ -311,7 +311,10 @@ async function runNavigation(
     }
     let candidates: string[] = [];
     if (findAll) {
-      candidates = resolution.candidates.filter(async path => await (await fsFactory(fileUri(path))).exists());
+      for (const path of resolution.candidates) {
+        try { if (await (await fsFactory(fileUri(path))).exists()) candidates.push(path); }
+        catch { /* Continue through remaining mapped candidates. */ }
+      }
       const searchRoots = resolution.isTest
         ? [root + "/lib"]
         : [root + "/test", root + "/integration_test", root + "/test_driver"];
