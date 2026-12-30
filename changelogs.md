@@ -1,3 +1,7 @@
+## 0.1.172
+
+- Correct the Outline waiter's generic typing after the initial 0.1.171 CI typecheck caught a compile-time error.
+
 ## 0.1.171
 
 - Correct CodeLens block-widget side association so each lens belongs to its declaration line, not the preceding line.
