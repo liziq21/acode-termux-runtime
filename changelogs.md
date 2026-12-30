@@ -1,3 +1,11 @@
+## 0.1.129
+
+- Add Dart-Code-compatible Closing Labels using Dart Analysis Server's `dart/textDocument/publishClosingLabels` notification and the modern `experimental.closingLabels` capability.
+- Keep the legacy `initializationOptions.closingLabels` flag for compatibility with older Dart SDK versions.
+- Render labels as lightweight CodeMirror decorations; clear stale positions on document edits and validate server ranges before display.
+- Keep all Dart syntax and semantic analysis in Dart Analysis Server; the plugin only adapts server-provided labels to Acode's editor.
+- Bump plugin, package, and lockfile versions together.
+
 ## 0.1.128
 
 - Remove the project-wide initial-analysis and analyzing-state gate from Dart formatting. Formatting is a standard LSP request and must not depend on observing analyzer progress notifications.
