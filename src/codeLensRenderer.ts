@@ -11,6 +11,8 @@ type CodeLensOptions = {
   getOutline: (uri: string) => any | null;
   subscribeOutline: (listener: (uri: string) => void) => () => void;
   executeLocalCommand: (command: string, args: unknown[]) => Promise<void>;
+  onCommandStart?: (title: string) => void;
+  onCommandError?: (error: unknown) => void;
   serverId?: string;
 };
 
@@ -83,11 +85,13 @@ export function createTermuxCodeLensExtension(options: CodeLensOptions): any {
         event.preventDefault();
         event.stopPropagation();
         button.disabled = true;
+        options.onCommandStart?.(this.title);
         void this.execute(this.command, this.args).catch(error => {
           console.error("[Termux Runtime] CodeLens command failed", {
             command: this.command,
             error: error instanceof Error ? error.message : String(error),
           });
+          options.onCommandError?.(error);
         }).finally(() => {
           if (button.isConnected) button.disabled = false;
         });
@@ -159,14 +163,23 @@ export function createTermuxCodeLensExtension(options: CodeLensOptions): any {
 
     const lenses: LspCodeLens[] = [];
     const children = Array.isArray(outline.children) ? outline.children : [];
-    const main = children.find((node: any) =>
-      node?.element?.kind === "FUNCTION" && node.element.name === "main");
-    if (main?.codeRange?.start) {
-      lenses.push({
-        range: { start: main.codeRange.start, end: main.codeRange.end ?? main.codeRange.start },
-        command: { title: "Run", command: "termuxRuntime.runMain", arguments: [{ uri }] },
-      });
-    }
+    const visitMain = (node: any): void => {
+      const element = node?.element;
+      const name = typeof element?.name === "string" ? element.name.trim() : "";
+      if (element?.kind === "FUNCTION" && /^main(?:\\s*\\(.*\\))?$/.test(name)) {
+        // Analysis Server versions expose the executable span as codeRange;
+        // tolerate the standard Outline range when that optional span is absent.
+        const range = node.codeRange ?? node.range;
+        if (range?.start) {
+          lenses.push({
+            range: { start: range.start, end: range.end ?? range.start },
+            command: { title: "Run", command: "termuxRuntime.runMain", arguments: [{ uri }] },
+          });
+        }
+      }
+      for (const child of Array.isArray(node?.children) ? node.children : []) visitMain(child);
+    };
+    for (const child of children) visitMain(child);
 
     const filePath = (() => {
       try { return new URL(uri).pathname; } catch { return ""; }
@@ -382,6 +395,8 @@ export function createTermuxCodeLensExtension(options: CodeLensOptions): any {
       },
       ".cm-dart-code-lens": {
         appearance: "none",
+        pointerEvents: "auto",
+        touchAction: "manipulation",
         border: "0",
         borderRadius: "3px",
         background: "transparent",

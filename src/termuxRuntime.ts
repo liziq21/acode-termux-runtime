@@ -1007,6 +1007,11 @@ export function registerTermuxDartServer(lsp: LspApi): void {
       outlineListeners.add(listener);
       return () => outlineListeners.delete(listener);
     },
+    onCommandStart: title => notify(`正在启动：${title}`, 2500),
+    onCommandError: error => notify(
+      error instanceof Error ? `CodeLens 执行失败：${error.message}` : "CodeLens 执行失败，请检查 Acode 控制台。",
+      7000,
+    ),
     executeLocalCommand: async (command, args) => {
       const manager = (globalThis as any).editorManager;
       const activeUri = getDocumentUri(manager?.editor);

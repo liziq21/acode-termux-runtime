@@ -1,3 +1,9 @@
+## 0.1.157
+
+- Make Outline-backed main CodeLens discovery recursive and fall back to the Outline range when an executable code range is unavailable.
+- Show immediate feedback when a Run CodeLens is tapped and surface execution errors in Acode instead of leaving failed actions silent.
+- Explicitly preserve pointer interaction for CodeLens controls in Acode's DOM-backed block widgets.
+
 ## 0.1.156
 
 - Route the main CodeLens in `*_test.dart` files to the package test runner instead of trying to launch the test file as an application.
