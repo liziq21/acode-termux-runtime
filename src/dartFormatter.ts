@@ -1,6 +1,5 @@
 import type { DebugConsole } from "./debugConsole";
 import {
-  getDartAnalysisReadiness,
   getTermuxDocumentUri,
   notifyRuntime,
 } from "./termuxRuntime";
@@ -142,17 +141,10 @@ async function formatActiveDartFile(lsp: LspApi, logs: DebugConsole): Promise<vo
     return;
   }
 
-  const analysisReadiness = getDartAnalysisReadiness(client as object);
-  if (analysisReadiness === "analyzing") {
-    logs.debug("dart-formatter", "Skipped formatting while Dart Analysis Server is analyzing");
-    showSkipNotice("analysis-running", "Dart Analysis Server 正在分析项目，已跳过本次格式化；文件仍会正常保存。");
-    return;
-  }
-  if (analysisReadiness === "awaiting-initial-analysis") {
-    logs.debug("dart-formatter", "Skipped formatting until Dart Analysis Server reports initial analysis completion");
-    showSkipNotice("initial-analysis", "Dart LSP 已连接，但首次项目分析尚未完成，已跳过本次格式化；文件仍会正常保存。");
-    return;
-  }
+  // Match Dart-Code: formatting is a normal LSP request and is not gated on
+  // the analyzer's project-wide initial-analysis progress notification.
+  // Analysis progress is advisory; some clients consume it before extensions
+  // see it, and the server can format documents before a progress end event.
 
   const originalDocument = view.state.doc.toString();
   const requestParams = {
