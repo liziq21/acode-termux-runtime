@@ -660,13 +660,15 @@ export function registerTermuxDartServer(lsp: LspApi): void {
       onlyAnalyzeProjectsWithOpenFiles: false,
     },
     // Acode answers workspace/configuration from this object. Supply Dart-Code-compatible defaults.
-    workspaceConfiguration: {
-      dart: {
-        enableSnippets: true,
-        maxCompletionItems: 1000,
-        documentation: "full",
+    ...({
+      workspaceConfiguration: {
+        dart: {
+          enableSnippets: true,
+          maxCompletionItems: 1000,
+          documentation: "full",
+        },
       },
-    },
+    } as Record<string, unknown>),
     transport: {
       kind: "stdio",
       command: "dart",

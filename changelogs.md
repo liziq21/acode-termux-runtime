@@ -1,3 +1,8 @@
+## 0.1.137
+
+- Preserve Acode's runtime-supported workspaceConfiguration field while remaining compatible with the published LSP type declarations that omit it.
+- Bump plugin, package, and lockfile versions together.
+
 ## 0.1.136
 
 - Refine Flutter UI Guides by removing the duplicate halo stroke and using a single finer, lower-contrast rounded guide layer.
