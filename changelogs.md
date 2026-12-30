@@ -1,3 +1,9 @@
+## 0.1.118
+
+- Keep Code Actions available in Acode's command palette, but handle `Ctrl + Shift + Enter` with capture-phase keyboard listeners instead of the CodeMirror `bindKey` route.
+- Listen on the document and active editor content element to handle physical keyboard events and non-bubbling QuickTools-dispatched events before CodeMirror.
+- Remove shortcut listeners and the command on plugin teardown; no editor keymap entries are installed.
+
 ## 0.1.117
 
 - Add a narrowly scoped `workspace/applyEdit` bridge for Dart code actions: advertise support alongside a handler that validates and applies unversioned text edits targeting only the active Dart document.
