@@ -3,10 +3,10 @@ import { createDebugConsole } from "./debugConsole";
 import { startProjectInspector } from "./projectInspector";
 import { startFlutterIcons, setFlutterIconsInlineEnabled } from "./flutterIcons";
 import { startFormatOnSave, setFormatOnSaveEnabled } from "./formatOnSave";
-import { isActiveDartEditorDocument, registerTermuxDartServer, restartTermuxDartLsp, restartTermuxDartLspWhenReady, setRuntimeUi, unregisterTermuxDartServer } from "./termuxRuntime";
+import { getTermuxPathForUri, isActiveDartEditorDocument, registerTermuxDartServer, restartTermuxDartLsp, restartTermuxDartLspWhenReady, setRuntimeUi, unregisterTermuxDartServer } from "./termuxRuntime";
 import { getDstermStoredToken, hasDstermSecretStorage, initializeDstermSecretStorage, setDstermRuntimeOptions } from "./dstermClient";
-import { DstermTerminalSettings, openDstermTerminal, stopAllDstermTerminals } from "./dstermTerminal";
-import { getTermuxPathForUri } from "./termuxRuntime";
+import { openDstermTerminal, stopAllDstermTerminals } from "./dstermTerminal";
+import type { DstermTerminalSettings } from "./dstermTerminal";
 
 type SidebarAppsApi = {
   add(icon: string, id: string, title: string, initFunction: (container: HTMLElement) => void, prepend: boolean, onSelected: (container: HTMLElement) => void): void;
@@ -128,6 +128,10 @@ function handlePluginSettingChange(key: string, value: unknown): void {
     dstermSettings.formatOnSave = value !== false;
     persistDstermSettings();
     setFormatOnSaveEnabled(dstermSettings.formatOnSave);
+    return;
+  }
+  if (key.startsWith("terminal")) {
+    persistDstermSettings();
     return;
   }
   if (key === "flutterIconInline") {
