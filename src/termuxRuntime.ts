@@ -1007,6 +1007,9 @@ export function registerTermuxDartServer(lsp: LspApi): void {
       outlineListeners.add(listener);
       return () => outlineListeners.delete(listener);
     },
+    invalidateOutline: uri => {
+      dartOutlines.delete(uri);
+    },
     onCommandStart: title => notify(`正在启动：${title}`, 2500),
     onCommandError: error => notify(
       error instanceof Error ? `CodeLens 执行失败：${error.message}` : "CodeLens 执行失败，请检查 Acode 控制台。",
@@ -1024,22 +1027,34 @@ export function registerTermuxDartServer(lsp: LspApi): void {
         throw new Error("The active Dart document has no accessible Termux filesystem path.");
       }
       const shellQuote = (value: string) => "'" + value.replace(/'/g, "'\\''") + "'";
-      const rootSearch = 'file=' + shellQuote(filePath) +
-        '; dir=$(dirname -- "$file"); root="$dir"; ' +
-        'while [ "$root" != "/" ] && [ ! -f "$root/pubspec.yaml" ]; do root=$(dirname -- "$root"); done; ' +
-        '[ -f "$root/pubspec.yaml" ] || root="$dir"; cd "$root" || exit 1; ';
+      // The terminal's interactive shell is fish. Do not send POSIX variable
+      // assignments or command substitutions to it: fish parses those differently.
+      const fishPrelude = [
+        "set -l file " + shellQuote(filePath),
+        'set -l dir (dirname -- "$file")',
+        'set -l root "$dir"',
+        'while test "$root" != "/"',
+        '  and not test -f "$root/pubspec.yaml"',
+        '  set root (dirname -- "$root")',
+        "end",
+        'if not test -f "$root/pubspec.yaml"',
+        '  set root "$dir"',
+        "end",
+        'cd "$root"; or exit 1',
+      ].join("; ");
+      const isFlutterProject = 'grep -Eq "^[[:space:]]*flutter:" pubspec.yaml';
       let commandLine: string;
       if (command === "termuxRuntime.runMain") {
-        commandLine = rootSearch +
-          'if case "$file" in *_test.dart) then ' +
-          'if [ -f pubspec.yaml ] && grep -Eq "^[[:space:]]*flutter:" pubspec.yaml; then flutter test "$file"; else dart test "$file"; fi; ' +
-          'else if [ -f pubspec.yaml ] && grep -Eq "^[[:space:]]*flutter:" pubspec.yaml; then flutter run -t "$file"; else dart run "$file"; fi; fi';
+        commandLine = fishPrelude +
+          '; if string match -q "*_test.dart" -- "$file"; ' +
+          'if ' + isFlutterProject + '; flutter test "$file"; else dart test "$file"; end; ' +
+          'else if ' + isFlutterProject + '; flutter run -t "$file"; else dart run "$file"; end; end';
       } else if (command === "termuxRuntime.runTest") {
         const testName = typeof payload?.name === "string" ? payload.name : "";
-        if (!testName || /[\\r\\n]/.test(testName)) throw new Error("Invalid test name.");
-        commandLine = rootSearch +
-          'if [ -f pubspec.yaml ] && grep -Eq "^[[:space:]]*flutter:" pubspec.yaml; then flutter test "$file" --plain-name ' +
-          shellQuote(testName) + '; else dart test "$file" --plain-name ' + shellQuote(testName) + '; fi';
+        if (!testName || testName.includes("\\0")) throw new Error("Invalid test name.");
+        commandLine = fishPrelude +
+          '; if ' + isFlutterProject + '; flutter test "$file" --plain-name ' +
+          shellQuote(testName) + '; else dart test "$file" --plain-name ' + shellQuote(testName) + '; end';
       } else {
         throw new Error("Unsupported Dart CodeLens command: " + command);
       }

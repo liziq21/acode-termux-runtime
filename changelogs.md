@@ -1,3 +1,9 @@
+## 0.1.158
+
+- Generate test CodeLens names from the Dart Analysis Server's documented Outline element-name format and safely support escaped string literals.
+- Use fish-compatible command syntax for Run CodeLens actions so commands do not remain as failed interactive input.
+- Invalidate stale Outline snapshots on document edits, remove the overly strict whole-document range check, and avoid redundant LSP synchronization during CodeLens refreshes.
+
 ## 0.1.157
 
 - Make Outline-backed main CodeLens discovery recursive and fall back to the Outline range when an executable code range is unavailable.

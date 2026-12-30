@@ -10,6 +10,7 @@ type CodeLensOptions = {
   getDocumentUri: (view: any) => string | null;
   getOutline: (uri: string) => any | null;
   subscribeOutline: (listener: (uri: string) => void) => () => void;
+  invalidateOutline?: (uri: string) => void;
   executeLocalCommand: (command: string, args: unknown[]) => Promise<void>;
   onCommandStart?: (title: string) => void;
   onCommandError?: (error: unknown) => void;
@@ -139,27 +140,30 @@ export function createTermuxCodeLensExtension(options: CodeLensOptions): any {
 
 
   function parseOutlineTestName(elementName: string): string | null {
-    if (!elementName) return null;
-    const openParen = elementName.indexOf("(");
-    const closeParen = elementName.lastIndexOf(")");
-    if (openParen < 0 || closeParen <= openParen + 2) return null;
-    let name = elementName.substring(openParen + 2, closeParen - 1).trim();
-    while (name.startsWith("(") && name.endsWith(")") && name.length >= 2) {
-      name = name.slice(1, -1).trim();
-    }
-    if (name.startsWith("r'") || name.startsWith('r"')) name = name.slice(1);
-    if ((name.startsWith("'") && name.endsWith("'")) ||
-        (name.startsWith('"') && name.endsWith('"'))) {
-      name = name.slice(1, -1);
-    }
-    // Dynamic/interpolated names cannot be represented by a stable plain-name filter.
-    if (/(^|[^\\])\$\{?/.test(name)) return null;
-    return name.replace(/\\(['"\\])/g, "$1");
+    // Dart Analysis Server constructs these names as test("description") and
+    // group("description"), using the first argument's source text.
+    const match = /^(?:test|group)\(("(?:\\\\.|[^"\\\\])*"|'(?:\\\\.|[^'\\\\])*')\)$/.exec(elementName.trim());
+    if (!match) return null;
+    const literal = match[1];
+    const quote = literal[0];
+    const body = literal.slice(1, -1);
+    // Interpolated strings are expressions, not stable test descriptions.
+    if (quote === '"' && /(^|[^\\\\])\$\{?/.test(body)) return null;
+    return body.replace(/\\\\([\\\\'"nrt])/g, (_all, escaped: string) => {
+      switch (escaped) {
+        case "n": return "\\n";
+        case "r": return "\\r";
+        case "t": return "\\t";
+        default: return escaped;
+      }
+    });
   }
 
   function buildOutlineCodeLenses(doc: any, uri: string, outline: any): LspCodeLens[] {
     if (!outline?.element || !outline?.range?.end) return [];
-    if (validPosition(doc, outline.range.end) !== doc.length) return [];
+    // Outline ranges can legitimately differ from the editor's current length
+    // while Analysis Server is publishing a replacement snapshot. Validate
+    // individual lens positions instead of dropping the entire Outline.
 
     const lenses: LspCodeLens[] = [];
     const children = Array.isArray(outline.children) ? outline.children : [];
@@ -253,6 +257,7 @@ export function createTermuxCodeLensExtension(options: CodeLensOptions): any {
         } else if (update.docChanged && !received) {
           this.revision++;
           this.requestId++;
+          if (this.documentUri) options.invalidateOutline?.(this.documentUri);
           this.decorations = Decoration.none;
           this.schedule(300);
         }
@@ -305,7 +310,7 @@ export function createTermuxCodeLensExtension(options: CodeLensOptions): any {
         if (!uri) return;
         const client = this.findClient(uri);
         if (!client) {
-          this.schedule(1000);
+          this.schedule(2000);
           return;
         }
 
@@ -324,7 +329,6 @@ export function createTermuxCodeLensExtension(options: CodeLensOptions): any {
         let retry = false;
 
         try {
-          client.sync();
           let items: LspCodeLens[] = [];
           if (provider) {
             const response = await client.request("textDocument/codeLens", {
