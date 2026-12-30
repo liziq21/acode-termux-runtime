@@ -21,70 +21,6 @@ function createDstermSessionId(): string {
 
 type LspApi = Acode.LspApi;
 
-type DartAnalysisProgress = {
-  isAnalyzing: boolean;
-  hasCompletedInitialAnalysis: boolean;
-  lastChangedAt: number;
-};
-const dartAnalysisProgress: DartAnalysisProgress = {
-  isAnalyzing: false,
-  hasCompletedInitialAnalysis: false,
-  lastChangedAt: Date.now(),
-};
-
-function resetDartAnalysisProgress(): void {
-  dartAnalysisProgress.isAnalyzing = false;
-  dartAnalysisProgress.hasCompletedInitialAnalysis = false;
-  dartAnalysisProgress.lastChangedAt = Date.now();
-}
-
-function observeDartAnalysisNotification(method: unknown, params: any): void {
-  if (method === "$/progress") {
-    if (params?.token !== "ANALYZING") return;
-    const kind = params?.value?.kind;
-    if (kind === "begin") {
-      dartAnalysisProgress.isAnalyzing = true;
-      dartAnalysisProgress.lastChangedAt = Date.now();
-    } else if (kind === "end") {
-      dartAnalysisProgress.isAnalyzing = false;
-      dartAnalysisProgress.hasCompletedInitialAnalysis = true;
-      dartAnalysisProgress.lastChangedAt = Date.now();
-    }
-    return;
-  }
-  if (method === "$/analyzerStatus" && typeof params?.isAnalyzing === "boolean") {
-    dartAnalysisProgress.isAnalyzing = params.isAnalyzing;
-    if (!params.isAnalyzing) dartAnalysisProgress.hasCompletedInitialAnalysis = true;
-    dartAnalysisProgress.lastChangedAt = Date.now();
-  }
-}
-
-function createDartAnalysisProgressExtension(): object {
-  return {
-    notificationHandlers: {
-      "$/progress": (client: object, params: any): boolean => {
-        if (params?.token !== "ANALYZING") return false;
-        observeDartAnalysisNotification("$/progress", params);
-        return true;
-      },
-      // Compatibility with older Dart SDKs. Modern SDKs omit this when the
-      // client advertises window.workDoneProgress=true.
-      "$/analyzerStatus": (client: object, params: any): boolean => {
-        if (typeof params?.isAnalyzing !== "boolean") return false;
-        observeDartAnalysisNotification("$/analyzerStatus", params);
-        return true;
-      },
-    },
-  };
-}
-
-export type DartAnalysisReadiness = "awaiting-initial-analysis" | "analyzing" | "ready";
-
-export function getDartAnalysisReadiness(client: object): DartAnalysisReadiness {
-  if (!dartAnalysisProgress.hasCompletedInitialAnalysis) return "awaiting-initial-analysis";
-  return dartAnalysisProgress.isAnalyzing ? "analyzing" : "ready";
-}
-
 type RuntimeUi = {
   toast: (message: string, duration?: number) => void;
   alert: (title: string, message: string, onhide?: () => void) => void;
@@ -490,7 +426,6 @@ export function createTermuxRuntime(lsp: LspApi): Acode.LspRuntimeProvider {
         minimumClientProtocol: status.min_client_protocol,
         capabilities: status.capabilities,
       });
-      resetDartAnalysisProgress();
       const sessionId = createDstermSessionId();
       const sessionStartRequestedAt = performance.now();
         const session = await client.startLspSession(sessionId, rootPath, command, args).catch(async error => {
@@ -587,7 +522,6 @@ export function createTermuxRuntime(lsp: LspApi): Acode.LspRuntimeProvider {
               });
             },
             params => applyActiveDartWorkspaceEdit(params),
-            (method, params) => observeDartAnalysisNotification(method, params),
           );
           transportHandle = createdTransport;
           console.info("[Termux Runtime] Starting reconnectable DSTerm LSP transport", {
