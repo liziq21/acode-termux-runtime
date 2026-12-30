@@ -653,7 +653,6 @@ export function registerTermuxDartServer(lsp: LspApi): void {
       extensions: [
         inlayHintsExtension,
         semanticTokensExtension,
-        createDartAnalysisProgressExtension() as any,
         { clientCapabilities: { workspace: { applyEdit: true } } } as any,
       ],
     },
