@@ -1,3 +1,9 @@
+## 0.1.119
+
+- Change the default Code Actions shortcut to `Ctrl + Shift + K`, which Acode QuickTools forwards through the active editor's `contentDOM`; keep `Ctrl + Shift + Enter` as a physical-keyboard alternative.
+- Match the shortcut key case-insensitively so QuickTools' uppercase character events and physical keyboard events are both handled.
+- Bump plugin, package, and lockfile versions together.
+
 ## 0.1.118
 
 - Keep Code Actions available in Acode's command palette, but handle `Ctrl + Shift + Enter` with capture-phase keyboard listeners instead of the CodeMirror `bindKey` route.
