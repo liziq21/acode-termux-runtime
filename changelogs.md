@@ -1,3 +1,12 @@
+## 0.1.126
+
+- Track Dart Analysis Server's standard `$/progress` notification for the `ANALYZING` token, with compatibility handling for deprecated `$/analyzerStatus`.
+- Skip format-on-save until initial analysis has completed and whenever analysis is active; show a throttled Acode toast explaining why formatting was skipped while preserving the normal save.
+- Use LSP cancellation when a document changes, a save supersedes an in-flight format, or the 3-second save wait expires.
+- Keep the per-file in-flight guard until the actual LSP request settles; do not create concurrent formatting requests after a local wait times out.
+- Distinguish LSP-not-ready, initial-analysis, active-analysis, repeated-save, document-change, timeout, and formatting-error cases in logs and user feedback.
+- Bump plugin, package, and lockfile versions together.
+
 ## 0.1.125
 
 - Make Dart format-on-save fail open: skip formatting immediately unless the active Dart editor and connected LSP formatting capability are ready.

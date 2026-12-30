@@ -1,5 +1,9 @@
 import type { DebugConsole } from "./debugConsole";
-import { getTermuxDocumentUri } from "./termuxRuntime";
+import {
+  getDartAnalysisReadiness,
+  getTermuxDocumentUri,
+  notifyRuntime,
+} from "./termuxRuntime";
 
 type TextPosition = { line: number; character: number };
 type TextEdit = { range: { start: TextPosition; end: TextPosition }; newText: string };
@@ -22,6 +26,7 @@ type FormattingClient = {
   connected?: boolean;
   serverCapabilities?: { documentFormattingProvider?: unknown };
   request?: (method: string, params: unknown) => Promise<unknown>;
+  cancelRequest?: (params: unknown) => void;
 };
 type FormatterApi = {
   registerFormatter(id: string, extensions: string[], format: () => Promise<void>, displayName: string): void;
@@ -30,16 +35,27 @@ type FormatterApi = {
 type PendingFormat = { cancel: () => void };
 
 const DART_SERVER_ID = "dart-termux";
-// A save should not wait for a slow or unresponsive language server.
+// Acode awaits the formatter before saving. Only try formatting after Dart's
+// initial analysis is complete and while no analysis pass is running.
 const FORMAT_TIMEOUT_MS = 3_000;
 const CANCELLED = Symbol("dart-format-cancelled");
 const TIMED_OUT = Symbol("dart-format-timeout");
 const pendingFormats = new WeakMap<object, PendingFormat>();
+const lastSkipNotice = new Map<string, number>();
+const SKIP_NOTICE_INTERVAL_MS = 4_000;
 
 function isDartFile(file: EditorFile | null | undefined): file is EditorFile & { uri: string } {
   if (!file || file.type !== "editor" || typeof file.uri !== "string") return false;
   return /\.dart(?:$|[?#])/i.test(file.filename ?? file.name ?? file.uri) ||
     /\.dart(?:$|[?#])/i.test(file.uri);
+}
+
+function showSkipNotice(reason: string, message: string): void {
+  const now = Date.now();
+  const lastShown = lastSkipNotice.get(reason) ?? 0;
+  if (now - lastShown < SKIP_NOTICE_INTERVAL_MS) return;
+  lastSkipNotice.set(reason, now);
+  notifyRuntime(message, 3_500);
 }
 
 function positionToOffset(doc: EditorView["state"]["doc"], position: TextPosition): number | null {
@@ -87,26 +103,28 @@ async function formatActiveDartFile(lsp: LspApi, logs: DebugConsole): Promise<vo
   const file = manager?.activeFile as EditorFile | undefined;
   const view = manager?.editor as EditorView | undefined;
 
-  // Acode awaits the formatter before writing the file. Never wait for LSP
-  // startup: if the editor or document is not ready, let the save proceed.
-  if (!isDartFile(file) || file.loaded !== true || file.loading === true ||
-      !view?.state?.doc || typeof view.dispatch !== "function") {
+  if (!isDartFile(file)) return;
+  if (file.loaded !== true || file.loading === true || !view?.state?.doc ||
+      typeof view.dispatch !== "function") {
     logs.debug("dart-formatter", "Skipped formatting because the Dart editor is not ready");
+    showSkipNotice("editor-not-ready", "Dart 编辑器尚未加载完成，本次保存跳过格式化；文件仍会正常保存。");
     return;
   }
 
   const existing = pendingFormats.get(file);
   if (existing) {
-    // A repeated save supersedes the current formatting attempt. Resolve the
-    // first save's wait immediately; its late response is never applied.
+    // Do not queue saves behind a slow request. Ask the server to cancel the
+    // old request, release its save callback, and let this save proceed.
     existing.cancel();
-    logs.debug("dart-formatter", "Skipped duplicate formatting request for a document with a request in flight");
+    logs.debug("dart-formatter", "Skipped repeated save because a formatting request is still in flight");
+    showSkipNotice("request-in-flight", "Dart 格式化请求仍在处理中，本次保存跳过格式化；文件仍会正常保存。");
     return;
   }
 
   const uri = getTermuxDocumentUri(file.uri);
   if (!uri) {
     logs.debug("dart-formatter", "Skipped formatting because the file is outside the Termux workspace");
+    showSkipNotice("outside-termux", "当前 Dart 文件不属于 Termux 工作区，已跳过格式化。");
     return;
   }
 
@@ -114,49 +132,92 @@ async function formatActiveDartFile(lsp: LspApi, logs: DebugConsole): Promise<vo
   try {
     client = findReadyFormattingClient(lsp);
   } catch (error) {
-    logs.warn("dart-formatter", "Could not inspect the active Dart LSP client; continuing with an unformatted save", error);
+    logs.warn("dart-formatter", "Could not inspect the active Dart LSP client", error);
+    showSkipNotice("lsp-inspection-failed", "无法确认 Dart LSP 状态，已跳过本次格式化；文件仍会正常保存。");
     return;
   }
   if (!client?.request) {
     logs.debug("dart-formatter", "Skipped formatting because the Dart LSP client is not connected and ready");
+    showSkipNotice("lsp-not-ready", "Dart LSP 尚未就绪，已跳过本次格式化；文件仍会正常保存。");
+    return;
+  }
+
+  const analysisReadiness = getDartAnalysisReadiness(client as object);
+  if (analysisReadiness === "analyzing") {
+    logs.debug("dart-formatter", "Skipped formatting while Dart Analysis Server is analyzing");
+    showSkipNotice("analysis-running", "Dart Analysis Server 正在分析项目，已跳过本次格式化；文件仍会正常保存。");
+    return;
+  }
+  if (analysisReadiness === "awaiting-initial-analysis") {
+    logs.debug("dart-formatter", "Skipped formatting until Dart Analysis Server reports initial analysis completion");
+    showSkipNotice("initial-analysis", "Dart LSP 已连接，但首次项目分析尚未完成，已跳过本次格式化；文件仍会正常保存。");
     return;
   }
 
   const originalDocument = view.state.doc.toString();
+  const requestParams = {
+    textDocument: { uri },
+    options: { tabSize: 2, insertSpaces: true },
+  };
+
   let resolveCancellation!: (value: typeof CANCELLED) => void;
   const cancellation = new Promise<typeof CANCELLED>(resolve => {
     resolveCancellation = resolve;
   });
   let cancelled = false;
+  let requestStarted = false;
+  let cancellationSent = false;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+
+  const cancelServerRequest = (): void => {
+    if (!requestStarted || cancellationSent) return;
+    cancellationSent = true;
+    try {
+      client!.cancelRequest?.(requestParams);
+    } catch (error) {
+      logs.debug("dart-formatter", "Could not send LSP request cancellation", error);
+    }
+  };
+
   const pending: PendingFormat = {
     cancel: () => {
       if (cancelled) return;
       cancelled = true;
       resolveCancellation(CANCELLED);
+      cancelServerRequest();
     },
   };
   pendingFormats.set(file, pending);
 
-  const onDocumentChange = () => pending.cancel();
-  file.on?.("change", onDocumentChange);
+  let listenerAttached = false;
+  const onDocumentChange = () => {
+    if (cancelled) return;
+    pending.cancel();
+    logs.debug("dart-formatter", "Cancelled formatting because the document changed");
+    showSkipNotice("document-changed", "格式化期间检测到新的编辑，已取消本次格式化；文件仍会正常保存。");
+  };
+  if (typeof file.on === "function") {
+    file.on("change", onDocumentChange);
+    listenerAttached = true;
+  }
 
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  const clearPending = () => {
+  const clearPending = (): void => {
     if (pendingFormats.get(file) === pending) pendingFormats.delete(file);
     if (timer !== undefined) clearTimeout(timer);
   };
 
-  // Keep the per-document in-flight guard until the request settles or reaches
-  // its own deadline, even if a repeated save cancels this callback's wait.
-  const request = Promise.resolve().then(() => client!.request!("textDocument/formatting", {
-    textDocument: { uri },
-    options: { tabSize: 2, insertSpaces: true },
-  }));
+  // The Acode client has its own request timeout. Keep the per-file guard until
+  // that underlying request actually settles, even after our save wait expires.
+  const request = Promise.resolve().then(() => {
+    if (cancelled) return CANCELLED;
+    requestStarted = true;
+    return client!.request!("textDocument/formatting", requestParams);
+  });
   void request.then(clearPending, clearPending);
 
   const timeout = new Promise<typeof TIMED_OUT>(resolve => {
     timer = setTimeout(() => {
-      clearPending();
+      cancelServerRequest();
       resolve(TIMED_OUT);
     }, FORMAT_TIMEOUT_MS);
   });
@@ -164,26 +225,36 @@ async function formatActiveDartFile(lsp: LspApi, logs: DebugConsole): Promise<vo
   try {
     const result = await Promise.race([request, cancellation, timeout]);
     if (result === CANCELLED) {
-      logs.debug("dart-formatter", "Cancelled formatting because the document changed or another save was requested");
+      logs.debug("dart-formatter", "Formatting wait cancelled; ordinary save continues");
       return;
     }
     if (result === TIMED_OUT) {
-      logs.warn("dart-formatter", "Dart formatting timed out; continuing with an unformatted save", {
+      logs.warn("dart-formatter", "Dart formatting exceeded the save wait limit; continuing with an unformatted save", {
         timeoutMs: FORMAT_TIMEOUT_MS,
       });
+      showSkipNotice("format-timeout", "Dart 格式化响应超过 3 秒，已跳过本次格式化；文件仍会正常保存。");
       return;
     }
 
     if (manager.activeFile !== file || manager.editor !== view) {
       logs.debug("dart-formatter", "Discarded formatting response because the active editor changed");
+      showSkipNotice("editor-switched", "格式化期间切换了文件，已丢弃旧格式化结果；文件仍会正常保存。");
       return;
     }
     if (view.state.doc.toString() !== originalDocument) {
       logs.debug("dart-formatter", "Discarded formatting response because the document changed");
+      showSkipNotice("stale-result", "格式化结果对应的是旧文本，已丢弃以保护新编辑内容。");
       return;
     }
     if (result !== null && !Array.isArray(result)) {
       throw new Error("Dart Analysis Server returned an invalid formatting response.");
+    }
+
+    // Detach before dispatching formatter edits so our own edit is not treated
+    // as a user edit that cancels the operation.
+    if (listenerAttached) {
+      file.off?.("change", onDocumentChange);
+      listenerAttached = false;
     }
 
     const edits = (result ?? []) as TextEdit[];
@@ -193,11 +264,10 @@ async function formatActiveDartFile(lsp: LspApi, logs: DebugConsole): Promise<vo
       editCount: edits.length,
     });
   } catch (error) {
-    // Formatting is best-effort. Do not reject the native formatter callback:
-    // Acode must continue with the ordinary file save.
     logs.warn("dart-formatter", "Dart formatting failed; continuing with an unformatted save", error);
+    showSkipNotice("format-failed", "Dart 格式化失败，本次保存不会受影响。");
   } finally {
-    file.off?.("change", onDocumentChange);
+    if (listenerAttached) file.off?.("change", onDocumentChange);
   }
 }
 
@@ -212,9 +282,8 @@ export function registerDartFormatter(pluginId: string, lsp: LspApi, logs: Debug
     try {
       await formatActiveDartFile(lsp, logs);
     } catch (error) {
-      // The native save path awaits this callback, so no unexpected formatter
-      // failure may escape and turn an ordinary file save into a failed save.
       logs.warn("dart-formatter", "Formatter callback failed unexpectedly; continuing with an unformatted save", error);
+      showSkipNotice("callback-failed", "Dart 格式化发生异常，本次保存仍会继续。");
     }
   };
 

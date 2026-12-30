@@ -21,6 +21,65 @@ function createDstermSessionId(): string {
 
 type LspApi = Acode.LspApi;
 
+type DartAnalysisProgress = {
+  isAnalyzing: boolean;
+  hasCompletedInitialAnalysis: boolean;
+  lastChangedAt: number;
+};
+const dartAnalysisProgress = new WeakMap<object, DartAnalysisProgress>();
+
+function getOrCreateDartAnalysisProgress(client: object): DartAnalysisProgress {
+  let state = dartAnalysisProgress.get(client);
+  if (!state) {
+    state = {
+      isAnalyzing: false,
+      hasCompletedInitialAnalysis: false,
+      lastChangedAt: Date.now(),
+    };
+    dartAnalysisProgress.set(client, state);
+  }
+  return state;
+}
+
+function createDartAnalysisProgressExtension(): object {
+  return {
+    notificationHandlers: {
+      "$/progress": (client: object, params: any): boolean => {
+        if (params?.token !== "ANALYZING") return false;
+        const state = getOrCreateDartAnalysisProgress(client);
+        const kind = params?.value?.kind;
+        if (kind === "begin") {
+          state.isAnalyzing = true;
+          state.lastChangedAt = Date.now();
+        } else if (kind === "end") {
+          state.isAnalyzing = false;
+          state.hasCompletedInitialAnalysis = true;
+          state.lastChangedAt = Date.now();
+        }
+        return true;
+      },
+      // Compatibility with older Dart SDKs. Modern SDKs omit this when the
+      // client advertises window.workDoneProgress=true.
+      "$/analyzerStatus": (client: object, params: any): boolean => {
+        if (typeof params?.isAnalyzing !== "boolean") return false;
+        const state = getOrCreateDartAnalysisProgress(client);
+        state.isAnalyzing = params.isAnalyzing;
+        if (!params.isAnalyzing) state.hasCompletedInitialAnalysis = true;
+        state.lastChangedAt = Date.now();
+        return true;
+      },
+    },
+  };
+}
+
+export type DartAnalysisReadiness = "awaiting-initial-analysis" | "analyzing" | "ready";
+
+export function getDartAnalysisReadiness(client: object): DartAnalysisReadiness {
+  const state = dartAnalysisProgress.get(client);
+  if (!state || !state.hasCompletedInitialAnalysis) return "awaiting-initial-analysis";
+  return state.isAnalyzing ? "analyzing" : "ready";
+}
+
 type RuntimeUi = {
   toast: (message: string, duration?: number) => void;
   alert: (title: string, message: string, onhide?: () => void) => void;
@@ -52,6 +111,10 @@ function notify(message: string, duration = 4000): void {
   } catch (error) {
     console.warn("[Termux Runtime] Could not show Acode toast", error);
   }
+}
+
+export function notifyRuntime(message: string, duration = 4000): void {
+  notify(message, duration);
 }
 
 function showDiagnostic(title: string, details: Record<string, unknown>): void {
@@ -649,6 +712,7 @@ export function registerTermuxDartServer(lsp: LspApi): void {
       extensions: [
         inlayHintsExtension,
         semanticTokensExtension,
+        createDartAnalysisProgressExtension() as any,
         { clientCapabilities: { workspace: { applyEdit: true } } } as any,
       ],
     },
