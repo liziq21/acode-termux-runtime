@@ -1,3 +1,8 @@
+## 0.1.142
+
+- Restore the complete npm lockfile (lockfileVersion 3) after correcting an accidental plugin-manifest copy; align package.json, plugin.json, and both lockfile version fields.
+- Bump plugin, package, and lockfile versions together.
+
 ## 0.1.141
 
 - Fix the static Acode dart/openUri notification handler to resolve the matching SAF tree grant from the active Termux workspace instead of referencing a per-session variable outside its scope.
