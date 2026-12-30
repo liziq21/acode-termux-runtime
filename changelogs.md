@@ -1,3 +1,7 @@
+## 0.1.165
+
+- Wait for main and test Outlines concurrently, matching Dart-Code's independent providers without doubling the maximum Outline wait time on test files.
+
 ## 0.1.164
 
 - Separate main and test Outline readiness to match Dart-Code's providers: main Run waits for any Outline, while test Run waits for an Outline matching the current document length.

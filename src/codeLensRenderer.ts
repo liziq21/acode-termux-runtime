@@ -503,6 +503,9 @@ export function createTermuxCodeLensExtension(options: CodeLensOptions): any {
           // MainCodeLensProvider uses waitForOutline() and does not require
           // a length match. TestCodeLensProvider independently waits for an
           // Outline whose end offset matches the current document exactly.
+          const testOutlinePromise = isDartCodeTestFile(uri)
+            ? this.waitForOutline(uri, snapshotDoc, requestId, snapshotRevision, true)
+            : Promise.resolve(null);
           const outline = await this.waitForOutline(uri, snapshotDoc, requestId, snapshotRevision, false);
           if (this.destroyed || requestId !== this.requestId ||
               snapshotRevision !== this.revision ||
@@ -518,7 +521,7 @@ export function createTermuxCodeLensExtension(options: CodeLensOptions): any {
           this.lastClient = client;
 
           if (isDartCodeTestFile(uri)) {
-            const testOutline = await this.waitForOutline(uri, snapshotDoc, requestId, snapshotRevision, true);
+            const testOutline = await testOutlinePromise;
             if (this.destroyed || requestId !== this.requestId ||
                 snapshotRevision !== this.revision ||
                 options.getDocumentUri(this.editor) !== uri) return;
