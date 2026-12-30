@@ -576,7 +576,7 @@ async function refresh(): Promise<void> {
   const generation = ++refreshGeneration;
   const startingFile = manager?.activeFile;
   const startingUri = startingFile?.uri ?? null;
-  await loadMaps();
+  if (inlineEnabled) await loadMaps();
   if (stopped || generation !== refreshGeneration) return;
   if (manager?.activeFile !== startingFile || (manager?.activeFile?.uri ?? null) !== startingUri) {
     schedule();

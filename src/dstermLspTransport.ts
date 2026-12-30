@@ -45,12 +45,6 @@ export function createDstermLspTransport(
   onWorkspaceApplyEdit?: (params: any) => Promise<{ applied: boolean; failureReason?: string }> | { applied: boolean; failureReason?: string },
 ): DstermLspTransportHandle {
   const listeners = new Set<(message: string) => void>();
-  const trackedFeatureRequests = new Map<string, { method: string; startedAt: number }>();
-  const trackedMethods = new Set([
-    "textDocument/codeAction",
-    "codeAction/resolve",
-    "workspace/executeCommand",
-  ]);
   const pendingServerRequests = new Map<string, { method: string; startedAt: number }>();
   const outbound: string[] = [];
   let outboundBytes = 0;
@@ -221,48 +215,6 @@ export function createDstermLspTransport(
           changedUriCount: changes,
           documentChangeCount: documentChanges,
         });
-      }
-    }
-    if (rpc && (typeof rpc.id === "string" || typeof rpc.id === "number")) {
-      const requestKey = JSON.stringify(rpc.id);
-      const pending = trackedFeatureRequests.get(requestKey);
-      if (pending) {
-        trackedFeatureRequests.delete(requestKey);
-        const elapsedMs = Math.round(performance.now() - pending.startedAt);
-        if (pending.method === "textDocument/codeAction") {
-          const actions = Array.isArray(rpc.result) ? rpc.result : [];
-          console.info("[Termux Runtime] Code Actions response received", {
-            sessionId: activeSession.id,
-            requestId: rpc.id,
-            elapsedMs,
-            actionCount: actions.length,
-            actions: actions.slice(0, 30).map((action: any) => ({
-              title: typeof action?.title === "string" ? action.title.slice(0, 120) : "",
-              kind: typeof action?.kind === "string" ? action.kind : null,
-              hasEdit: !!action?.edit,
-              command: typeof action?.command === "string"
-                ? action.command
-                : typeof action?.command?.command === "string" ? action.command.command : null,
-              disabled: !!action?.disabled,
-            })),
-            error: rpc.error ? {
-              code: rpc.error.code ?? null,
-              message: typeof rpc.error.message === "string" ? rpc.error.message.slice(0, 180) : null,
-            } : null,
-          });
-        } else {
-          console.info("[Termux Runtime] LSP code action follow-up settled", {
-            sessionId: activeSession.id,
-            requestId: rpc.id,
-            method: pending.method,
-            elapsedMs,
-            succeeded: !rpc.error,
-            error: rpc.error ? {
-              code: rpc.error.code ?? null,
-              message: typeof rpc.error.message === "string" ? rpc.error.message.slice(0, 180) : null,
-            } : null,
-          });
-        }
       }
     }
     let initializeSucceeded = false;
@@ -516,40 +468,6 @@ export function createDstermLspTransport(
             code: rpc.error.code ?? null,
             message: typeof rpc.error.message === "string" ? rpc.error.message.slice(0, 180) : null,
           } : null,
-        });
-      }
-      if (rpc?.method === "textDocument/didChange") {
-        const changes = Array.isArray(rpc.params?.contentChanges)
-          ? rpc.params.contentChanges
-          : [];
-        console.info("[Termux Runtime] Document change notification", {
-          sessionId: activeSession.id,
-          changeCount: changes.length,
-          changes: changes.slice(0, 10).map((change: any) => ({
-            hasRange: !!change?.range,
-            rangeLength: typeof change?.rangeLength === "number" ? change.rangeLength : null,
-            textLength: typeof change?.text === "string" ? change.text.length : null,
-          })),
-        });
-      }
-      if (rpc?.method === "workspace/executeCommand") {
-        console.info("[Termux Runtime] Executing LSP command", {
-          sessionId: activeSession.id,
-          requestId: rpc.id ?? null,
-          command: typeof rpc.params?.command === "string" ? rpc.params.command.slice(0, 160) : null,
-          argumentCount: Array.isArray(rpc.params?.arguments) ? rpc.params.arguments.length : 0,
-        });
-      }
-      if (rpc && typeof rpc.method === "string" && trackedMethods.has(rpc.method) &&
-          (typeof rpc.id === "string" || typeof rpc.id === "number")) {
-        trackedFeatureRequests.set(JSON.stringify(rpc.id), {
-          method: rpc.method,
-          startedAt: performance.now(),
-        });
-        console.info("[Termux Runtime] LSP code action request sent", {
-          sessionId: activeSession.id,
-          requestId: rpc.id,
-          method: rpc.method,
         });
       }
       const isInitialize = rpc?.method === "initialize";

@@ -237,12 +237,10 @@ export function startProjectInspector(logs: DebugConsole): () => void {
   }
   schedule("plugin-start");
   const unsubscribeSdkDiscovery=subscribeTermuxSdkDiscovery(()=>schedule("termux-sdk-discovery"));
-  const lspTimer=setInterval(()=>{if(!stopped)logs.setProjectLspStatus(lspStatus());},1500);
   logs.debug("project","Workspace discovery started; bounded BFS scans Acode workspace folders");
   return ()=>{
     stopped=true;generation++;
     if(debounce)clearTimeout(debounce);
-    clearInterval(lspTimer);
     unsubscribeSdkDiscovery();
     for(const {event,listener} of listeners){try{manager.off?.(event,listener);}catch{/* unloading */}}
     logs.debug("project","Workspace discovery stopped");

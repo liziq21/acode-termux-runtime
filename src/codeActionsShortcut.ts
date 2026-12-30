@@ -2,15 +2,13 @@ import { isActiveDartEditorDocument } from "./termuxRuntime";
 
 const COMMAND_NAME = "termuxRuntime.showCodeActions";
 
-type RegisteredCommand = { name?: string; key?: string | null };
 type CommandsApi = {
   addCommand(descriptor: {
     name: string;
     description: string;
     exec: (view: any) => boolean | void;
-  }): RegisteredCommand | void;
+  }): void;
   removeCommand(name: string): void;
-  registry?: { list?: () => RegisteredCommand[] };
 };
 
 type SelectionMenuItem = { id?: string; onclick?: () => unknown };
@@ -88,27 +86,10 @@ export function registerCodeActionsCommand(): () => void {
     );
   }
 
-  const registered = commands.addCommand({
+  commands.addCommand({
     name: COMMAND_NAME,
     description: "Show Dart Code Actions (Quick Fixes and Refactorings)",
-    exec: view => {
-      console.info("[code-actions] command invoked");
-      return openCodeActions(view, selectionMenu);
-    },
-  });
-
-  let listed: RegisteredCommand | undefined;
-  try {
-    listed = commands.registry?.list?.().find(command => command.name === COMMAND_NAME);
-  } catch (error) {
-    console.warn("[code-actions] Could not inspect the registered command", error);
-  }
-
-  console.info("[code-actions] Acode shortcut binding diagnostic", {
-    command: COMMAND_NAME,
-    returnedKey: registered?.key ?? null,
-    registryKey: listed?.key ?? null,
-    registryAvailable: typeof commands.registry?.list === "function",
+    exec: view => openCodeActions(view, selectionMenu),
   });
 
   return () => {
