@@ -371,6 +371,7 @@ async function createMappedTestFile(
   if (typeof confirm !== "function") {
     notifyRuntime("当前 Acode 版本不支持创建确认对话框，未创建测试文件。");
     return false;
+  }
   const normalizedRoot = root.endsWith("/") ? root.slice(0, -1) : root;
   const relative = targetPath.slice(normalizedRoot.length + 1);
   const accepted = await confirm("Create Dart Test File", `Would you like to create a test file at ${relative}?`);
