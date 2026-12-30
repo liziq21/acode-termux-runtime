@@ -1,3 +1,7 @@
+## 0.1.146
+
+- Fix Dart Rename and Code Action edits by preserving canonical LSP document URIs in WorkspaceEdit responses. SAF URIs remain limited to Acode file-opening/navigation paths; they must not replace LSP workspace document identity keys.
+
 ## 0.1.145
 
 - Resolve Dart Analysis Server file locations through the active Acode-granted Termux SAF workspace using Acode's public `Url.join()` API.

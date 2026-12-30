@@ -243,28 +243,6 @@ function mapLocationUris(value: any): any {
   return value;
 }
 
-function mapWorkspaceEditUris(edit: any): any {
-  if (!edit || typeof edit !== "object") return edit;
-  const mapped = { ...edit };
-  if (mapped.changes && typeof mapped.changes === "object") {
-    mapped.changes = Object.fromEntries(Object.entries(mapped.changes).map(([uri, changes]) => [
-      fileUriToAcodeUri(uri), changes,
-    ]));
-  }
-  if (Array.isArray(mapped.documentChanges)) {
-    mapped.documentChanges = mapped.documentChanges.map((change: any) => {
-      if (change?.textDocument?.uri) {
-        return { ...change, textDocument: {
-          ...change.textDocument,
-          uri: fileUriToAcodeUri(change.textDocument.uri),
-        } };
-      }
-      return change;
-    });
-  }
-  return mapped;
-}
-
 function adaptDartServerResponse(method: string, result: any): any {
   switch (method) {
     case "textDocument/definition":
@@ -273,13 +251,15 @@ function adaptDartServerResponse(method: string, result: any): any {
     case "textDocument/implementation":
     case "textDocument/references":
       return mapLocationUris(result);
+    // WorkspaceEdit document URIs must remain in the exact canonical
+    // namespace used by Acode's LSP WorkspaceFile registry (file:// for
+    // Termux documents). Unlike navigation locations, these URIs are lookup
+    // keys used to find open documents, versions and change mappings. Replacing
+    // them with SAF content:// URIs makes even same-file Rename fail because
+    // Acode cannot match the edit to the document it synchronized.
     case "textDocument/rename":
-      return mapWorkspaceEditUris(result);
     case "textDocument/codeAction":
-      return Array.isArray(result) ? result.map((action: any) => ({
-        ...action,
-        ...(action?.edit ? { edit: mapWorkspaceEditUris(action.edit) } : {}),
-      })) : result;
+      return result;
     case "workspace/symbol":
       return Array.isArray(result) ? result.map((symbol: any) => ({
         ...symbol,
