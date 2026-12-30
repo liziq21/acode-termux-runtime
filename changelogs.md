@@ -1,3 +1,8 @@
+## 0.1.163
+
+- Match Dart-Code's default test-file eligibility rules: only `_test.dart` files under `test`, `integration_test`, or `test_driver` receive test CodeLens.
+- Make Outline visitor traversal explicit for the node kinds supported by Dart-Code; unknown node kinds are not recursively interpreted.
+
 ## 0.1.162
 
 - Port Dart-Code's Outline visitor semantics for main/test CodeLens, including compilation-unit discovery, nested function scope restoration, test-group name stacks, and declaration code ranges.

@@ -235,10 +235,35 @@ export function createTermuxCodeLensExtension(options: CodeLensOptions): any {
         case "UNIT_TEST_GROUP":
           this.addTest(outline);
           break;
-        case "UNKNOWN":
-          break;
-        default:
+        case "CLASS":
+        case "CLASS_TYPE_ALIAS":
+        case "CONSTRUCTOR":
+        case "CONSTRUCTOR_INVOCATION":
+        case "ENUM":
+        case "ENUM_CONSTANT":
+        case "EXTENSION":
+        case "FIELD":
+        case "FILE":
+        case "FUNCTION_INVOCATION":
+        case "FUNCTION_TYPE_ALIAS":
+        case "GETTER":
+        case "LABEL":
+        case "LIBRARY":
+        case "LOCAL_VARIABLE":
+        case "METHOD":
+        case "MIXIN":
+        case "PARAMETER":
+        case "PREFIX":
+        case "SETTER":
+        case "TOP_LEVEL_VARIABLE":
+        case "TYPE_PARAMETER":
+        case "TYPE_ALIAS":
           this.visitChildren(outline);
+          break;
+        case "UNKNOWN":
+        default:
+          // Match Dart-Code's OutlineVisitor: unknown node kinds are not
+          // traversed because their child semantics are not understood.
           break;
       }
     }
@@ -287,8 +312,12 @@ export function createTermuxCodeLensExtension(options: CodeLensOptions): any {
     const filePath = (() => {
       try { return decodeURIComponent(new URL(uri).pathname); } catch { return ""; }
     })();
-    const isTestFile = filePath.endsWith("_test.dart") ||
-      filePath.includes("/test/") || filePath.includes("/test_driver/");
+    // Dart-Code's default isTestFile() rule: a _test.dart file must be
+    // under test, integration_test, or test_driver.
+    const pathSegments = filePath.split("/").filter(Boolean);
+    const hasTestDirectory = pathSegments.slice(0, -1).some(segment =>
+      ["test", "integration_test", "test_driver"].includes(segment.toLowerCase()));
+    const isTestFile = filePath.toLowerCase().endsWith("_test.dart") && hasTestDirectory;
     if (!isTestFile) return lenses;
 
     const visitor = new TestOutlineVisitor();
