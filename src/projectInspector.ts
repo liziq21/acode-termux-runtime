@@ -33,15 +33,19 @@ function lspStatus(): string {
 }
 async function detectSpecialWorkspace(fs: FileSystemApi, roots: Array<{path:string;uri:string}>): Promise<string[]> {
   const labels = new Map([["fuchsia", "Fuchsia"], ["bazel", "Bazel"], ["dart-sdk", "Dart SDK"]] as const);
-  const kinds = new Set<string>();
-  for (const root of roots) {
+  const results = await Promise.all(roots.map(async root => {
     try {
       const entries = await (await fs(root.uri)).lsDir?.() ?? [];
       const names = new Set(entries.map(getEntryName).filter((name): name is string => !!name));
-      for (const kind of detectSpecialWorkspaceMarkers(names)) kinds.add(labels.get(kind as "fuchsia" | "bazel" | "dart-sdk") ?? kind);
+      return detectSpecialWorkspaceMarkers(names);
     } catch {
       // A missing marker or unreadable workspace root should not block inspection.
+      return [];
     }
+  }));
+  const kinds = new Set<string>();
+  for (const result of results) {
+    for (const kind of result) kinds.add(labels.get(kind as "fuchsia" | "bazel" | "dart-sdk") ?? kind);
   }
   return [...kinds];
 }
@@ -114,14 +118,20 @@ export function startProjectInspector(logs: DebugConsole): () => void {
     }
     const classifiedAll = discovered.map(classifyProject);
     const analysisExclusions: string[] = [];
-    for (const project of classifiedAll) {
-      try {
-        const optionsUri = getUriForPathFromRoot(project.uri, project.path, project.path + "/analysis_options.yaml");
-        const optionsText = getText(await (await fs(optionsUri)).readFile("utf-8"));
-        for (const exclusion of parseAnalysisExclusions(optionsText)) {
-          analysisExclusions.push(exclusion.startsWith("/") ? exclusion : project.path.replace(/\/$/,"") + "/" + exclusion.replace(/^\//,""));
-        }
-      } catch { /* analysis_options.yaml is optional */ }
+    // SAF metadata reads are relatively expensive. Keep bounded concurrency
+    // instead of serially reading every package on each editor file switch.
+    for (let index = 0; index < classifiedAll.length; index += 8) {
+      const batch = classifiedAll.slice(index, index + 8);
+      const exclusions = await Promise.all(batch.map(async project => {
+        try {
+          const optionsUri = getUriForPathFromRoot(project.uri, project.path, project.path + "/analysis_options.yaml");
+          const optionsText = getText(await (await fs(optionsUri)).readFile("utf-8"));
+          return parseAnalysisExclusions(optionsText).map(exclusion =>
+            exclusion.startsWith("/") ? exclusion : project.path.replace(/\/$/,"") + "/" + exclusion.replace(/^\//,""));
+        } catch { return []; } // analysis_options.yaml is optional
+      }));
+      analysisExclusions.push(...exclusions.flat());
+      if (stopped || run !== generation) return;
     }
     const classified = classifiedAll.filter(project =>
       !analysisExclusions.some(exclusion => isWithin(project.path, exclusion)));
@@ -172,7 +182,7 @@ export function startProjectInspector(logs: DebugConsole): () => void {
     const packageConfigExists = packageConfig !== null;
     const packageCount = packageConfig && Array.isArray(packageConfig.config.packages)
       ? packageConfig.config.packages.length : null;
-    const sdkInfo = await discoverProjectSdks(fs, activeProject, resolvedWorkspaceRoot);
+    const sdkInfo = await discoverProjectSdks(fs, activeProject, resolvedWorkspaceRoot, packageConfig);
     if (stopped || run!==generation) return;
 
     const classificationKey = `found:${activeProject.path}:${activeProject.kind}:${classified.length}`;

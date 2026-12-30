@@ -74,6 +74,7 @@ export async function discoverProjectSdks(
   fs: FileSystem,
   project: ClassifiedProject,
   workspaceRoot: ClassifiedProject = project,
+  packageConfigResult?: Awaited<ReturnType<typeof readWorkspacePackageConfig>>,
 ): Promise<ProjectSdkDiscovery> {
   const flutterCandidates = [
     join(workspaceRoot.path, ".fvm/flutter_sdk"),
@@ -85,29 +86,34 @@ export async function discoverProjectSdks(
     project.path,
     workspaceRoot.path,
   ];
-  const packageConfig = await readWorkspacePackageConfig(fs, workspaceRoot);
+  // Project inspection already reads this file for its status panel. Reuse
+  // that result instead of repeating the same SAF directory/file reads.
+  const packageConfig = packageConfigResult === undefined
+    ? await readWorkspacePackageConfig(fs, workspaceRoot)
+    : packageConfigResult;
   if (packageConfig) {
     const fromPackages = packageConfigFlutterRoot(packageConfig.config, packageConfig.uri);
     if (fromPackages) flutterCandidates.push(fromPackages);
   }
 
   const uniqueFlutterCandidates = [...new Set(flutterCandidates.map(normalizePath))];
-  const validFlutter: string[] = [];
-  for (const candidate of uniqueFlutterCandidates) {
-    const hasFlutterExecutable = await exists(fs, workspaceRoot, join(candidate, "bin/flutter"));
-    const hasEmbeddedDart = await exists(fs, workspaceRoot, join(candidate, "bin/cache/dart-sdk/bin/dart"));
-    if (hasFlutterExecutable && hasEmbeddedDart) validFlutter.push(candidate);
-  }
+  const flutterChecks = await Promise.all(uniqueFlutterCandidates.map(async candidate => {
+    const [hasFlutterExecutable, hasEmbeddedDart] = await Promise.all([
+      exists(fs, workspaceRoot, join(candidate, "bin/flutter")),
+      exists(fs, workspaceRoot, join(candidate, "bin/cache/dart-sdk/bin/dart")),
+    ]);
+    return hasFlutterExecutable && hasEmbeddedDart ? candidate : null;
+  }));
+  const validFlutter = flutterChecks.filter((candidate): candidate is string => candidate !== null);
 
   const flutterSdk = validFlutter[0] ?? null;
   const dartCandidates = [
     ...(flutterSdk ? [join(flutterSdk, "bin/cache/dart-sdk")] : []),
     join(workspaceRoot.path, ".dart-sdk"),
   ];
-  const validDart: string[] = [];
-  for (const candidate of [...new Set(dartCandidates)]) {
-    if (await exists(fs, workspaceRoot, join(candidate, "bin/dart"))) validDart.push(candidate);
-  }
+  const dartChecks = await Promise.all([...new Set(dartCandidates)].map(async candidate =>
+    await exists(fs, workspaceRoot, join(candidate, "bin/dart")) ? candidate : null));
+  const validDart = dartChecks.filter((candidate): candidate is string => candidate !== null);
 
   const details: string[] = [];
   if (flutterSdk) details.push(`Flutter SDK：项目内发现并验证 ${flutterSdk}`);

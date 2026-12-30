@@ -1,3 +1,9 @@
+## 0.1.176
+
+- Reuse the package configuration already read during project inspection instead of repeating SAF reads during SDK discovery.
+- Validate independent project-local SDK candidates concurrently.
+- Read project analysis options in bounded batches and inspect workspace roots concurrently to reduce file-switch latency.
+
 ## 0.1.175
 
 - Render server-provided CodeLens immediately without waiting for Dart Outline; merge Outline-backed lenses when the Outline arrives.
