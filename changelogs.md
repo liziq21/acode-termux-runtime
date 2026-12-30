@@ -1,3 +1,13 @@
+## 0.1.140
+
+- Fix recursive DSTerm transport listener fan-out so synthesized JSON-RPC responses reach Acode's LSP client.
+- Adapt Dart server file:// locations and WorkspaceEdit URIs back to the user's selected Termux SAF tree URI at the Acode boundary; keep Dart Analysis Server's filesystem URIs unchanged.
+- Restore cross-file navigation, references previews, rename and code-action file access through the existing SAF permission grant.
+- Handle versioned multi-document workspace/applyEdit requests with strict version checks, workspace change mapping, range validation, and preflight validation before applying edits.
+- Allow workspace edits while the user is viewing another file; do not require an active Dart editor.
+- Restore Dart-Code's documented updateImportsOnRename default.
+- Bump plugin, package, and lockfile versions together.
+
 ## 0.1.139
 
 - Extend workspace/applyEdit to safely validate and apply unversioned text edits across multiple Dart files in the active Termux workspace.
