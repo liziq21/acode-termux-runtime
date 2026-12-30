@@ -12,6 +12,8 @@ type Logger = {
 };
 
 const PUB_GET_COMMAND = "termuxRuntime.pubGetPackages";
+const PUB_UPGRADE_COMMAND = "termuxRuntime.pubUpgradePackages";
+const PUB_OUTDATED_COMMAND = "termuxRuntime.pubOutdatedPackages";
 const DOCTOR_COMMAND = "termuxRuntime.flutterDoctor";
 
 function activeProjectDirectory(): string | null {
@@ -38,7 +40,7 @@ export function registerFlutterCommands(
     throw new Error("Acode Commands API is unavailable; cannot register Dart/Flutter commands.");
   }
 
-  const run = async (kind: "pubGet" | "doctor"): Promise<boolean> => {
+  const run = async (kind: "pubGet" | "pubUpgrade" | "pubOutdated" | "doctor"): Promise<boolean> => {
     if (!isActiveDartEditorDocument()) {
       acode.require("toast")("请先打开一个已连接 Termux Runtime 的 Dart / Flutter 文件。", 3500);
       return false;
@@ -60,19 +62,23 @@ export function registerFlutterCommands(
           "  echo 'Could not find pubspec.yaml in the current directory or its parents'",
           "else",
           '  cd "$project_dir"; or exit 1',
-          // A Flutter SDK dependency is the reliable project-type signal.
-          // Merely having flutter on PATH must not make a pure Dart package
-          // run "flutter pub get".
+          // Flutter is selected only when the package declares the Flutter SDK.
+          // A pure Dart package always uses the Dart SDK even when Flutter is installed.
+          "  set pub_tool dart",
           "  if grep -Eq '^[[:space:]]{2}flutter:[[:space:]]*$' pubspec.yaml; and grep -Eq '^[[:space:]]{4}sdk:[[:space:]]*flutter[[:space:]]*$' pubspec.yaml",
-          "    if command -q flutter; flutter pub get; else; echo 'Flutter project detected, but Flutter SDK is not on PATH'; end",
-          "  else",
-          "    dart pub get",
+          "    if command -q flutter; set pub_tool flutter; else; echo 'Flutter project detected, but Flutter SDK is not on PATH'; exit 127; end",
           "  end",
+          kind === "pubGet" ? '  $pub_tool pub get' :
+            kind === "pubUpgrade" ? '  $pub_tool pub upgrade' :
+              '  $pub_tool pub outdated',
           "end",
         ].join("; ");
 
     try {
-      logger.info("pub", kind === "doctor" ? "starting Flutter Doctor" : "starting Pub Get", { directory });
+      const operation = kind === "doctor" ? "Flutter Doctor" :
+        kind === "pubGet" ? "Pub Get" :
+          kind === "pubUpgrade" ? "Pub Upgrade" : "Pub Outdated";
+      logger.info("pub", "starting " + operation, { directory });
       await openDstermTerminal(logger, directory, getTerminalSettings(), command);
       return true;
     } catch (error) {
@@ -88,13 +94,23 @@ export function registerFlutterCommands(
     exec: () => { void run("pubGet"); return true; },
   });
   commands.addCommand({
+    name: PUB_UPGRADE_COMMAND,
+    description: "Pub: Upgrade Packages",
+    exec: () => { void run("pubUpgrade"); return true; },
+  });
+  commands.addCommand({
+    name: PUB_OUTDATED_COMMAND,
+    description: "Pub: Check Outdated Packages",
+    exec: () => { void run("pubOutdated"); return true; },
+  });
+  commands.addCommand({
     name: DOCTOR_COMMAND,
     description: "Flutter: Run Flutter Doctor",
     exec: () => { void run("doctor"); return true; },
   });
 
   return () => {
-    for (const name of [PUB_GET_COMMAND, DOCTOR_COMMAND]) {
+    for (const name of [PUB_GET_COMMAND, PUB_UPGRADE_COMMAND, PUB_OUTDATED_COMMAND, DOCTOR_COMMAND]) {
       try { commands.removeCommand(name); }
       catch (error) { logger.warn("pub", "could not unregister Dart/Flutter command", { name, error }); }
     }

@@ -1,3 +1,8 @@
+## 0.1.187
+
+- Add Dart-Code-style Pub Upgrade Packages and Check Outdated Packages commands for both Dart and Flutter projects, selecting the SDK from the package's Flutter SDK dependency.
+- Keep package commands in the nearest Pub project root and preserve pure Dart behavior when Flutter is installed globally.
+
 ## 0.1.186
 
 - Fix CodeLens decoration placement metadata scope so inline Run widgets compile and retain their after-indentation anchor.
