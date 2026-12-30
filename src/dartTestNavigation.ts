@@ -22,10 +22,9 @@ const FIND_COMMAND = "dart.findTestOrImplementationFile";
 const MAX_SCAN_ENTRIES = 2500;
 const MAX_SCAN_DEPTH = 12;
 const DEFAULT_MAPPINGS: DartTestFileMappings = {
-  "lib/${dir}/${name}.dart": [
-    "test/${dir}/${name}_test.dart",
-    "integration_test/${dir}/${name}_test.dart",
-  ],
+  "**/lib/${dir}/${name}.dart": ["**/test/${dir}/${name}_test.dart"],
+  "**/lib/src/${dir}/${name}.dart": ["**/test/${dir}/${name}_test.dart"],
+  "${dir}/${name}.dart": ["${dir}/${name}_test.dart"],
 };
 
 function fileUri(path: string): string {
@@ -220,7 +219,7 @@ function parseMappings(value: unknown): DartTestFileMappings {
       if (valid.length) result[key] = valid;
     }
   }
-  return Object.keys(result).length ? result : { ...DEFAULT_MAPPINGS };
+  return result;
 }
 async function getProjectRoot(filePath: string, fsFactory: (uri: string) => Promise<AcodeFs>): Promise<string> {
   const home = "/data/data/com.termux/files/home";
@@ -315,21 +314,29 @@ async function runNavigation(
         try { if (await (await fsFactory(fileUri(path))).exists()) candidates.push(path); }
         catch { /* Continue through remaining mapped candidates. */ }
       }
-      const searchRoots = resolution.isTest
-        ? [root + "/lib"]
-        : [root + "/test", root + "/integration_test", root + "/test_driver"];
+      const searchRoots = [root];
       const names = new Set(resolution.searchNames);
       if (names.size) candidates.push(...await collectMatchingFiles(searchRoots, names, fsFactory));
     } else {
       for (const path of resolution.candidates) {
-        try { if (await (await fsFactory(fileUri(path))).exists()) candidates.push(path); }
-        catch { /* Continue through lower-priority mappings. */ }
+        try {
+          if (await (await fsFactory(fileUri(path))).exists()) {
+            const location = {
+              uri: fileUri(path),
+              range: { start: { line: 0, character: 0 }, end: { line: 0, character: 0 } },
+            };
+            if (!await navigateToDartLocationFromCommand(location, lsp)) notifyRuntime("Acode 无法打开测试/实现文件。");
+            return;
+          }
+        } catch { /* Continue through lower-priority mappings. */ }
       }
+      notifyRuntime("对应文件不存在。可使用 Dart: Find Test/Implementation File 搜索。");
+      return;
     }
     candidates = [...new Set(candidates)].filter(path => path !== filePath);
     const targetPath = await selectTarget(candidates);
     if (!targetPath) {
-      notifyRuntime(findAll ? "没有找到匹配的测试/实现文件。" : "对应文件不存在。可使用 Dart: Find Test/Implementation File 搜索。");
+      notifyRuntime("没有找到匹配的测试/实现文件。");
       return;
     }
     const location = {

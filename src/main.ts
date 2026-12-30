@@ -30,7 +30,9 @@ type DstermPluginSettings = {
 };
 let pluginSettingsApi: PluginSettingsApi | null = null;
 let dartTestFileMappings: Record<string, string | string[]> = {
-  "lib/${dir}/${name}.dart": ["test/${dir}/${name}_test.dart", "integration_test/${dir}/${name}_test.dart"],
+  "**/lib/${dir}/${name}.dart": ["**/test/${dir}/${name}_test.dart"],
+  "**/lib/src/${dir}/${name}.dart": ["**/test/${dir}/${name}_test.dart"],
+  "${dir}/${name}.dart": ["${dir}/${name}_test.dart"],
 };
 let dstermSettings: DstermPluginSettings = {
   baseUrl: DEFAULT_DSTERM_URL, allowUnauthenticated: false, allowTokenLoggingRisk: false,
@@ -116,8 +118,8 @@ function handlePluginSettingChange(key: string, value: unknown): void {
     let parsed: unknown;
     try { parsed = JSON.parse(String(value)); }
     catch { console.error("[Termux Runtime] Invalid dart.testFileMappings JSON; existing mapping rules were kept"); return; }
-    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed) || Object.keys(parsed as object).length === 0) {
-      console.error("[Termux Runtime] dart.testFileMappings must be a non-empty JSON object"); return;
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+      console.error("[Termux Runtime] dart.testFileMappings must be a JSON object"); return;
     }
     const valid: Record<string, string | string[]> = {};
     for (const [pattern, target] of Object.entries(parsed as Record<string, unknown>)) {
@@ -128,7 +130,6 @@ function handlePluginSettingChange(key: string, value: unknown): void {
         if (values.length) valid[pattern] = values;
       }
     }
-    if (!Object.keys(valid).length) { console.error("[Termux Runtime] dart.testFileMappings contains no valid rules"); return; }
     dartTestFileMappings = valid;
     persistDstermSettings();
     return;
