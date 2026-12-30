@@ -1,10 +1,7 @@
-## 0.1.179
+## 0.1.180
 
-- Port practical Dart-Code launch.json CodeLens templates for run-file, run-test-file, and run-test.
-- Hide the default Run action when a matching custom Run template is present.
-- Support JSONC comments, trailing commas, path filters, and short-lived launch.json caching to reduce repeated SAF I/O.
-- Execute supported run templates in Termux with cwd, environment variables, Dart VM arguments, tool arguments, script arguments, and Flutter profile/release mode.
-- Do not advertise Debug actions until Acode has a usable Dart Debug Adapter integration.
+- Correct glob matching for launch.json CodeLens path filters, including **/ patterns.
+- Preserve custom test launch CodeLens when Main and Test Outline updates race to apply decorations.
 
 ## 0.1.179
 

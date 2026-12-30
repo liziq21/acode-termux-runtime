@@ -401,7 +401,9 @@ export function createTermuxCodeLensExtension(options: CodeLensOptions): any {
           const mainItems = buildDartOutlineCodeLenses(uri, outline, false, launchTemplates);
           const testItems = latestTestOutline
             ? buildDartOutlineCodeLenses(uri, latestTestOutline, true, launchTemplates).filter(item =>
-                item.command?.command === "termuxRuntime.runTest")
+                (item.command?.command === "termuxRuntime.runTest" ||
+                (item.command?.command === "termuxRuntime.runLaunchConfig" &&
+                  !!(item.command.arguments as any[] | undefined)?.[0]?.test)))
             : [];
           applyDecorations(items.concat(mainItems, testItems));
           await testOutlineApplyPromise;

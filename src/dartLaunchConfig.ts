@@ -55,13 +55,12 @@ function matchesPathFilter(filter: unknown, filePath: string, workspacePath: str
   const value = filter.replace(/\\/g, "/").replace(/^\.\//, "");
   const relative = filePath.startsWith(workspacePath + "/") ? filePath.slice(workspacePath.length + 1) : filePath;
   if (value.includes("*") || value.includes("?")) {
-    const escaped = value.split("").map((ch, index) => {
-      if (ch === "*" && value[index + 1] === "*") return "";
-      if (ch === "*" && value[index - 1] === "*") return "";
-      if (ch === "*") return "[^/]*";
-      if (ch === "?") return "[^/]";
-      return /[.\\+^$()|{}[\]]/.test(ch) ? "\\" + ch : ch;
-    }).join("").replace(/\*\*\//g, "(?:.*/)?");
+    const escaped = value
+      .replace(/[.\\+^$()|{}[\]]/g, ch => "\\" + ch)
+      .replace(/\*\*\//g, "(?:.*/)?")
+      .replace(/\*\*/g, ".*")
+      .replace(/\*/g, "[^/]*")
+      .replace(/\?/g, "[^/]");
     try { return new RegExp("^" + escaped + "$").test(relative); } catch { return false; }
   }
   const target = workspacePath.replace(/\/$/, "") + "/" + value;
