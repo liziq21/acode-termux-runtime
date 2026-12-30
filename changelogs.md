@@ -1,3 +1,9 @@
+## 0.1.170
+
+- Separate Dart-specific Outline discovery, test-name parsing, and test visitor logic from the generic Acode CodeMirror CodeLens renderer.
+- Keep Outline lifecycle tracking in its own bounded tracker module, with document-edit invalidation preventing stale same-length Outline reuse.
+- Fix the xterm clearing type against Acode's runtime-provided terminal instance.
+
 ## 0.1.169
 
 - Refactor Dart Outline caching into a dedicated tracker and invalidate cached Outlines synchronously on document edits, preventing stale equal-length Outlines from producing missing or misplaced Run lenses.

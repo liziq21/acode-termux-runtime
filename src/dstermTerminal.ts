@@ -166,7 +166,7 @@ export async function openDstermTerminal(
   // Clear both the visible viewport and scrollback after Acode's local-mode
   // initialization has completed. The escape sequence is queued on the same
   // xterm instance before any DSTerm PTY output is attached.
-  xterm.clear?.();
+  (xterm as any).clear?.();
   xterm.write("\x1b[H\x1b[2J\x1b[3J");
 
   let pid: number | null = null;
