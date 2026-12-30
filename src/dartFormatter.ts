@@ -204,7 +204,17 @@ export function registerDartFormatter(pluginId: string, lsp: LspApi, logs: Debug
     throw new Error("Acode Formatter API is unavailable; cannot register Dart formatting.");
   }
 
-  api.registerFormatter(pluginId, ["dart"], () => formatActiveDartFile(lsp, logs), "Dart (DSTerm)");
+  const format = async (): Promise<void> => {
+    try {
+      await formatActiveDartFile(lsp, logs);
+    } catch (error) {
+      // The native save path awaits this callback, so no unexpected formatter
+      // failure may escape and turn an ordinary file save into a failed save.
+      logs.warn("dart-formatter", "Formatter callback failed unexpectedly; continuing with an unformatted save", error);
+    }
+  };
+
+  api.registerFormatter(pluginId, ["dart"], format, "Dart (DSTerm)");
   logs.info("dart-formatter", "Registered Acode Dart formatter", { extensions: ["dart"] });
 
   let registered = true;
