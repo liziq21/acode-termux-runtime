@@ -1,3 +1,8 @@
+## 0.1.132
+
+- Fix strict TypeScript narrowing for optional child positions in Flutter Outline traversal.
+- Bump plugin, package, and lockfile versions together.
+
 ## 0.1.131
 
 - Fix Flutter UI Guides decoration creation to use Acode's shared CodeMirror State RangeSet API.

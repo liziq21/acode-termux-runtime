@@ -67,7 +67,7 @@ function extractGuides(doc: any, outline: FlutterOutlineNode): WidgetGuide[] | n
         const startCharacter = firstNonWhitespace(doc, parentLine);
         for (const child of children) {
           const childLine = child?.codeRange?.start?.line;
-          if (!Number.isInteger(childLine) || childLine <= parentLine ||
+          if (typeof childLine !== "number" || !Number.isInteger(childLine) || childLine <= parentLine ||
               childLine >= doc.lines) continue;
           guides.push({
             start: { line: parentLine, character: startCharacter },
