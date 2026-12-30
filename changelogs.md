@@ -1,3 +1,9 @@
+## 0.1.128
+
+- Remove the project-wide initial-analysis and analyzing-state gate from Dart formatting. Formatting is a standard LSP request and must not depend on observing analyzer progress notifications.
+- Keep formatting available as soon as the Dart LSP client is connected and advertises document formatting support; retain the existing request timeout and stale-edit protections.
+- Remove the now-unused analysis-progress observer from the DSTerm/Acode transport adapter.
+
 ## 0.1.127
 
 - Observe Dart Analysis Server `$/progress` and legacy `$/analyzerStatus` notifications at the DSTerm-to-Acode transport boundary, before Acode's built-in notification handler consumes them.
