@@ -1,148 +1,69 @@
-# Dart / Flutter IDE Roadmap for Acode + Termux
-
-This roadmap uses the official Dart-Code / Flutter VS Code extensions as a capability reference, not as a UI or implementation template. The target is Acode on Android with the Dart and Flutter SDKs remaining in Termux.
-
-## Architecture principles
-
-- Keep Acode's native CodeMirror LSP client. Do not create a parallel LSP client.
-- Keep Dart Analysis Server responsible for language intelligence: completion, hover, diagnostics, navigation, Semantic Tokens, Inlay Hints, and supported code actions. Acode's native Dart grammar remains active as the base syntax layer; Semantic Tokens only add semantic decorations.
-- Keep Flutter CLI, Flutter Daemon, Dart Debug Adapter / DAP, and DevTools as separate integrations with explicit process and protocol ownership.
-- Treat Termux as the execution environment. Acode's Alpine executor is not a substitute for Termux.
-- Use documented Acode plugin APIs (sidebar apps, commands, settings, editor extensions) before considering private internals.
-- Do not pass arbitrary shell strings across a bridge. Future process execution must use a defined, validated argument protocol and explicit workspace boundaries.
-
-## Termux process-channel architecture decision (0.1.25)
-
-DSTerm is the selected unified Termux-side backend for command execution, LSP process sessions, and later PTY sessions. Acode's native Runtime Provider uses a short-lived, single-use, session-bound WebSocket ticket returned by authenticated HTTP control requests. The long-lived token is never placed in a WebSocket URL. Do not disable authentication to work around connection failures. The current topology and security boundaries are documented in [TERMUX_RUNTIME_ARCHITECTURE.md](TERMUX_RUNTIME_ARCHITECTURE.md); [DSTERM_COMPATIBILITY_SPIKE.md](DSTERM_COMPATIBILITY_SPIKE.md) remains as historical implementation evidence.
-
-## Stage 1A — DSTerm connection spike (0.1.26)
-
-Implemented an experimental sidebar panel with a loopback-only DSTerm HTTP client. It can call `GET /status` and run one fixed, read-only `POST /silent-exec` probe that reports the Termux PATH plus `command -v dart/flutter`. Requests have bounded timeouts and strict response validation. A DSTerm token is held only in the current UI memory and is never persisted or logged. Unauthenticated access is blocked unless the user explicitly checks the unsafe-mode acknowledgement. This stage does not start/install DSTerm, change Termux settings, migrate LSP, or enable arbitrary command entry.
-
-**Manual acceptance:** with DSTerm already running on `127.0.0.1:8767`, open the Termux sidebar, enter its token, run **检查连接**, then **执行只读探测**. Verify the returned status JSON and command output. If the daemon has no token, the user must explicitly acknowledge the local cross-app risk for this test. Acode WebView CORS and Android loopback reachability still require device validation.
-
-## Current baseline
-
-- Acode Runtime Provider selects Termux for supported Termux SAF and shared-storage workspaces.
-- SAF document URIs are validated and mapped to Termux file URIs.
-- Dart Analysis Server connects through the authenticated DSTerm LSP session transport.
-- Acode's static Inlay Hints capability workaround is enabled for the Termux Dart client.
-- A persistent, bounded debug console is available in the Acode **Termux** sidebar app.
-
-## Staged implementation
-
-### Stage 1 — Runtime and project foundation
-
-**0.1.22 implementation:** project discovery is split into `projectDiscovery.ts`, `projectClassifier.ts`, and `sdkDiscovery.ts`. The scanner performs bounded breadth-first traversal from Acode workspace folders (depth 5; maximum 500 directories and 100 project folders), preserves the original Acode URI when traversing Termux SAF trees, skips hidden/dependency/cache folders, and preserves a real package named `build`. Completed scans are cached briefly and invalidated on workspace and project metadata changes. Classification recognizes Dart/Flutter packages, Flutter SDK checkout markers, `flutter.create`, Pub Workspace roots, supported whole-folder `analysis_options.yaml` exclusions, and Bazel/Fuchsia/Dart SDK repository markers. The active package is kept distinct from its Pub Workspace root so a Flutter workspace member is not downgraded to Dart merely because the root package is Dart-only. Project-local SDK candidates are checked against marker files; Termux PATH and configured SDK commands remain deferred until a safe command channel exists.
-
-- Stabilize workspace detection and SAF URI mapping, including clear handling of unsupported locations.
-- Detect `pubspec.yaml`, Dart packages, Flutter applications, and Pub Workspace roots.
-- Display SDK constraints from `pubspec.yaml`. Report installed Dart/Flutter SDK versions and resolve SDKs from Termux PATH after a dedicated command channel is implemented.
-- Add settings for bridge endpoint, diagnostics verbosity, and safe startup behavior.
-- Keep LSP lifecycle, reconnect, and diagnostics observable through the sidebar log console.
-
-**Acceptance:** opening, switching, and reopening Dart/Flutter files reliably selects the right Termux workspace and server; project and SDK status is accurate.
-
-### Stage 1B — Termux SDK discovery (0.1.28)
-
-Implemented a fixed, read-only DSTerm probe that reads the actual Termux shell `PATH`, resolves `dart` and `flutter` with `command -v`, and validates each resolved executable by running its version command. The sidebar displays the resolved paths, versions, and precise validation failures; the active project card shows these runtime SDKs separately from project-local SDK candidates and declared SDK constraints.
-
-The probe reuses the existing DSTerm HTTP client and its current authentication acknowledgement. It does not persist credentials, accept arbitrary shell commands, install or configure SDKs, or bypass the DSTerm authenticated LSP route. Discovery is explicitly user-triggered so the plugin does not store a long-lived token or silently execute privileged Termux commands.
-
-**Manual acceptance:** install the 0.1.28 artifact, open the Termux sidebar, retain the same DSTerm connection settings, and select **发现 Termux SDK**. Confirm the PATH matches a Termux shell, both executable paths are resolved correctly, and the reported versions match `dart --version` and `flutter --version --machine` in Termux. Also confirm the active project card updates without switching files.
-
-## Stage 2 — Flutter project commands
-
-- Provide Flutter actions such as Doctor, Pub Get, Analyze, Format, Test, and project creation.
-- Show command output, exit code, duration, cancellation, and progress in the sidebar.
-- Detect dependency changes and offer or schedule `pub get` with explicit user control.
-- Implement a dedicated Termux command-execution channel. The DSTerm LSP WebSocket endpoint is for language-server traffic; it must not be assumed to be a general shell/CLI API.
-
-**Acceptance:** commands execute in the correct Termux project directory, stream output, can be cancelled, and never silently fall back to Acode's Alpine environment.
-
-### Stage 3 — Flutter-aware editing
-
-- Prefer Dart Analysis Server code actions and refactorings where they already provide the feature.
-- Add editor decorations only where Acode/CodeMirror does not already provide an equivalent.
-- Explore closing labels, Flutter UI Guides, Widget-aware refactorings, and inline previews (for example, icon/color previews) as separate, testable features.
-- Avoid duplicating diagnostics, completion, or refactoring logic already owned by the language server.
-
-**Acceptance:** each editor feature has a clear source of truth, does not duplicate LSP behavior, and remains responsive on mobile.
-
-### Stage 4 — Devices and Flutter run lifecycle
-
-- Integrate Flutter Daemon for device discovery, target selection, run sessions, hot reload, hot restart, and logs.
-- Model daemon/process lifecycle explicitly, including disconnect, cancellation, and restart.
-- Surface connected Termux-visible devices only; do not imply Android emulator support where the Termux environment cannot access it.
-
-**Acceptance:** run sessions and device state remain synchronized with the actual Flutter process and daemon.
-
-### Stage 5 — Debugging and DevTools
-
-- Investigate Dart Debug Adapter / DAP support and its compatibility with the Android/Termux process environment.
-- Add breakpoints, stepping, variables, and Flutter hot reload only after a working DAP transport is proven.
-- Integrate DevTools through supported browser/WebView routes, including Widget Inspector and performance tools where reachable.
-
-**Acceptance:** debugging features are based on verified protocol support and real-device tests, not UI placeholders.
-
-### Stage 6 — Testing and package explorer
-
-- Discover Dart and Flutter tests.
-- Run, debug, and display test results and coverage.
-- Build a dependency/package view from Pub metadata and `.dart_tool/package_config.json`.
-- Keep package workspace and dependency resolution consistent with the selected Flutter/Dart SDK.
-
-**Acceptance:** test discovery and package state agree with `dart` / `flutter` CLI results.
-
-## Reference capability set
-
-The official Dart-Code / Flutter extensions provide a useful benchmark:
-- Dart editing, navigation, diagnostics, refactoring, and formatting.
-- Flutter widget refactoring, closing labels, and UI guides.
-- SDK and Pub package management.
-- Flutter devices, run/debug, hot reload, and hot restart.
-- Test discovery, execution, and coverage.
-- Widget Preview, Property Editor, Widget Inspector, and DevTools.
-
-Not all VS Code capabilities can be ported directly: VS Code APIs, extension-host services, DAP integration, and desktop device workflows have no automatic equivalent in Acode. Each capability must be mapped to an Acode API or implemented through a verified Termux protocol.
-
-## Upstream references
-
-- Dart-Code repository: https://github.com/Dart-Code/Dart-Code
-- Flutter extension README: https://github.com/Dart-Code/Dart-Code/tree/master/extensions/flutter
-- Acode plugin documentation: https://docs.acode.app/docs/getting-started/intro
-- Acode Sidebar Apps API: https://docs.acode.app/docs/interface-apis/sidebar-apps
-- Acode Commands API: https://docs.acode.app/docs/utilities/commands
-
-**0.1.20 diagnostics correction:** Acode directory entries may not expose a `name` field consistently; discovery now derives child names from entry URLs/stat metadata. The scanner also walks upward from the active file (up to 12 ancestors), so opening a Dart file directly does not depend on Acode reporting its project folder in `addedFolder`. A bounded summary reports directory listing and metadata-read failures rather than silently turning them into “no projects found”. The sidebar log viewer supports severity/module filters, search, selectable scrolling text, and copying the selection or filtered result. High-volume LSP packet logs are opt-in.
-
-
-
-
-**0.1.20 SAF/UI correction:** directory enumeration continues to use each Acode child entry URL, but metadata probes are now built from the original granted SAF tree URI and its root path. This prevents a child document URI from being mistaken for a tree URI when checking sibling files such as `pubspec.yaml`. Scan diagnostics now distinguish unavailable probe URIs from discovered or empty pubspec files. The sidebar information card and log output use separate touch-scrollable regions with bounded flex sizing for mobile WebViews.
-
-
-**0.1.21 SAF/sidebar correction:** project metadata is read from the exact file URLs returned by Acode `lsDir()` entries rather than constructing sibling SAF document URIs. The scan reports listed pubspec entries, missing entry URLs, successful reads, empty files, and read failures separately. The project information and log elements both use Acode's documented `scroll` class plus explicit overflow and max-height constraints.
-
-
-**0.1.22 diagnostic/UI correction:** the project information card now supports text selection and has a dedicated copy action with a clipboard fallback for Android WebViews. Project scan summaries carry an explicit scanner version and bounded root-directory entry-name samples plus pubspec-like filename counts, allowing a missing pubspec entry to be distinguished from a SAF URL/name parsing mismatch.
-
-
-**0.1.23 selection preservation:** the project status view now updates existing DOM rows in place. Periodic LSP status polling touches only the LSP row and does nothing when the status is unchanged, avoiding cancellation of Android WebView long-press text selection.
-
-
-## Pub Workspace package-config lookup
-
-The package-config lookup follows Dart-Code's `PackageMap.findPackagesFile()` model: use the resolved Pub Workspace root for members declaring `resolution: workspace`. On Acode/Termux SAF, enumerate the workspace root and `.dart_tool` directory with `lsDir()`, then read the exact `package_config.json` entry URL rather than probing a synthesized sibling URI. The status card and SDK metadata discovery share this lookup.
-
-
-### 0.1.29 follow-up
-
-Fixed the SDK probe/parser marker casing mismatch discovered during on-device testing. The device report confirmed that both executables were present in Termux PATH; the plugin had emitted lowercase marker labels while the parser expected uppercase labels. Re-test both discovered paths and parsed versions with the 0.1.29 artifact.
-
-
-## Four-phase DSTerm migration track
-
-This track is separate from the six-stage Flutter capability roadmap above. Its phases are: (1) DSTerm service connection — Acode detects service state and executes a simple command; (2) Termux SDK auto-discovery — read the real Termux PATH and validate Flutter/Dart versions; (3) LSP migration — DSTerm starts Dart LSP and Acode native completion, diagnostics, and Inlay Hints work; (4) process-session management — multiple independent sessions support output, input, and termination.
-
-**Phase 3 progress (0.1.35):** authenticated HTTP LSP start/kill operations and a temporary-session control-plane smoke test are implemented. The Acode Runtime Provider now uses DSTerm directly. The session-bound one-time WebSocket ticket closes the authentication handoff without exposing the long-lived token. Continue physical-device validation of initialize, completion, diagnostics, and Inlay Hints.
+# Termux Runtime Architecture Decision
+**Status:** DSTerm is the only plugin LSP backend; authenticated session-ticket transport is implemented. Continue physical-device regression validation.  
+**Decision date:** 2026-12-29  
+**Target:** Acode on Android + independently installed Termux.
+## Decision
+Use **DSTerm as the preferred unified Termux-side runtime daemon**. The server issues and consumes short-lived, session-bound WebSocket tickets for authenticated LSP sessions, and the plugin uses DSTerm as its sole native Runtime Provider path. Keep Acode's native LSP client. Do not make the plugin spawn commands through Acode Alpine or introduce a second LSP bridge.
+DSTerm is a candidate backend, not yet an approved secure deployment. Do not silently start it without the user's consent, expose it to the LAN, or disable authentication merely to make the WebSocket connect.
+## Target topology
+```text
+Acode plugin
+  ├─ Acode native LSP Runtime Provider
+  ├─ DstermHttpClient
+  │    ├─ health/status
+  │    ├─ bounded command execution
+  │    ├─ LSP session start/kill
+  │    └─ terminal session lifecycle (later)
+  └─ TermuxProcessManager
+          │ HTTP + WebSocket, loopback only
+          ▼
+      DSTerm daemon (Termux, default port 8767)
+        ├─ /status
+        ├─ /silent-exec
+        ├─ /lsp/start, /lsp/{id}, /lsp/kill
+        └─ /terminals, /terminals/{pid}, resize, terminate
+          │
+          ▼
+      Termux PATH / Dart / Flutter / project processes
+```
+The plugin should have one transport/client layer and one process/session manager. Feature modules must not construct ad-hoc HTTP or WebSocket requests independently.
+## Responsibilities
+- **DstermHttpClient:** base URL, request timeout, JSON validation, HTTP error normalization, auth handling, and health checks.
+- **TermuxProcessManager:** stable session IDs, start/stop/reconnect, ownership, cleanup, and process state.
+- **SDK discovery:** query the actual Termux shell environment through the shared DSTerm client; resolve `flutter` and `dart` using `command -v`; validate with real version commands, parseable version output, and exit codes. Keep runtime SDK results separate from project-local SDK candidates and pubspec constraints.
+- **LSP Runtime Provider:** keep Acode's native LSP client. On provider start, request an LSP session from DSTerm and return the corresponding WebSocket endpoint; do not spawn a second LSP client.
+- **Project inspector:** display discovered SDK information separately from project-declared SDK constraints and project-local SDK candidates.
+- **Terminal UI:** defer until command execution and LSP session lifecycle are stable.
+## Why DSTerm
+This gives the plugin one authenticated control plane for commands and process sessions, rather than maintaining a separate LSP-only bridge.
+Acode's documented Executor runs in Acode's Android/Alpine environment; it does not automatically execute inside the separate Termux app. Acode's documented System/Intent APIs do not expose a general direct call to Termux's RUN_COMMAND service from plugin JavaScript. A native Android bridge would be a separate project and is not the selected first implementation.
+## Security and transport gate
+DSTerm authenticates control-plane requests with `X-Dsterm-Loopback`. Its HTTP trace span records only method and path; it does not capture request headers or query strings. Authenticated `POST /lsp/start` returns a 30-second, single-use ticket bound to that exact session. The merged authentication middleware consumes the ticket only for the matching `GET /lsp/{id}` WebSocket upgrade. The long-lived token is never placed in the WebSocket URL. The plugin validates the returned path and ticket, and never logs the ticket-bearing URL.
+The server-side ticket and redacted-tracing path is implemented, and the plugin uses DSTerm as its only LSP transport. Continue physical-device regression checks to ensure Acode's native Runtime Provider establishes the socket and initialize, completion, diagnostics, and Inlay Hints remain functional with the installed Termux DSTerm build. Failures must be surfaced directly; there is no secondary transport fallback.
+Loopback binding is necessary but not sufficient: other local Android apps may be able to reach a loopback listener. DSTerm's unauthenticated mode explicitly exposes command/process/file surfaces to any process that can reach the port. Do not describe unauthenticated loopback mode as fully isolated or secure. Never use `-i` / LAN binding for this integration.
+## Migration policy
+- Keep DSTerm as the only LSP transport; surface connection failures rather than silently switching runtimes.
+- Do not run both bridges for the same Acode LSP session.
+- Do not change Termux configuration, install DSTerm, or start a daemon without explicit user approval.
+- Bind only to `127.0.0.1`; never expose the command API to LAN.
+- Treat every command as privileged user-level execution. Prefer fixed executable + argument arrays where possible; use a narrowly scoped command allowlist if shell execution is enabled.
+## Implementation sequence
+1. **Compatibility spike:** verify DSTerm health, authenticated HTTP command execution, LSP start/kill contract, WebSocket auth behavior, and Acode transport constraints. No production plugin routing changes.
+2. **HTTP client:** implement health/status and bounded command calls with typed response validation.
+3. **SDK discovery:** read actual Termux PATH, resolve executables, run version probes, and surface precise failure states.
+4. **LSP migration:** start one DSTerm LSP session per Acode client lifecycle and connect the native LSP transport only after the authentication gate is closed.
+5. **Session management:** add reconnect/cleanup and later PTY support.
+6. **Maintain DSTerm-only operation:** keep authenticated session lifecycle, reconnect, and cleanup covered by CI and physical-device regression checks.
+## Acceptance criteria
+- Acode can authenticate to HTTP endpoints without storing credentials in logs.
+- Acode can connect to the matching LSP WebSocket session with authentication enabled.
+- LSP initialize, completion, diagnostics, and Inlay Hints work on a physical Android device.
+- Multiple session IDs remain isolated; closing/restarting a client cleans up only its own process.
+- SDK discovery reports the real Termux PATH and validates both executables using exit status and output.
+- No LAN listener, unauthenticated fallback, or silent Alpine fallback is introduced.
+## SDK discovery implementation — 0.1.28
+The first SDK discovery slice is implemented through the existing DSTerm HTTP client. It reads the real Termux command environment's PATH, resolves Dart and Flutter, and runs their version commands. A located executable is not considered valid unless its version command exits successfully and returns a recognizable version. Results are held in memory and reflected in the active project status card. The operation is user-triggered because the plugin does not persist the DSTerm credential; it uses a fixed read-only command and does not accept arbitrary shell input.
+The implementation does not change the LSP transport, install SDKs, or mutate Termux configuration. The 60-second server command timeout and 65-second client timeout require confirmation against the installed DSTerm build on the user's device.
+## Plugin progress — 0.1.36
+The plugin's native Runtime Provider uses DSTerm exclusively. It sends an authenticated `POST /lsp/start`, includes the Termux project root as `cwd`, validates the returned session and one-time ticket, and returns the ticket-bearing WebSocket URL to Acode without logging it. The long-lived token remains in encrypted plugin Secret Storage and runtime memory only.
+The remaining work is ongoing device regression validation of initialize, completion, diagnostics, and Inlay Hints on physical Android hardware.
