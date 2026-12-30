@@ -338,13 +338,13 @@ async function isFlutterProject(root: string, fsFactory: (uri: string) => Promis
     const file = await fsFactory(fileUri(root + "/pubspec.yaml"));
     const text = await file.readFile?.("utf8");
     if (typeof text !== "string") return false;
-    const lines = text.split(/\\r?\\n/);
-    const dependenciesIndex = lines.findIndex(line => /^dependencies:\\s*$/.test(line));
+    const lines = text.split(/\r?\n/);
+    const dependenciesIndex = lines.findIndex(line => /^dependencies:\s*$/.test(line));
     if (dependenciesIndex < 0) return false;
     for (let index = dependenciesIndex + 1; index < lines.length; index++) {
       const line = lines[index];
-      if (/^[^\\s#][^:]*:/.test(line)) break;
-      if (/^  flutter:\\s*$/.test(line) && /^    sdk:\\s*flutter\\s*$/.test(lines[index + 1] ?? "")) return true;
+      if (/^[^\s#][^:]*:/.test(line)) break;
+      if (/^  flutter:\s*$/.test(line) && /^    sdk:\s*flutter\s*$/.test(lines[index + 1] ?? "")) return true;
     }
     return false;
   } catch { return false; }
