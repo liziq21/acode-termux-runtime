@@ -264,7 +264,18 @@ function mapWorkspaceEditUris(edit: any, lsp: LspApi): any {
     // Keep canonical LSP identity for documents already tracked by Acode.
     if (workspace.getFile(uri)) return uri;
     const termuxUri = getTermuxDocumentUri(uri);
-    return termuxUri ? fileUriToAcodeUri(termuxUri) : uri;
+    if (!termuxUri) return uri;
+
+    const acodeUri = fileUriToAcodeUri(termuxUri);
+    if (!acodeUri.startsWith("content:") || acodeUri === termuxUri) return uri;
+
+    // Acode's editorManager displayFile callback runs decodeURIComponent()
+    // over the complete URI before opening it. Escape existing percent signs
+    // once more so that this single decode restores the valid SAF URI rather
+    // than turning encoded Termux tree/document IDs (for example %2F) into
+    // literal path separators. Keep navigation URIs unchanged: those use a
+    // different Acode opening path and must not receive this extra escaping.
+    return acodeUri.replace(/%/g, "%25");
   };
 
   const mapped: any = { ...edit };

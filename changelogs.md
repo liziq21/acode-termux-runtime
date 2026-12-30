@@ -1,3 +1,8 @@
+## 0.1.149
+
+- Fix cross-file Dart Rename opening of unopened documents by preserving percent-encoded Termux SAF URI components across Acode's whole-URI decode in `workspace.displayFile()`.
+- Keep navigation URI handling unchanged and preserve canonical LSP URIs for documents already tracked by Acode.
+
 ## 0.1.148
 
 - Tighten WorkspaceEdit URI mapper types for the cross-file Rename and Code Action fix.
