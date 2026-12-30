@@ -1,3 +1,10 @@
+## 0.1.135
+
+- Fix Flutter UI Guide indentation anchors: correctly detect the first non-whitespace character instead of falling back to the end of each line.
+- Keep short rounded parent-to-child elbows while eliminating the unintended long horizontal spans caused by incorrect anchor positions.
+- Soften guide strokes and halo for a quieter, less intrusive appearance.
+- Bump plugin, package, and lockfile versions together.
+
 ## 0.1.134
 
 - Replace inline Flutter UI Guide widgets with an SVG editor overlay that never participates in text layout, preserving exact tab and code alignment.

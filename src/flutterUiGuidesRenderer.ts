@@ -38,7 +38,7 @@ function offsetFromPosition(doc: any, position: LspPosition): number | null {
 
 function firstNonWhitespace(doc: any, lineNumber: number): number {
   const text = doc.line(lineNumber + 1).text;
-  const index = text.search(/\\S/);
+  const index = text.search(/\S/);
   return index < 0 ? text.length : index;
 }
 
@@ -138,15 +138,15 @@ export function createTermuxFlutterUiGuidesExtension(options: UiGuidesOptions): 
       this.halo = createSvgElement("g") as SVGGElement;
       this.halo.setAttribute("fill", "none");
       this.halo.setAttribute("stroke", "currentColor");
-      this.halo.setAttribute("stroke-width", "3");
-      this.halo.setAttribute("stroke-opacity", "0.055");
+      this.halo.setAttribute("stroke-width", "2");
+      this.halo.setAttribute("stroke-opacity", "0.035");
       this.halo.setAttribute("stroke-linecap", "round");
       this.halo.setAttribute("stroke-linejoin", "round");
       this.strokes = createSvgElement("g") as SVGGElement;
       this.strokes.setAttribute("fill", "none");
       this.strokes.setAttribute("stroke", "currentColor");
       this.strokes.setAttribute("stroke-width", "1");
-      this.strokes.setAttribute("stroke-opacity", "0.30");
+      this.strokes.setAttribute("stroke-opacity", "0.19");
       this.strokes.setAttribute("stroke-linecap", "round");
       this.strokes.setAttribute("stroke-linejoin", "round");
       this.overlay.append(this.halo, this.strokes);
