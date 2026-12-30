@@ -84,7 +84,10 @@ export function createDstermLspTransport(
   };
 
   const deliverToListeners = (message: string): void => {
-    deliverToListeners(message);
+    for (const listener of listeners) {
+      try { listener(message); }
+      catch (error) { console.error("[DSTerm LSP] Message subscriber failed", error); }
+    }
   };
 
   const resolveWorkspaceConfiguration = (section: unknown): unknown => {
