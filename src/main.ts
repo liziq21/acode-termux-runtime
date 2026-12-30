@@ -263,7 +263,7 @@ class AcodePlugin {
           toast("无法打开 Termux 终端：" + (error instanceof Error ? error.message : String(error)), 7000);
         });
       });
-      this.widgetPreview = registerFlutterWidgetPreview(this.sidebarApps, logs);
+      this.widgetPreview = registerFlutterWidgetPreview(this.sidebarApps as SidebarAppsApi, logs);
       logs.info("ui", "registered Termux and Flutter Widget Preview sidebar apps");
     } catch (error) {
       logs.error("ui", "could not register Termux sidebar app", error);
