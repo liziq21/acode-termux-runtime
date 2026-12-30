@@ -182,7 +182,12 @@ export async function openDstermTerminal(
   };
   const dataSubscription = xterm.onData(data => {
     if (disposed || processExited) return;
-    if (socket?.readyState === WebSocket.OPEN && !initialCommandPending) {
+    // xterm emits terminal-generated replies through onData. Let fish's DA1
+    // response pass while auto-run waits for the shell prompt; otherwise fish
+    // waits 10 seconds and the prompt event needed to submit the command stalls.
+    const isPrimaryDeviceAttributesReply = data === "\x1b[?1;2c";
+    if (socket?.readyState === WebSocket.OPEN &&
+        (!initialCommandPending || isPrimaryDeviceAttributesReply)) {
       socket.send(new TextEncoder().encode(data));
     } else if (!socket || socket.readyState === WebSocket.CONNECTING ||
                (socket.readyState === WebSocket.OPEN && initialCommandPending)) {

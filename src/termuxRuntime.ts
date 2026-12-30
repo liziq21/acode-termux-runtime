@@ -1054,16 +1054,15 @@ export function registerTermuxDartServer(lsp: LspApi): void {
           typeof segment?.name !== "string" || !segment.name || segment.name.includes("\0"))) {
           throw new Error("Invalid test name.");
         }
-        const escapeRegex = (value: string) => value
-          .replace(/[.*+?^$()|[\]{}\\]/g, "\\$&")
-          .replace(/\n/g, "\\n")
-          .replace(/\r/g, "\\r");
+        const escapeRegExp = (value: string) => value.replace(/[.*+?^\${}()|[\]\\]/g, "\\$&");
+        const regexEscapedInterpolationExpressionPattern = /(?:\\\$(?:[A-Za-z_]\w*|\\\{[\s\S]*?\\\}))+/g;
         const regexSegments = segments.map((segment: any) => {
-          let escaped = escapeRegex(segment.name);
-          if (segment.isDynamic) {
-            escaped = escaped.replace(/\\\u0024(?:[A-Za-z_]\w*|\\\{[\s\S]*?\\\})/g, ".*");
-          }
-          return escaped;
+          let escaped = escapeRegExp(segment.name)
+            .replace(/\n/g, "\\n")
+            .replace(/\r/g, "\\r");
+          return segment.isDynamic
+            ? escaped.replace(regexEscapedInterpolationExpressionPattern, ".*")
+            : escaped;
         });
         const prefix = payload?.isOutlineNodeNotFromMainFunction === true ? "" : "^";
         const suffix = payload?.isGroup === true ? "" : "( \\(variant: .*\\))?$";

@@ -138,35 +138,45 @@ export function createTermuxCodeLensExtension(options: CodeLensOptions): any {
   }
 
 
-  type ParsedOutlineTestName = { name: string; isDynamic: boolean };
+  type TestNameSegment = { name: string; isDynamic: boolean };
+  type TestOutlineInfo = {
+    isDynamic: boolean;
+    segments: TestNameSegment[];
+    isOutlineNodeNotFromMainFunction: boolean;
+    fullName: string;
+    isGroup: boolean;
+    range: any;
+  };
+
+  const dartInterpolationPattern = /\$(?:[A-Za-z_]\w*|\{[\s\S]*?\})/;
+  const regexEscapedInterpolationExpressionPattern = /(?:\\\$(?:[A-Za-z_]\w*|\\\{[\s\S]*?\\\}))+/g;
 
   function stripSourceQuotes(value: string): string {
     for (const quote of ["'''", '"""']) {
       if (value.startsWith(quote) && value.endsWith(quote) && value.length >= quote.length * 2) {
-        return value.slice(quote.length, -quote.length).replace(/\r\n|\r/g, "\n").replace(/^[ \t]*\n/, "");
+        return value.substring(quote.length, value.length - quote.length)
+          .replace(/\r\n|\r/g, "\n").replace(/^[ \t]*\n/, "");
       }
     }
     if (value.startsWith("'''") || value.endsWith("'''") ||
         value.startsWith('"""') || value.endsWith('"""')) return value;
     for (const quote of ["'", '"']) {
-      if (value.startsWith(quote) && value.endsWith(quote) && value.length >= 2) {
-        return value.slice(1, -1);
+      if (value.startsWith(quote) && value.endsWith(quote) && value.length >= quote.length * 2) {
+        return value.substring(quote.length, value.length - quote.length);
       }
     }
     return value;
   }
 
-  // Mirrors Dart-Code's parseTestNameFromOutline() rather than assuming only
-  // test("...") / group("..."). Flutter's testWidgets() and other test APIs
-  // use the same Outline element-name representation.
-  function parseOutlineTestName(elementName: string): ParsedOutlineTestName | null {
+  // Port of Dart-Code's parseTestNameFromOutline().
+  function parseTestNameFromOutline(elementName: string): TestNameSegment | null {
     if (!elementName) return null;
     const openParen = elementName.indexOf("(");
     const closeParen = elementName.lastIndexOf(")");
-    if (openParen < 0 || closeParen < 0 || openParen >= closeParen) return null;
+    if (openParen === -1 || closeParen === -1 || openParen >= closeParen) return null;
 
-    let name = elementName.substring(openParen + 2, closeParen - 1);
-    let unparenthesized = name;
+    elementName = elementName.substring(openParen + 2, closeParen - 1);
+    let unparenthesized = elementName;
     while (unparenthesized.startsWith("(") && unparenthesized.endsWith(")") && unparenthesized.length >= 2) {
       unparenthesized = unparenthesized.substring(1, unparenthesized.length - 1).trim();
     }
@@ -175,35 +185,103 @@ export function createTermuxCodeLensExtension(options: CodeLensOptions): any {
     const endsWithQuote = unparenthesized.endsWith("'") || unparenthesized.endsWith('"');
     const minQuotedLength = unparenthesized.startsWith("r") ? 3 : 2;
     const hasSourceQuotes = startsWithQuote && endsWithQuote && unparenthesized.length >= minQuotedLength;
-    name = stripSourceQuotes(name);
-    const isDynamic = hasSourceQuotes && /\$(?:[A-Za-z_]\w*|\{[\s\S]*?\})/.test(name);
-    return { name, isDynamic };
+    elementName = stripSourceQuotes(elementName);
+    return {
+      isDynamic: hasSourceQuotes && dartInterpolationPattern.test(elementName),
+      name: elementName,
+    };
+  }
+
+  // Mirrors Dart-Code's TestOutlineVisitor. Compilation-unit and function
+  // scopes are restored on exit, and invalid test nodes do not leak children.
+  class TestOutlineVisitor {
+    readonly tests: TestOutlineInfo[] = [];
+    private readonly segments: TestNameSegment[] = [];
+    private topLevelMain: any = undefined;
+    private isInsideTopLevelMain = false;
+
+    visit(outline: any): void {
+      this.tests.length = 0;
+      this.segments.length = 0;
+      this.topLevelMain = undefined;
+      this.isInsideTopLevelMain = false;
+      this.visitNode(outline);
+    }
+
+    private visitChildren(outline: any): void {
+      if (Array.isArray(outline?.children)) {
+        for (const child of outline.children) this.visitNode(child);
+      }
+    }
+
+    private visitNode(outline: any): void {
+      switch (outline?.element?.kind) {
+        case "COMPILATION_UNIT":
+          this.topLevelMain = outline.children?.find((child: any) =>
+            child?.element?.kind === "FUNCTION" && child.element.name === "main");
+          this.visitChildren(outline);
+          break;
+        case "FUNCTION": {
+          const wasInsideTopLevelMain = this.isInsideTopLevelMain;
+          this.isInsideTopLevelMain = outline === this.topLevelMain;
+          try {
+            this.visitChildren(outline);
+          } finally {
+            this.isInsideTopLevelMain = wasInsideTopLevelMain;
+          }
+          break;
+        }
+        case "UNIT_TEST_TEST":
+        case "UNIT_TEST_GROUP":
+          this.addTest(outline);
+          break;
+        case "UNKNOWN":
+          break;
+        default:
+          this.visitChildren(outline);
+          break;
+      }
+    }
+
+    private addTest(outline: any): void {
+      const parsedName = parseTestNameFromOutline(outline?.element?.name ?? "");
+      if (!parsedName?.name || !outline?.element?.range) return;
+
+      this.segments.push(parsedName);
+      const segments = this.segments.slice();
+      const fullName = segments.map(segment => segment.name).join(" ");
+      const isDynamic = segments.some(segment => segment.isDynamic);
+      const isGroup = outline.element.kind === "UNIT_TEST_GROUP";
+      const range = outline.codeRange || outline.range || outline.element.range;
+      if (range?.start) {
+        this.tests.push({
+          isDynamic,
+          segments,
+          isOutlineNodeNotFromMainFunction: !this.isInsideTopLevelMain,
+          fullName,
+          isGroup,
+          range,
+        });
+      }
+      try {
+        this.visitChildren(outline);
+      } finally {
+        this.segments.pop();
+      }
+    }
   }
 
   function buildOutlineCodeLenses(doc: any, uri: string, outline: any): LspCodeLens[] {
-    if (!outline?.element || !outline?.range?.end) return [];
-    // Outline notifications have no document version. Like Dart-Code's
-    // waitForOutlineWithLength(), reject snapshots that do not describe this
-    // exact editor document instead of rendering stale offsets.
-    const outlineEnd = validPosition(doc, outline.range.end);
-    if (outlineEnd == null || outlineEnd !== doc.length) return [];
-
+    if (!outline?.element || !Array.isArray(outline.children)) return [];
     const lenses: LspCodeLens[] = [];
-    const children = Array.isArray(outline.children) ? outline.children : [];
 
-    // Dart-Code deliberately looks only for the top-level main declaration
-    // under the compilation unit; a nested/local function named main is not
-    // an application entry point.
-    const mainFunction = children.find((node: any) =>
-      node?.element?.kind === "FUNCTION" && node.element.name === "main");
-    if (mainFunction) {
-      const range = mainFunction.codeRange ?? mainFunction.range;
-      if (range?.start) {
-        lenses.push({
-          range: { start: range.start, end: range.end ?? range.start },
-          command: { title: "Run", command: "termuxRuntime.runMain", arguments: [{ uri }] },
-        });
-      }
+    // Port of MainCodeLensProvider: anchor to the declaration codeRange.
+    const mainFunction = outline.children.find((node: any) => node?.element?.name === "main");
+    if (mainFunction?.codeRange?.start) {
+      lenses.push({
+        range: mainFunction.codeRange,
+        command: { title: "Run", command: "termuxRuntime.runMain", arguments: [{ uri }] },
+      });
     }
 
     const filePath = (() => {
@@ -213,47 +291,26 @@ export function createTermuxCodeLensExtension(options: CodeLensOptions): any {
       filePath.includes("/test/") || filePath.includes("/test_driver/");
     if (!isTestFile) return lenses;
 
-    type TestNameSegment = { name: string; isDynamic: boolean };
-    const visit = (node: any, segments: TestNameSegment[], insideTopLevelMain: boolean): void => {
-      const kind = node?.element?.kind;
-      const isGroup = kind === "UNIT_TEST_GROUP";
-      const isTest = kind === "UNIT_TEST_TEST";
-      let nextSegments = segments;
-
-      if (isGroup || isTest) {
-        const parsed = typeof node?.element?.name === "string"
-          ? parseOutlineTestName(node.element.name)
-          : null;
-        const range = node.codeRange ?? node.range ?? (
-          node.element?.range ? { start: node.element.range.start, end: node.element.range.end } : null
-        );
-        if (parsed?.name && range?.start && node.element?.range) {
-          nextSegments = [...segments, parsed];
-          lenses.push({
-            range: { start: range.start, end: range.end ?? range.start },
-            command: {
-              title: "Run",
-              command: "termuxRuntime.runTest",
-              arguments: [{
-                uri,
-                segments: nextSegments,
-                isGroup,
-                isOutlineNodeNotFromMainFunction: !insideTopLevelMain,
-              }],
-            },
-          });
-        }
-      }
-
-      // Dart-Code resets this flag when entering any nested function:
-      // only declarations lexically inside the top-level main body are treated
-      // as main-scoped tests.
-      const inMain = kind === "FUNCTION" ? node === mainFunction : insideTopLevelMain;
-      for (const child of Array.isArray(node?.children) ? node.children : []) {
-        visit(child, nextSegments, inMain);
-      }
-    };
-    for (const child of children) visit(child, [], false);
+    const visitor = new TestOutlineVisitor();
+    visitor.visit(outline);
+    for (const test of visitor.tests) {
+      if (!test.range?.start) continue;
+      lenses.push({
+        range: test.range,
+        command: {
+          title: "Run",
+          command: "termuxRuntime.runTest",
+          arguments: [{
+            uri,
+            segments: test.segments,
+            isDynamic: test.isDynamic,
+            isGroup: test.isGroup,
+            isOutlineNodeNotFromMainFunction: test.isOutlineNodeNotFromMainFunction,
+            name: test.fullName,
+          }],
+        },
+      });
+    }
     return lenses;
   }
 
@@ -335,6 +392,18 @@ export function createTermuxCodeLensExtension(options: CodeLensOptions): any {
         }
       }
 
+      async waitForOutline(uri: string, doc: any, requestId: number, revision: number): Promise<any | null> {
+        const deadline = Date.now() + 5000;
+        while (!this.destroyed && requestId === this.requestId && revision === this.revision) {
+          const outline = options.getOutline(uri);
+          const end = outline?.range?.end ? validPosition(doc, outline.range.end) : null;
+          if (outline && end === doc.length) return outline;
+          if (Date.now() >= deadline) break;
+          await new Promise(resolve => setTimeout(resolve, 50));
+        }
+        return null;
+      }
+
       async execute(command: string, args: unknown[]): Promise<void> {
         const uri = this.documentUri;
         if (!uri || this.destroyed) return;
@@ -394,9 +463,14 @@ export function createTermuxCodeLensExtension(options: CodeLensOptions): any {
               options.getDocumentUri(this.editor) !== uri ||
               this.findClient(uri) !== client) return;
 
-          // Dart-Code's main/test CodeLens providers are extension-side features
-          // driven by publishOutline notifications, not textDocument/codeLens.
-          items = items.concat(buildOutlineCodeLenses(snapshotDoc, uri, options.getOutline(uri)));
+          // Match Dart-Code's FileTracker: wait for the matching Outline rather
+          // than rendering once and silently losing CodeLens when the notification
+          // arrives after the first editor update.
+          const outline = await this.waitForOutline(uri, snapshotDoc, requestId, snapshotRevision);
+          if (this.destroyed || requestId !== this.requestId ||
+              snapshotRevision !== this.revision ||
+              options.getDocumentUri(this.editor) !== uri) return;
+          items = items.concat(buildOutlineCodeLenses(snapshotDoc, uri, outline));
           const decorations = buildDecorations(snapshotDoc, items, (command, args) =>
             command.startsWith("termuxRuntime.")
               ? options.executeLocalCommand(command, args)

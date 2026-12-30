@@ -1,3 +1,9 @@
+## 0.1.162
+
+- Port Dart-Code's Outline visitor semantics for main/test CodeLens, including compilation-unit discovery, nested function scope restoration, test-group name stacks, and declaration code ranges.
+- Match Dart-Code's FileTracker behavior by waiting for a document-length-matched Outline (50ms polling, up to 5 seconds) before rendering.
+- Forward xterm's Primary Device Attribute reply while auto-run waits for the shell prompt, avoiding fish's 10-second startup timeout.
+
 ## 0.1.161
 
 - Correct the test-name regex escaping used by Outline-backed test CodeLens filters.
