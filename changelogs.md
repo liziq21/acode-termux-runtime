@@ -1,3 +1,10 @@
+## 0.1.153
+
+- Add Dart-Code-style Outline-backed CodeLens for top-level `main()` and statically named Dart tests/groups, driven by `dart/textDocument/publishOutline` notifications.
+- Run actions open Acode's supported Terminal API and execute `dart run`, `flutter run`, `dart test`, or `flutter test` from the nearest package root with shell-quoted file and test arguments.
+- Keep Run actions separate from Debug: Acode's current plugin integration has no Dart debug adapter, so no misleading Debug CodeLens is shown.
+- Reject stale outlines by checking their document end offset, refresh lenses when Outline notifications arrive, and clear the cache when the Dart LSP server is unregistered.
+
 ## 0.1.152
 
 - Add standard LSP CodeLens support to the Acode CodeMirror editor: request and resolve lenses, render clickable links above their source lines, and execute server commands through workspace/executeCommand.

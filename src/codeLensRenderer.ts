@@ -8,6 +8,9 @@
 type CodeLensOptions = {
   getActiveClients: () => any[];
   getDocumentUri: (view: any) => string | null;
+  getOutline: (uri: string) => any | null;
+  subscribeOutline: (listener: (uri: string) => void) => () => void;
+  executeLocalCommand: (command: string, args: unknown[]) => Promise<void>;
   serverId?: string;
 };
 
@@ -130,6 +133,72 @@ export function createTermuxCodeLensExtension(options: CodeLensOptions): any {
     return ranges.length ? RangeSet.of(ranges, true) : Decoration.none;
   }
 
+
+  function parseOutlineTestName(elementName: string): string | null {
+    if (!elementName) return null;
+    const openParen = elementName.indexOf("(");
+    const closeParen = elementName.lastIndexOf(")");
+    if (openParen < 0 || closeParen <= openParen + 2) return null;
+    let name = elementName.substring(openParen + 2, closeParen - 1).trim();
+    while (name.startsWith("(") && name.endsWith(")") && name.length >= 2) {
+      name = name.slice(1, -1).trim();
+    }
+    if (name.startsWith("r'") || name.startsWith('r"')) name = name.slice(1);
+    if ((name.startsWith("'") && name.endsWith("'")) ||
+        (name.startsWith('"') && name.endsWith('"'))) {
+      name = name.slice(1, -1);
+    } else {
+      return null;
+    }
+    // Dynamic/interpolated names cannot be represented by a stable plain-name filter.
+    if (/(^|[^\\])\$\{?/.test(name)) return null;
+    return name.replace(/\\(['"\\])/g, "$1");
+  }
+
+  function buildOutlineCodeLenses(doc: any, uri: string, outline: any): LspCodeLens[] {
+    if (!outline?.element || !outline?.range?.end) return [];
+    if (validPosition(doc, outline.range.end) !== doc.length) return [];
+
+    const lenses: LspCodeLens[] = [];
+    const children = Array.isArray(outline.children) ? outline.children : [];
+    const main = children.find((node: any) =>
+      node?.element?.kind === "FUNCTION" && node.element.name === "main");
+    if (main?.codeRange?.start) {
+      lenses.push({
+        range: { start: main.codeRange.start, end: main.codeRange.end ?? main.codeRange.start },
+        command: { title: "Run", command: "termuxRuntime.runMain", arguments: [{ uri }] },
+      });
+    }
+
+    const filePath = (() => {
+      try { return new URL(uri).pathname; } catch { return ""; }
+    })();
+    if (!filePath.endsWith("_test.dart") && !filePath.includes("/test/")) return lenses;
+
+    const visit = (node: any, groups: string[]): void => {
+      const kind = node?.element?.kind;
+      const name = typeof node?.element?.name === "string"
+        ? parseOutlineTestName(node.element.name)
+        : null;
+      const isGroup = kind === "UNIT_TEST_GROUP";
+      const isTest = kind === "UNIT_TEST_TEST";
+      const nextGroups = isGroup && name ? [...groups, name] : groups;
+      if (isTest && name && node.codeRange?.start) {
+        lenses.push({
+          range: { start: node.codeRange.start, end: node.codeRange.end ?? node.codeRange.start },
+          command: {
+            title: "Run",
+            command: "termuxRuntime.runTest",
+            arguments: [{ uri, name: [...groups, name].join(" ") }],
+          },
+        });
+      }
+      for (const child of Array.isArray(node?.children) ? node.children : []) visit(child, nextGroups);
+    };
+    for (const child of children) visit(child, []);
+    return lenses;
+  }
+
   const editorExtension = [
     ViewPlugin.fromClass(class {
       decorations = Decoration.none;
@@ -141,9 +210,13 @@ export function createTermuxCodeLensExtension(options: CodeLensOptions): any {
       requestInFlight = false;
       refreshAfterRequest = false;
       lastClient: any = null;
+      unsubscribeOutline: (() => void) | null = null;
 
       constructor(readonly editor: any) {
         this.documentUri = options.getDocumentUri(this.editor);
+        this.unsubscribeOutline = options.subscribeOutline(uri => {
+          if (uri === this.documentUri) this.schedule(0);
+        });
         this.schedule(0);
       }
 
@@ -226,15 +299,6 @@ export function createTermuxCodeLensExtension(options: CodeLensOptions): any {
         }
 
         const provider = client.serverCapabilities?.codeLensProvider;
-        if (!provider) {
-          // The server explicitly has no CodeLens provider. Do not poll or
-          // synthesize language-specific lenses behind the server's back.
-          if (this.decorations !== Decoration.none) {
-            this.editor.dispatch({ effects: setDecorations.of(Decoration.none) });
-          }
-          this.lastClient = client;
-          return;
-        }
 
         if (this.requestInFlight) {
           this.refreshAfterRequest = true;
@@ -250,24 +314,22 @@ export function createTermuxCodeLensExtension(options: CodeLensOptions): any {
 
         try {
           client.sync();
-          const response = await client.request("textDocument/codeLens", {
-            textDocument: { uri },
-          });
-          if (this.destroyed || requestId !== this.requestId ||
-              snapshotRevision !== this.revision ||
-              options.getDocumentUri(this.editor) !== uri ||
-              this.findClient(uri) !== client) return;
-
-          let items: LspCodeLens[] = Array.isArray(response) ? response.slice(0, MAX_CODE_LENSES) : [];
-          if (provider.resolveProvider === true) {
-            items = await Promise.all(items.map(async item => {
-              if (item?.command) return item;
-              try {
-                return await client.request("codeLens/resolve", item) as LspCodeLens;
-              } catch {
-                return item;
-              }
-            }));
+          let items: LspCodeLens[] = [];
+          if (provider) {
+            const response = await client.request("textDocument/codeLens", {
+              textDocument: { uri },
+            });
+            items = Array.isArray(response) ? response.slice(0, MAX_CODE_LENSES) : [];
+            if (provider.resolveProvider === true) {
+              items = await Promise.all(items.map(async item => {
+                if (item?.command) return item;
+                try {
+                  return await client.request("codeLens/resolve", item) as LspCodeLens;
+                } catch {
+                  return item;
+                }
+              }));
+            }
           }
 
           if (this.destroyed || requestId !== this.requestId ||
@@ -275,8 +337,13 @@ export function createTermuxCodeLensExtension(options: CodeLensOptions): any {
               options.getDocumentUri(this.editor) !== uri ||
               this.findClient(uri) !== client) return;
 
+          // Dart-Code's main/test CodeLens providers are extension-side features
+          // driven by publishOutline notifications, not textDocument/codeLens.
+          items = items.concat(buildOutlineCodeLenses(snapshotDoc, uri, options.getOutline(uri)));
           const decorations = buildDecorations(snapshotDoc, items, (command, args) =>
-            this.execute(command, args));
+            command.startsWith("termuxRuntime.")
+              ? options.executeLocalCommand(command, args)
+              : this.execute(command, args));
           if (decorations == null) return;
           this.editor.dispatch({ effects: setDecorations.of(decorations) });
           this.lastClient = client;
@@ -302,6 +369,8 @@ export function createTermuxCodeLensExtension(options: CodeLensOptions): any {
         this.requestId++;
         if (this.timer) clearTimeout(this.timer);
         this.timer = null;
+        this.unsubscribeOutline?.();
+        this.unsubscribeOutline = null;
       }
     }, { decorations: (plugin: any) => plugin.decorations }),
 

@@ -949,6 +949,19 @@ export function createTermuxRuntime(lsp: LspApi): Acode.LspRuntimeProvider {
   };
 }
 
+const dartOutlines = new Map<string, any>();
+const outlineListeners = new Set<(uri: string) => void>();
+
+function publishDartOutline(params: any): void {
+  if (typeof params?.uri !== "string" || !params?.outline) return;
+  dartOutlines.set(params.uri, params.outline);
+  for (const listener of outlineListeners) {
+    try { listener(params.uri); } catch (error) {
+      console.warn("[Termux Runtime] Outline listener failed", error);
+    }
+  }
+}
+
 export function registerTermuxDartServer(lsp: LspApi): void {
   selectionNotified = false;
   const clientManager = (lsp as any)?.clientManager;
@@ -982,6 +995,49 @@ export function registerTermuxDartServer(lsp: LspApi): void {
   const codeLensExtension = createTermuxCodeLensExtension({
     getActiveClients,
     getDocumentUri,
+    getOutline: uri => dartOutlines.get(uri) ?? null,
+    subscribeOutline: listener => {
+      outlineListeners.add(listener);
+      return () => outlineListeners.delete(listener);
+    },
+    executeLocalCommand: async (command, args) => {
+      const manager = (globalThis as any).editorManager;
+      const activeUri = getDocumentUri(manager?.editor);
+      const payload = Array.isArray(args) ? args[0] : null;
+      if (!activeUri || payload?.uri !== activeUri) {
+        throw new Error("The CodeLens belongs to a document that is no longer active.");
+      }
+      const terminal = (globalThis as any).acode?.require?.("terminal");
+      if (typeof terminal?.create !== "function" || typeof terminal?.write !== "function") {
+        throw new Error("Acode Terminal API is unavailable.");
+      }
+      const filePath = getTermuxPathForUri(activeUri);
+      if (!filePath || !filePath.startsWith("/")) {
+        throw new Error("The active Dart document has no accessible Termux filesystem path.");
+      }
+      const shellQuote = (value: string) => "'" + value.replace(/'/g, "'\\''") + "'";
+      const rootSearch = 'file=' + shellQuote(filePath) +
+        '; dir=$(dirname -- "$file"); root="$dir"; ' +
+        'while [ "$root" != "/" ] && [ ! -f "$root/pubspec.yaml" ]; do root=$(dirname -- "$root"); done; ' +
+        '[ -f "$root/pubspec.yaml" ] || root="$dir"; cd "$root" || exit 1; ';
+      let commandLine: string;
+      if (command === "termuxRuntime.runMain") {
+        commandLine = rootSearch +
+          'if [ -f pubspec.yaml ] && grep -Eq "^[[:space:]]*flutter:" pubspec.yaml; then flutter run -t "$file"; else dart run "$file"; fi';
+      } else if (command === "termuxRuntime.runTest") {
+        const testName = typeof payload?.name === "string" ? payload.name : "";
+        if (!testName || /[\r\n]/.test(testName)) throw new Error("Invalid test name.");
+        commandLine = rootSearch +
+          'if [ -f pubspec.yaml ] && grep -Eq "^[[:space:]]*flutter:" pubspec.yaml; then flutter test "$file" --plain-name ' +
+          shellQuote(testName) + '; else dart test "$file" --plain-name ' + shellQuote(testName) + '; fi';
+      } else {
+        throw new Error("Unsupported Dart CodeLens command: " + command);
+      }
+      const instance = await terminal.create({
+        name: command === "termuxRuntime.runTest" ? "Dart Test" : "Dart Run",
+      });
+      terminal.write(instance.id, commandLine + "\r");
+    },
   });
   const inlayHintsExtension = createTermuxInlayHintsExtension({
     getActiveClients,
@@ -1052,6 +1108,8 @@ export function registerTermuxDartServer(lsp: LspApi): void {
           notificationHandlers: {
             "dart/openUri": (_client: any, params: any): boolean =>
               handleDartOpenUri(params, lsp, findTermuxSafRoot(params?.uri)),
+            "dart/textDocument/publishOutline": (_client: any, params: any): void =>
+              publishDartOutline(params),
           },
         } as any,
       ],
@@ -1109,6 +1167,7 @@ async function disposeActiveDartClients(lsp: LspApi): Promise<number> {
 }
 
 export async function unregisterTermuxDartServer(lsp: LspApi): Promise<void> {
+  dartOutlines.clear();
   cancelPendingStartupDartLspRestart();
   clearPendingEditorRestarts();
   try {
