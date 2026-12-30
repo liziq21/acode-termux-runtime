@@ -8,6 +8,7 @@ import { getDstermStoredToken, hasDstermSecretStorage, initializeDstermSecretSto
 import { openDstermTerminal, stopAllDstermTerminals } from "./dstermTerminal";
 import { registerCodeActionsCommand } from "./codeActionsShortcut";
 import { registerDartNavigationCommands } from "./dartNavigationCommands";
+import { registerDartTestNavigationCommands } from "./dartTestNavigation";
 import { registerFlutterCommands } from "./flutterCommands";
 import type { DstermTerminalSettings } from "./dstermTerminal";
 
@@ -181,6 +182,7 @@ class AcodePlugin {
   stopFlutterIcons: (() => void) | null = null;
   stopCodeActionsCommand: (() => void) | null = null;
   stopDartNavigationCommands: (() => void) | null = null;
+  stopDartTestNavigationCommands: (() => void) | null = null;
   stopFlutterCommands: (() => void) | null = null;
   debugConsole: ReturnType<typeof createDebugConsole> | null = null;
   sidebarApps: SidebarAppsApi | null = null;
@@ -230,6 +232,7 @@ class AcodePlugin {
     applyDstermSettings();
     registerTermuxDartServer(lsp);
     this.stopDartNavigationCommands = registerDartNavigationCommands(lsp);
+    this.stopDartTestNavigationCommands = registerDartTestNavigationCommands(lsp);
     this.stopFlutterCommands = registerFlutterCommands(logs, () => ({
       theme: dstermSettings.terminalTheme,
       fontSize: dstermSettings.terminalFontSize,
@@ -268,6 +271,8 @@ class AcodePlugin {
     this.stopFlutterIcons = null;
     this.stopDartNavigationCommands?.();
     this.stopDartNavigationCommands = null;
+    this.stopDartTestNavigationCommands?.();
+    this.stopDartTestNavigationCommands = null;
     this.stopFlutterCommands?.();
     this.stopFlutterCommands = null;
     this.stopCodeActionsCommand?.();

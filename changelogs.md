@@ -1,3 +1,9 @@
+## 0.1.189
+
+- Add Dart-Code-style Go to Test/Implementation File and Find Test/Implementation File commands for Dart and Flutter packages.
+- Map the standard lib/ ↔ test/ and lib/ ↔ integration_test/ conventions, detect the nearest Pub package root, and navigate through Acode's existing SAF-aware Dart location handler.
+- Bound recursive fallback search and exclude generated/build directories.
+
 ## 0.1.188
 
 - Render Main/Test CodeLens actions as explicit Run buttons instead of a standalone triangle that can be mistaken for a folding control.
