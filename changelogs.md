@@ -1,3 +1,8 @@
+## 0.1.156
+
+- Route the main CodeLens in `*_test.dart` files to the package test runner instead of trying to launch the test file as an application.
+- Bound the Outline cache to 200 documents to prevent unbounded growth in long editing sessions.
+
 ## 0.1.155
 
 - Fix TypeScript narrowing for Outline-backed CodeLens command arguments.

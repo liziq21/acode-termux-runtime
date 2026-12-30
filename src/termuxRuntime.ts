@@ -955,7 +955,13 @@ const outlineListeners = new Set<(uri: string) => void>();
 
 function publishDartOutline(params: any): void {
   if (typeof params?.uri !== "string" || !params?.outline) return;
+  dartOutlines.delete(params.uri);
   dartOutlines.set(params.uri, params.outline);
+  while (dartOutlines.size > 200) {
+    const oldestUri = dartOutlines.keys().next().value;
+    if (typeof oldestUri !== "string") break;
+    dartOutlines.delete(oldestUri);
+  }
   for (const listener of outlineListeners) {
     try { listener(params.uri); } catch (error) {
       console.warn("[Termux Runtime] Outline listener failed", error);
@@ -1020,7 +1026,9 @@ export function registerTermuxDartServer(lsp: LspApi): void {
       let commandLine: string;
       if (command === "termuxRuntime.runMain") {
         commandLine = rootSearch +
-          'if [ -f pubspec.yaml ] && grep -Eq "^[[:space:]]*flutter:" pubspec.yaml; then flutter run -t "$file"; else dart run "$file"; fi';
+          'if case "$file" in *_test.dart) then ' +
+          'if [ -f pubspec.yaml ] && grep -Eq "^[[:space:]]*flutter:" pubspec.yaml; then flutter test "$file"; else dart test "$file"; fi; ' +
+          'else if [ -f pubspec.yaml ] && grep -Eq "^[[:space:]]*flutter:" pubspec.yaml; then flutter run -t "$file"; else dart run "$file"; fi; fi';
       } else if (command === "termuxRuntime.runTest") {
         const testName = typeof payload?.name === "string" ? payload.name : "";
         if (!testName || /[\\r\\n]/.test(testName)) throw new Error("Invalid test name.");
