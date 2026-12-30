@@ -1,3 +1,9 @@
+## 0.1.175
+
+- Render server-provided CodeLens immediately without waiting for Dart Outline; merge Outline-backed lenses when the Outline arrives.
+- Avoid duplicate CodeLens refreshes when the active request already waits for an Outline publication.
+- Resolve server CodeLens items in bounded batches to avoid unbounded parallel LSP requests.
+
 ## 0.1.174
 
 - Make Main and Test Outline waits independently cancellable and event-driven through DartOutlineTracker.
