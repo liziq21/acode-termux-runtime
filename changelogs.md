@@ -3,6 +3,7 @@
 - Remove temporary Code Actions shortcut diagnostics and LSP request/response tracing now that Acode-owned shortcut dispatch is working.
 - Stop logging every `textDocument/didChange` notification; normal typing no longer floods the captured console, rerenders the debug panel, or schedules repeated localStorage writes.
 - Remove the 1.5-second project LSP status polling loop; refresh project status from existing editor, workspace, and SDK events instead.
+- Remove the now-unused project LSP status polling UI updater and request-tracking metadata.
 - Skip Flutter icon package, source, and font discovery while inline icon previews are disabled.
 - Bump plugin, package, and lockfile versions together.
 
