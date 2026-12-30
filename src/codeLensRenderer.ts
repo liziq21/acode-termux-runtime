@@ -142,7 +142,7 @@ export function createTermuxCodeLensExtension(options: CodeLensOptions): any {
   function parseOutlineTestName(elementName: string): string | null {
     // Dart Analysis Server constructs these names as test("description") and
     // group("description"), using the first argument's source text.
-    const match = /^(?:test|group)\(("(?:\\\\.|[^"\\\\])*"|'(?:\\\\.|[^'\\\\])*')\)$/.exec(elementName.trim());
+    const match = /^(?:test|group)\(("(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*')\)$/.exec(elementName.trim());
     if (!match) return null;
     const literal = match[1];
     const quote = literal[0];

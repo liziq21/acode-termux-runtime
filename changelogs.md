@@ -1,3 +1,7 @@
+## 0.1.159
+
+- Correct the escaped-string matcher used for Dart test and group Outline names so ordinary descriptions are recognized consistently.
+
 ## 0.1.158
 
 - Generate test CodeLens names from the Dart Analysis Server's documented Outline element-name format and safely support escaped string literals.
