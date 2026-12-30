@@ -1,3 +1,9 @@
+## 0.1.127
+
+- Observe Dart Analysis Server `$/progress` and legacy `$/analyzerStatus` notifications at the DSTerm-to-Acode transport boundary, before Acode's built-in notification handler consumes them.
+- Keep progress notifications unchanged when forwarding them to Acode; the plugin only mirrors analysis state for formatter readiness.
+- Reset initial-analysis readiness when a new DSTerm LSP session starts, preventing stale readiness from a previous session.
+
 ## 0.1.126
 
 - Track Dart Analysis Server's standard `$/progress` notification for the `ANALYZING` token, with compatibility handling for deprecated `$/analyzerStatus`.
