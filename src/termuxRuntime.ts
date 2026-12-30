@@ -175,16 +175,101 @@ export function getTermuxPathForUri(uri: string): string | null {
   return mapped ? uriToPath(mapped) : null;
 }
 
+/** Map a Termux file URI back through the user's existing SAF tree grant. */
+function termuxPathToSafUri(path: string, rootSafUri: string | null): string | null {
+  const normalizedPath = normalizeAbsolutePath(path);
+  if (!normalizedPath || !rootSafUri) return null;
+  try {
+    const rootUrl = new URL(rootSafUri);
+    if (rootUrl.protocol !== "content:" || rootUrl.host !== "com.termux.documents" ||
+        !rootUrl.pathname.startsWith("/tree/")) return null;
+    const treeSegment = rootUrl.pathname.slice("/tree/".length);
+    const separator = treeSegment.indexOf("::");
+    const encodedRoot = separator >= 0 ? treeSegment.slice(0, separator) : treeSegment;
+    const rootPath = normalizeAbsolutePath(decodeURIComponent(encodedRoot));
+    if (!rootPath || !isInsidePath(normalizedPath, rootPath)) return null;
+    return `content://com.termux.documents/tree/${encodedRoot}::${encodeURIComponent(normalizedPath)}`;
+  } catch {
+    return null;
+  }
+}
+
+function fileUriToAcodeUri(uri: string, rootSafUri: string | null): string {
+  const path = uriToPath(uri);
+  if (!path) return uri;
+  return termuxPathToSafUri(path, rootSafUri) ?? uri;
+}
+
+function mapLocationUris(value: any, rootSafUri: string | null): any {
+  if (Array.isArray(value)) return value.map(item => mapLocationUris(item, rootSafUri));
+  if (!value || typeof value !== "object") return value;
+  if (typeof value.uri === "string" && value.range) {
+    return { ...value, uri: fileUriToAcodeUri(value.uri, rootSafUri) };
+  }
+  if (typeof value.targetUri === "string") {
+    return { ...value, targetUri: fileUriToAcodeUri(value.targetUri, rootSafUri) };
+  }
+  return value;
+}
+
+function mapWorkspaceEditUris(edit: any, rootSafUri: string | null): any {
+  if (!edit || typeof edit !== "object") return edit;
+  const mapped = { ...edit };
+  if (mapped.changes && typeof mapped.changes === "object") {
+    mapped.changes = Object.fromEntries(Object.entries(mapped.changes).map(([uri, changes]) => [
+      fileUriToAcodeUri(uri, rootSafUri), changes,
+    ]));
+  }
+  if (Array.isArray(mapped.documentChanges)) {
+    mapped.documentChanges = mapped.documentChanges.map((change: any) => {
+      if (change?.textDocument?.uri) {
+        return { ...change, textDocument: {
+          ...change.textDocument,
+          uri: fileUriToAcodeUri(change.textDocument.uri, rootSafUri),
+        } };
+      }
+      return change;
+    });
+  }
+  return mapped;
+}
+
+function adaptDartServerResponse(method: string, result: any, rootSafUri: string | null): any {
+  switch (method) {
+    case "textDocument/definition":
+    case "textDocument/declaration":
+    case "textDocument/typeDefinition":
+    case "textDocument/implementation":
+    case "textDocument/references":
+      return mapLocationUris(result, rootSafUri);
+    case "textDocument/rename":
+      return mapWorkspaceEditUris(result, rootSafUri);
+    case "textDocument/codeAction":
+      return Array.isArray(result) ? result.map((action: any) => ({
+        ...action,
+        ...(action?.edit ? { edit: mapWorkspaceEditUris(action.edit, rootSafUri) } : {}),
+      })) : result;
+    case "workspace/symbol":
+      return Array.isArray(result) ? result.map((symbol: any) => ({
+        ...symbol,
+        ...(symbol?.location ? { location: mapLocationUris(symbol.location, rootSafUri) } : {}),
+      })) : result;
+    default:
+      return result;
+  }
+}
+
 /**
  * Apply the Dart Analysis Server's workspace/applyEdit request only when it
  * targets the currently active Dart document. Unsupported or ambiguous edits
  * are rejected rather than partially applied.
  */
-async function navigateToDartLocation(location: any, lsp: LspApi): Promise<boolean> {
+async function navigateToDartLocation(location: any, lsp: LspApi, rootSafUri: string | null): Promise<boolean> {
   if (!location || typeof location.uri !== "string" ||
       !location.range?.start || !location.range?.end) return false;
-  const uri = getTermuxDocumentUri(location.uri);
-  if (!uri) throw new Error("Dart location is outside the supported Termux workspace.");
+  const serverUri = getTermuxDocumentUri(location.uri);
+  if (!serverUri) throw new Error("Dart location is outside the supported Termux workspace.");
+  const uri = fileUriToAcodeUri(serverUri, rootSafUri);
   const start = location.range.start;
   const end = location.range.end;
   if (![start.line, start.character, end.line, end.character].every(Number.isInteger) ||
@@ -244,7 +329,7 @@ async function handleDartShowMessageRequest(params: any): Promise<any | null> {
     : null;
 }
 
-function handleDartOpenUri(params: any, lsp: LspApi): boolean {
+function handleDartOpenUri(params: any, lsp: LspApi, rootSafUri: string | null): boolean {
   const uri = typeof params?.uri === "string" ? params.uri : "";
   if (!uri) return true;
   let parsed: URL;
@@ -264,7 +349,7 @@ function handleDartOpenUri(params: any, lsp: LspApi): boolean {
     void navigateToDartLocation({
       uri,
       range: { start: { line: 0, character: 0 }, end: { line: 0, character: 0 } },
-    }, lsp).catch(error => {
+    }, lsp, rootSafUri).catch(error => {
       console.error("[Termux Runtime] Could not open Dart URI", error);
       notify(error instanceof Error ? error.message : "无法打开 Dart 文件。", 7000);
     });
@@ -640,7 +725,7 @@ export function createTermuxRuntime(lsp: LspApi): Acode.LspRuntimeProvider {
                 throw error;
               });
             },
-            params => applyActiveDartWorkspaceEdit(params, lsp, rootPath),
+            params => applyActiveDartWorkspaceEdit(params, lsp, rootPath, originalRoot),
             {
               workspaceConfiguration: {
                 dart: {
@@ -650,15 +735,17 @@ export function createTermuxRuntime(lsp: LspApi): Acode.LspRuntimeProvider {
                   includeDependenciesInWorkspaceSymbols: true,
                   inlayHints: true,
                   renameFilesWithClasses: "never",
-                  updateImportsOnRename: false,
+                  updateImportsOnRename: true,
                 },
               },
               workspaceFolders: [{ uri: pathToFileUri(rootPath), name: rootPath.split("/").filter(Boolean).pop() || rootPath }],
               onShowMessageRequest: handleDartShowMessageRequest,
               onClientCommand: async (command, args) => {
                 if (command !== "dart.goToLocation") return false;
-                return navigateToDartLocation(args[0], lsp);
+                return navigateToDartLocation(args[0], lsp, originalRoot);
               },
+              mapServerResponse: (method, result) =>
+                adaptDartServerResponse(method, result, originalRoot),
             },
           );
           transportHandle = createdTransport;
@@ -828,7 +915,7 @@ export function registerTermuxDartServer(lsp: LspApi): void {
           },
           notificationHandlers: {
             "dart/openUri": (_client: any, params: any): boolean =>
-              handleDartOpenUri(params, lsp),
+              handleDartOpenUri(params, lsp, originalRoot),
           },
         } as any,
       ],

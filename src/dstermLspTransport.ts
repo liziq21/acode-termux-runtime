@@ -48,10 +48,12 @@ export function createDstermLspTransport(
     workspaceFolders?: Array<{ uri: string; name: string }>;
     onShowMessageRequest?: (params: any) => Promise<any | null> | any | null;
     onClientCommand?: (command: string, args: unknown[]) => Promise<boolean> | boolean;
+    mapServerResponse?: (method: string, result: unknown) => unknown;
   },
 ): DstermLspTransportHandle {
   const listeners = new Set<(message: string) => void>();
   const pendingServerRequests = new Map<string, { startedAt: number }>();
+  const pendingClientRequests = new Map<string, string>();
   const outbound: string[] = [];
   let outboundBytes = 0;
   let socket: WebSocket | null = null;
@@ -180,7 +182,26 @@ export function createDstermLspTransport(
       });
       return;
     }
-    const rpc = parseJsonRpc(message);
+    let rpc = parseJsonRpc(message);
+    if (rpc && !rpc.method &&
+        (typeof rpc.id === "string" || typeof rpc.id === "number")) {
+      const requestKey = JSON.stringify(rpc.id);
+      const requestMethod = pendingClientRequests.get(requestKey);
+      if (requestMethod) {
+        pendingClientRequests.delete(requestKey);
+        if (!rpc.error && handlers?.mapServerResponse &&
+            Object.prototype.hasOwnProperty.call(rpc, "result")) {
+          try {
+            rpc.result = handlers.mapServerResponse(requestMethod, rpc.result);
+            message = JSON.stringify(rpc);
+          } catch (error) {
+            console.error("[DSTerm LSP] Could not adapt a Dart LSP response for Acode", {
+              method: requestMethod, requestId: rpc.id, error,
+            });
+          }
+        }
+      }
+    }
     if (rpc && typeof rpc.method === "string" &&
         (typeof rpc.id === "string" || typeof rpc.id === "number")) {
       const requestId = rpc.id;
@@ -533,10 +554,20 @@ export function createDstermLspTransport(
       }
 
       const rpc = parseJsonRpc(message);
+      if (rpc && typeof rpc.method === "string" &&
+          (typeof rpc.id === "string" || typeof rpc.id === "number") &&
+          rpc.method !== "initialize") {
+        if (pendingClientRequests.size >= 2048) {
+          const oldest = pendingClientRequests.keys().next().value;
+          if (oldest !== undefined) pendingClientRequests.delete(oldest);
+        }
+        pendingClientRequests.set(JSON.stringify(rpc.id), rpc.method);
+      }
       if (rpc?.method === "workspace/executeCommand" &&
           (typeof rpc.id === "string" || typeof rpc.id === "number") &&
           rpc.params?.command === "dart.goToLocation") {
         const requestId = rpc.id;
+        pendingClientRequests.delete(JSON.stringify(requestId));
         const args = Array.isArray(rpc.params?.arguments) ? rpc.params.arguments : [];
         if (!handlers?.onClientCommand || args.length !== 1) {
           deliverToListeners(JSON.stringify({
