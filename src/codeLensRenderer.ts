@@ -245,7 +245,10 @@ export function createTermuxCodeLensExtension(options: CodeLensOptions): any {
         }
       }
 
-      const inMain = insideTopLevelMain || node === mainFunction;
+      // Dart-Code resets this flag when entering any nested function:
+      // only declarations lexically inside the top-level main body are treated
+      // as main-scoped tests.
+      const inMain = kind === "FUNCTION" ? node === mainFunction : insideTopLevelMain;
       for (const child of Array.isArray(node?.children) ? node.children : []) {
         visit(child, nextSegments, inMain);
       }

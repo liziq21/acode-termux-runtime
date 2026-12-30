@@ -1055,7 +1055,7 @@ export function registerTermuxDartServer(lsp: LspApi): void {
           throw new Error("Invalid test name.");
         }
         const escapeRegex = (value: string) => value
-          .replace(/[.*+?^\u0024{}()|[\]\\]/g, "\\$&")
+          .replace(/[.*+?^$()|[\]{}\\]/g, "\\$&")
           .replace(/\n/g, "\\n")
           .replace(/\r/g, "\\r");
         const regexSegments = segments.map((segment: any) => {

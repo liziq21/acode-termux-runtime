@@ -1,3 +1,8 @@
+## 0.1.161
+
+- Correct the test-name regex escaping used by Outline-backed test CodeLens filters.
+- Match Dart-Code's top-level-main scope handling when traversing nested functions in test Outlines.
+
 ## 0.1.160
 
 - Align Outline-backed Run CodeLens discovery with Dart-Code: recognize Flutter testWidgets, nested groups, dynamic test names, and only top-level main declarations.
