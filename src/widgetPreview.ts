@@ -197,8 +197,8 @@ export class FlutterWidgetPreview {
               this.commandSent = true;
               socket.send(new TextEncoder().encode(START_COMMAND + "\r"));
               this.setStatus("Flutter Widget Preview 正在编译并启动…");
-            } else if (!this.previewStarted) {
-              this.fail(new Error(this.outputTail.trim() || "Flutter Widget Preview 在启动完成前退出。"), generation);
+            } else {
+              this.fail(new Error(this.outputTail.trim() || "Flutter Widget Preview 进程已退出。"), generation);
             }
             return;
           }
@@ -214,8 +214,8 @@ export class FlutterWidgetPreview {
         }
       });
       socket.addEventListener("close", () => {
-        if (!this.disposed && generation === this.generation && !this.previewStarted) {
-          this.fail(new Error("Termux 预览连接意外关闭。"), generation);
+        if (!this.disposed && generation === this.generation) {
+          this.fail(new Error(this.previewStarted ? "Flutter Widget Preview 连接已关闭。" : "Termux 预览连接意外关闭。"), generation);
         }
       });
       this.startupTimer = setTimeout(() => {
@@ -272,6 +272,7 @@ export class FlutterWidgetPreview {
     this.startupTimer = undefined;
     this.starting = false;
     this.previewStarted = false;
+    if (this.frame) { this.frame.src = "about:blank"; this.frame.hidden = true; }
     this.setBusy(false);
     this.setStatus("预览启动失败：" + error.message);
     this.logger.error("widget-preview", "Flutter Widget Preview startup failed", error);
