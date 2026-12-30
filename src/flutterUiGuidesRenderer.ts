@@ -87,7 +87,7 @@ function extractGuides(doc: any, outline: FlutterOutlineNode): WidgetGuide[] | n
   return guides;
 }
 
-function buildGuideDecorations(doc: any, guides: WidgetGuide[], tabSize: number, view: any): any | null {
+function buildGuideDecorations(doc: any, guides: WidgetGuide[], tabSize: number, rangeSet: any, view: any): any | null {
   if (!Array.isArray(guides)) return null;
   const byLine = new Map<number, WidgetGuide[]>();
   for (const guide of guides) {
@@ -108,7 +108,7 @@ function buildGuideDecorations(doc: any, guides: WidgetGuide[], tabSize: number,
     const lastGuideCharacter = Math.max(...lineGuides.map(guide =>
       Math.max(guide.start.character, guide.end.character)));
     const anchor = Math.max(line.length < firstGuideCharacter ? 0 : firstGuideCharacter, 0);
-    const chars = new Array(Math.max(0, lastGuideCharacter)).fill(NBSP);
+    const chars = new Array(Math.max(0, lastGuideCharacter + 1)).fill(NBSP);
 
     for (const guide of lineGuides) {
       const start = guide.start.character;
@@ -117,7 +117,6 @@ function buildGuideDecorations(doc: any, guides: WidgetGuide[], tabSize: number,
         else if (chars[start] === BOTTOM) chars[start] = MIDDLE;
       } else {
         for (let column = start; column <= guide.end.character; column++) {
-          if (column >= chars.length) break;
           chars[column] = column === start ? BOTTOM : HORIZONTAL;
         }
       }
@@ -159,22 +158,18 @@ function buildGuideDecorations(doc: any, guides: WidgetGuide[], tabSize: number,
       "user-select:none",
     ].join(";");
 
-    const widget = new (view.WidgetType ?? class {})();
-    // WidgetType is not needed for rendering, but using a stable widget type
-    // allows CodeMirror to reuse DOM when the guide text is unchanged.
     const decorationWidget = {
       eq(other: any) { return other?.text === element.textContent; },
       toDOM() { return element.cloneNode(true); },
       ignoreEvent() { return true; },
       get text() { return element.textContent; },
     };
-    void widget;
     ranges.push(view.Decoration.widget({
       widget: decorationWidget,
       side: -1,
     }).range(line.from + anchor));
   }
-  return ranges.length ? view.RangeSet.of(ranges, true) : view.Decoration.none;
+  return ranges.length ? rangeSet.of(ranges, true) : view.Decoration.none;
 }
 
 export function createTermuxFlutterUiGuidesExtension(options: UiGuidesOptions): any {
@@ -187,7 +182,7 @@ export function createTermuxFlutterUiGuidesExtension(options: UiGuidesOptions): 
   }
 
   const setDecorations = state.StateEffect.define();
-  const outlinesByUri = new Map<string, FlutterOutlineNode[]>();
+  const outlinesByUri = new Map<string, FlutterOutlineNode>();
   const viewsByUri = new Map<string, Set<any>>();
 
   function register(uri: string | null, instance: any): void {
@@ -268,7 +263,7 @@ export function createTermuxFlutterUiGuidesExtension(options: UiGuidesOptions): 
   function buildForOutline(doc: any, outline: FlutterOutlineNode, editor: any): any | null {
     const guides = extractGuides(doc, outline);
     if (!guides) return null;
-    return buildGuideDecorations(doc, guides, editor.state.tabSize, view);
+    return buildGuideDecorations(doc, guides, editor.state.tabSize, state.RangeSet, view);
   }
 
   return {
@@ -277,7 +272,7 @@ export function createTermuxFlutterUiGuidesExtension(options: UiGuidesOptions): 
         if (!params || typeof params.uri !== "string" || !params.outline ||
             typeof params.outline !== "object") return true;
         outlinesByUri.delete(params.uri);
-        outlinesByUri.set(params.uri, [params.outline]);
+        outlinesByUri.set(params.uri, params.outline);
         while (outlinesByUri.size > MAX_CACHED_DOCUMENTS) {
           const oldestUri = outlinesByUri.keys().next().value;
           if (oldestUri === undefined) break;

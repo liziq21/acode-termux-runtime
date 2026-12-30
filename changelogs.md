@@ -1,3 +1,10 @@
+## 0.1.131
+
+- Fix Flutter UI Guides decoration creation to use Acode's shared CodeMirror State RangeSet API.
+- Remove an unused WidgetType construction and retain stable widget equality through the lightweight widget adapter.
+- Correct the inclusive guide-column range so the final branch character is not dropped.
+- Bump plugin, package, and lockfile versions together.
+
 ## 0.1.130
 
 - Enable Dart Analysis Server document and Flutter outlines using Dart-Code-compatible initialization options.
