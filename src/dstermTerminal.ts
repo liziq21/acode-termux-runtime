@@ -93,19 +93,6 @@ const DEFAULT_TERMINAL_SETTINGS: DstermTerminalSettings = {
   scrollback: 5000,
 };
 
-function registerTermuxTheme(api: AcodeTerminalApi): void {
-  const themes = api.themes;
-  if (!themes || typeof themes.register !== "function") return;
-  try {
-    const names = themes.getNames?.() ?? [];
-    if (!names.includes(TERMUX_THEME_NAME)) {
-      themes.register(TERMUX_THEME_NAME, TERMUX_BLACK_THEME, "liziq.termux-runtime");
-    }
-  } catch (error) {
-    console.warn("[Termux Runtime] Could not register the Termux terminal theme", error);
-  }
-}
-
 type ActiveBridge = { stop: () => Promise<void> };
 const activeBridges = new Set<ActiveBridge>();
 
