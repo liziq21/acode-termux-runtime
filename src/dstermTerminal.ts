@@ -21,10 +21,74 @@ type AcodeTerminalInstance = {
   component: { terminal?: XtermLike; destroy?: () => void };
 };
 
+type TerminalTheme = {
+  background: string; foreground: string; cursor: string; cursorAccent: string; selection: string;
+  black: string; red: string; green: string; yellow: string; blue: string; magenta: string; cyan: string; white: string;
+  brightBlack: string; brightRed: string; brightGreen: string; brightYellow: string; brightBlue: string; brightMagenta: string; brightCyan: string; brightWhite: string;
+};
 type AcodeTerminalApi = {
   createLocal(options: Record<string, unknown>): Promise<AcodeTerminalInstance>;
   close(id: string): void;
+  themes?: {
+    register(name: string, theme: TerminalTheme, pluginId: string): void;
+    getNames?(): string[];
+  };
 };
+export type DstermTerminalSettings = {
+  theme: "termux" | "acode";
+  fontSize: number;
+  fontFamily: string;
+  cursorStyle: "block" | "underline" | "bar";
+  cursorBlink: boolean;
+  scrollback: number;
+};
+
+const TERMUX_THEME_NAME = "liziq-termux-runtime-black";
+const TERMUX_BLACK_THEME: TerminalTheme = {
+  background: "#000000",
+  foreground: "#ffffff",
+  cursor: "#ffffff",
+  cursorAccent: "#000000",
+  selection: "#ffffff40",
+  black: "#000000",
+  red: "#cc0000",
+  green: "#4e9a06",
+  yellow: "#c4a000",
+  blue: "#3465a4",
+  magenta: "#75507b",
+  cyan: "#06989a",
+  white: "#d3d7cf",
+  brightBlack: "#555753",
+  brightRed: "#ef2929",
+  brightGreen: "#8ae234",
+  brightYellow: "#fce94f",
+  brightBlue: "#729fcf",
+  brightMagenta: "#ad7fa8",
+  brightCyan: "#34e2e2",
+  brightWhite: "#eeeeec",
+};
+
+const DEFAULT_TERMINAL_SETTINGS: DstermTerminalSettings = {
+  theme: "termux",
+  fontSize: 14,
+  fontFamily: "",
+  cursorStyle: "block",
+  cursorBlink: true,
+  scrollback: 5000,
+};
+
+function registerTermuxTheme(api: AcodeTerminalApi): void {
+  const themes = api.themes;
+  if (!themes || typeof themes.register !== "function") return;
+  try {
+    const names = themes.getNames?.() ?? [];
+    if (!names.includes(TERMUX_THEME_NAME)) {
+      themes.register(TERMUX_THEME_NAME, TERMUX_BLACK_THEME, "liziq.termux-runtime");
+    }
+  } catch (error) {
+    console.warn("[Termux Runtime] Could not register the Termux terminal theme", error);
+  }
+}
 
 type ActiveBridge = { stop: () => Promise<void> };
 const activeBridges = new Set<ActiveBridge>();
@@ -42,7 +106,11 @@ function toWebSocketUrl(baseUrl: string, pid: number, ticket: string): string {
  * embedded xterm instance is currently an implementation detail in Acode, so
  * fail closed if that runtime shape changes rather than connecting Alpine.
  */
-export async function openDstermTerminal(logger: TerminalLogger, cwd?: string): Promise<void> {
+export async function openDstermTerminal(
+  logger: TerminalLogger,
+  cwd?: string,
+  settings: DstermTerminalSettings = DEFAULT_TERMINAL_SETTINGS,
+): Promise<void> {
   const options = getDstermRuntimeOptions();
   if (!options) throw new Error("DSTerm 尚未配置。请先在插件设置中配置 DSTerm 地址和认证方式。");
   const client = new DstermClient(options);
@@ -51,7 +119,19 @@ export async function openDstermTerminal(logger: TerminalLogger, cwd?: string): 
     throw new Error("当前 Acode 版本没有提供 createLocal Terminal API。");
   }
 
-  const ui = await terminalApi.createLocal({ name: "Termux", rows: 24, cols: 80 });
+  registerTermuxTheme(terminalApi);
+  const terminalOptions: Record<string, unknown> = {
+    name: "Termux",
+    rows: 24,
+    cols: 80,
+    cursorStyle: settings.cursorStyle,
+    cursorBlink: settings.cursorBlink,
+    scrollback: settings.scrollback,
+    ...(settings.theme === "termux" ? { theme: TERMUX_THEME_NAME } : {}),
+    ...(settings.fontSize >= 8 && settings.fontSize <= 32 ? { fontSize: settings.fontSize } : {}),
+    ...(settings.fontFamily.trim() ? { fontFamily: settings.fontFamily.trim() } : {}),
+  };
+  const ui = await terminalApi.createLocal(terminalOptions);
   const xterm = ui.component?.terminal;
   if (!xterm || typeof xterm.onData !== "function" || typeof xterm.onResize !== "function" || typeof xterm.write !== "function") {
     terminalApi.close(ui.id);

@@ -5,7 +5,7 @@ import { startFlutterIcons, setFlutterIconsInlineEnabled } from "./flutterIcons"
 import { startFormatOnSave, setFormatOnSaveEnabled } from "./formatOnSave";
 import { isActiveDartEditorDocument, registerTermuxDartServer, restartTermuxDartLsp, restartTermuxDartLspWhenReady, setRuntimeUi, unregisterTermuxDartServer } from "./termuxRuntime";
 import { getDstermStoredToken, hasDstermSecretStorage, initializeDstermSecretStorage, setDstermRuntimeOptions } from "./dstermClient";
-import { openDstermTerminal, stopAllDstermTerminals } from "./dstermTerminal";
+import { DstermTerminalSettings, openDstermTerminal, stopAllDstermTerminals } from "./dstermTerminal";
 import { getTermuxPathForUri } from "./termuxRuntime";
 
 type SidebarAppsApi = {
@@ -16,9 +16,21 @@ type SidebarAppsApi = {
 const SIDEBAR_APP_ID = "termux-runtime";
 const DEFAULT_DSTERM_URL = "http://127.0.0.1:8767";
 type PluginSettingsApi = { value?: Record<string, any>; update(values: any, showToast: boolean, save: boolean): Promise<void> };
-type DstermPluginSettings = { baseUrl: string; allowUnauthenticated: boolean; allowTokenLoggingRisk: boolean; verboseLsp: boolean; formatOnSave: boolean; flutterIconInline: boolean };
+type DstermPluginSettings = {
+  baseUrl: string; allowUnauthenticated: boolean; allowTokenLoggingRisk: boolean;
+  verboseLsp: boolean; formatOnSave: boolean; flutterIconInline: boolean;
+  terminalTheme: DstermTerminalSettings["theme"];
+  terminalFontSize: number; terminalFontFamily: string;
+  terminalCursorStyle: DstermTerminalSettings["cursorStyle"];
+  terminalCursorBlink: boolean; terminalScrollback: number;
+};
 let pluginSettingsApi: PluginSettingsApi | null = null;
-let dstermSettings: DstermPluginSettings = { baseUrl: DEFAULT_DSTERM_URL, allowUnauthenticated: false, allowTokenLoggingRisk: false, verboseLsp: false, formatOnSave: true, flutterIconInline: false };
+let dstermSettings: DstermPluginSettings = {
+  baseUrl: DEFAULT_DSTERM_URL, allowUnauthenticated: false, allowTokenLoggingRisk: false,
+  verboseLsp: false, formatOnSave: true, flutterIconInline: false,
+  terminalTheme: "termux", terminalFontSize: 14, terminalFontFamily: "",
+  terminalCursorStyle: "block", terminalCursorBlink: true, terminalScrollback: 5000,
+};
 let debugConsoleInstance: ReturnType<typeof createDebugConsole> | null = null;
 
 function readInitialDstermSettings(settings: PluginSettingsApi): DstermPluginSettings {
@@ -34,6 +46,12 @@ function readInitialDstermSettings(settings: PluginSettingsApi): DstermPluginSet
     verboseLsp: saved.verboseLsp === true,
     formatOnSave: saved.formatOnSave !== false,
     flutterIconInline: saved.flutterIconInline === true,
+    terminalTheme: saved.terminalTheme === "acode" ? "acode" : "termux",
+    terminalFontSize: typeof saved.terminalFontSize === "number" && saved.terminalFontSize >= 8 && saved.terminalFontSize <= 32 ? saved.terminalFontSize : 14,
+    terminalFontFamily: typeof saved.terminalFontFamily === "string" ? saved.terminalFontFamily : "",
+    terminalCursorStyle: saved.terminalCursorStyle === "underline" || saved.terminalCursorStyle === "bar" ? saved.terminalCursorStyle : "block",
+    terminalCursorBlink: saved.terminalCursorBlink !== false,
+    terminalScrollback: typeof saved.terminalScrollback === "number" && saved.terminalScrollback >= 500 && saved.terminalScrollback <= 50000 ? saved.terminalScrollback : 5000,
   };
 }
 function persistDstermSettings(): void {
@@ -89,7 +107,24 @@ function handlePluginSettingChange(key: string, value: unknown): void {
     }
     return;
   }
-  if (key === "formatOnSave") {
+  if (key === "terminalTheme") {
+    dstermSettings.terminalTheme = value === "acode" ? "acode" : "termux";
+  } else if (key === "terminalFontSize") {
+    const parsed = typeof value === "number" ? value : Number.parseInt(String(value), 10);
+    if (!Number.isFinite(parsed) || parsed < 8 || parsed > 32) return;
+    dstermSettings.terminalFontSize = parsed;
+  } else if (key === "terminalFontFamily") {
+    dstermSettings.terminalFontFamily = typeof value === "string" ? value.trim().slice(0, 100) : "";
+  } else if (key === "terminalCursorStyle") {
+    if (value !== "block" && value !== "underline" && value !== "bar") return;
+    dstermSettings.terminalCursorStyle = value;
+  } else if (key === "terminalCursorBlink") {
+    dstermSettings.terminalCursorBlink = value === true;
+  } else if (key === "terminalScrollback") {
+    const parsed = typeof value === "number" ? value : Number.parseInt(String(value), 10);
+    if (!Number.isFinite(parsed) || parsed < 500 || parsed > 50000) return;
+    dstermSettings.terminalScrollback = parsed;
+  } else if (key === "formatOnSave") {
     dstermSettings.formatOnSave = value !== false;
     persistDstermSettings();
     setFormatOnSaveEnabled(dstermSettings.formatOnSave);
@@ -128,6 +163,12 @@ function createPluginSettings(settings: PluginSettingsApi) {
       { key: "allowUnauthenticated", text: "允许无 Token 的本机访问（不安全）", info: "仅在 DSTerm 未启用 Token 时使用；明确接受本机跨应用访问风险。", checkbox: dstermSettings.allowUnauthenticated, value: dstermSettings.allowUnauthenticated, category: "安全" },
       { key: "formatOnSave", text: "Dart 保存时自动格式化", info: "保存 Dart 文件前调用当前 DSTerm Dart Analysis Server 的 LSP 格式化能力；格式化失败不会阻止正常保存。", checkbox: dstermSettings.formatOnSave, value: dstermSettings.formatOnSave, category: "Dart / Flutter" },
       { key: "flutterIconInline", text: "Dart / Flutter 图标内联预览", info: "在 Icons.* 和 Symbols.* 引用后显示实际 Material 图标；使用项目 Flutter SDK 与 material_symbols_icons 字体。", checkbox: dstermSettings.flutterIconInline, value: dstermSettings.flutterIconInline, category: "Dart / Flutter" },
+      { key: "terminalTheme", text: "终端配色", info: "Termux 黑色使用纯黑背景和较柔和的 Tango ANSI 色板；Acode 默认沿用 Acode 终端主题。", select: [["termux", "Termux 黑色"], ["acode", "Acode 默认"]], value: dstermSettings.terminalTheme, category: "Termux 终端" },
+      { key: "terminalFontSize", text: "终端字体大小", info: "范围 8–32 px；仅影响新打开的 Termux 终端。", prompt: "终端字体大小（8–32）", promptType: "number", value: dstermSettings.terminalFontSize, category: "Termux 终端" },
+      { key: "terminalFontFamily", text: "终端字体", info: "填写设备上可用的字体名称；留空使用 Acode 默认字体。", prompt: "字体名称（留空使用默认）", value: dstermSettings.terminalFontFamily, category: "Termux 终端" },
+      { key: "terminalCursorStyle", text: "光标样式", select: [["block", "方块"], ["underline", "下划线"], ["bar", "竖线"]], value: dstermSettings.terminalCursorStyle, category: "Termux 终端" },
+      { key: "terminalCursorBlink", text: "光标闪烁", checkbox: dstermSettings.terminalCursorBlink, value: dstermSettings.terminalCursorBlink, category: "Termux 终端" },
+      { key: "terminalScrollback", text: "终端回滚行数", info: "范围 500–50000；控制终端保留的历史输出行数。", prompt: "回滚行数（500–50000）", promptType: "number", value: dstermSettings.terminalScrollback, category: "Termux 终端" },
       { key: "verboseLsp", text: "LSP 详细日志", info: "仅在排查 LSP 协议问题时启用；会增加日志量。", checkbox: dstermSettings.verboseLsp, value: dstermSettings.verboseLsp, category: "诊断" },
     ],
     cb: handlePluginSettingChange,
@@ -164,7 +205,15 @@ class AcodePlugin {
           .find((value): value is string => typeof value === "string" && value.length > 0);
         const path = uri ? getTermuxPathForUri(uri) : null;
         const cwd = path ? path.slice(0, Math.max(1, path.lastIndexOf("/"))) : undefined;
-        void openDstermTerminal(logs, cwd).catch(error => {
+        const terminalSettings: DstermTerminalSettings = {
+          theme: dstermSettings.terminalTheme,
+          fontSize: dstermSettings.terminalFontSize,
+          fontFamily: dstermSettings.terminalFontFamily,
+          cursorStyle: dstermSettings.terminalCursorStyle,
+          cursorBlink: dstermSettings.terminalCursorBlink,
+          scrollback: dstermSettings.terminalScrollback,
+        };
+        void openDstermTerminal(logs, cwd, terminalSettings).catch(error => {
           logs.error("terminal", "could not open Termux terminal", error);
           toast("无法打开 Termux 终端：" + (error instanceof Error ? error.message : String(error)), 7000);
         });

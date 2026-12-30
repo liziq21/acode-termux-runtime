@@ -1,3 +1,11 @@
+## 0.1.112
+
+- Register and apply a Termux-style pure-black xterm theme with a restrained Tango ANSI palette, restoring contrast for dim gray shell prompts.
+- Add persistent terminal appearance and behavior settings: theme, font size, optional font family, cursor shape, cursor blinking, and scrollback capacity.
+- Apply terminal settings to newly created Termux sessions while leaving existing sessions untouched.
+- Keep Acode's default terminal theme available as an alternative.
+- Bump plugin, package, and lockfile versions together.
+
 ## 0.1.111
 
 - Add an Acode-native local terminal tab that bridges xterm input/output to DSTerm PTY sessions, keeping shell execution in Termux rather than Acode's Alpine environment.
