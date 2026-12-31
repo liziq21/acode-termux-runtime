@@ -1,7 +1,7 @@
 import { DstermClient, getDstermRuntimeOptions } from "./dstermClient";
 import { getTermuxPathForUri, isActiveDartEditorDocument } from "./termuxRuntime";
 import { getActiveWidgetPreviewProject } from "./projectInspector";
-import { connectExistingDartLspToDtd, disposeSharedWidgetPreviewDtd, ensureSharedWidgetPreviewDtd } from "./widgetPreviewDtd";
+import { disposeSharedWidgetPreviewDtd, ensureSharedWidgetPreviewDtd } from "./widgetPreviewDtd";
 
 type Logger = {
   info(scope: string, ...values: unknown[]): void;
@@ -341,7 +341,6 @@ export class FlutterWidgetPreview {
       ).join("/");
       const dtdUrl = configuredDtdUrl ??
         await ensureSharedWidgetPreviewDtd(client, cwd, projectDartCommand, documentUri);
-      if (configuredDtdUrl) await connectExistingDartLspToDtd(configuredDtdUrl, documentUri);
       if (this.disposed || generation !== this.generation) return;
       const flutterCommand = project.flutterSdk
         ? project.flutterSdk.replace(/\/$/, "") + "/bin/flutter"
