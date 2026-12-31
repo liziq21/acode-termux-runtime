@@ -2,6 +2,7 @@
 
 - Resolve the Analysis Server's bundled Dart SDK from `package_config.json` when available, but also search the active document's ancestor directories for `.fvm/flutter_sdk`, `.flutter`, and `vendor/flutter` when package configuration has not been generated.
 - Validate both the selected Flutter executable and its bundled Dart executable through DSTerm before selecting the project SDK for Analysis Server.
+- Preserve an active DTD session when its Analysis Server is still alive; report that an LSP restart is required before switching the connected Analysis Server to a different DTD SDK.
 
 ## 0.1.204
 
