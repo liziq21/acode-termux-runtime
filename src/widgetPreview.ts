@@ -116,7 +116,7 @@ export class FlutterWidgetPreview {
   private startupTimer: ReturnType<typeof setTimeout> | undefined;
   private disposed = false;
   private starting = false;
-  private startupFailed = false;
+  private restarting = false;
   private generation = 0;
   private previewStarted = false;
   private flutterDebugWaitLogged = false;
@@ -140,7 +140,7 @@ export class FlutterWidgetPreview {
     this.apps.add("remove_red_eyevisibility", SIDEBAR_ID, "Widget Preview",
       container => this.initializeView(container), false,
       container => {
-        if (!this.previewStarted && !this.starting && !this.startupFailed) {
+        if (!this.previewStarted && !this.starting) {
           if (isActiveDartEditorDocument()) void this.start();
           else this.setStatus("打开 Flutter 项目中的 Dart 文件后，Widget Preview 将自动启动。");
         }
@@ -173,7 +173,10 @@ export class FlutterWidgetPreview {
     start.type = "button";
     start.textContent = "启动预览";
     start.className = "btn";
-    start.addEventListener("click", () => { void this.start(); });
+    start.addEventListener("click", () => {
+      if (this.previewStarted) void this.restart();
+      else void this.start();
+    });
     const stop = document.createElement("button");
     stop.type = "button";
     stop.textContent = "停止";
@@ -306,7 +309,6 @@ export class FlutterWidgetPreview {
     }
 
     const generation = ++this.generation;
-    this.startupFailed = false;
     this.starting = true;
     if (this.startButton) this.startButton.textContent = "启动中…";
     this.lastEventSeq = 0;
@@ -518,7 +520,8 @@ export class FlutterWidgetPreview {
       this.frame.src = themedPreviewUrl(url);
       this.frame.hidden = false;
     }
-    this.setBusy(true);
+    if (this.startButton) this.startButton.disabled = false;
+    if (this.stopButton) this.stopButton.disabled = false;
     this.setStatus("预览服务已启动：" + url);
     this.logger.info("widget-preview", "Flutter Widget Preview is ready", { url });
   }
@@ -530,7 +533,6 @@ export class FlutterWidgetPreview {
     this.startupTimer = undefined;
     this.generation++;
     this.starting = false;
-    this.startupFailed = true;
     if (this.startButton) this.startButton.textContent = "重试启动";
     this.previewStarted = false;
     this.previewUrl = null;
@@ -539,6 +541,17 @@ export class FlutterWidgetPreview {
     this.setStatus("预览启动失败：" + error.message);
     this.logger.error("widget-preview", "Flutter Widget Preview startup failed", error);
     void this.cleanupSession();
+  }
+
+  async restart(): Promise<void> {
+    if (this.disposed || this.starting || this.restarting) return;
+    this.restarting = true;
+    try {
+      await this.stop();
+      if (!this.disposed) await this.start();
+    } finally {
+      this.restarting = false;
+    }
   }
 
   async stop(): Promise<void> {

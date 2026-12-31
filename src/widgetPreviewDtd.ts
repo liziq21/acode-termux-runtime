@@ -151,10 +151,10 @@ async function startDtd(client: DstermClient, cwd: string, dartCommand: string |
 }
 
 /**
- * Starts or reuses the DTD process only. The Flutter Widget Preview CLI owns
- * the Analysis Server -> DTD handshake via dart/connectToDtd; attaching the
- * LSP client here would make the CLI's subsequent connection fail with
- * Server is already connected to DTD (-32015).
+ * Starts or reuses the DTD process. After its URI is available, the Acode-side
+ * Dart LSP client performs dart/connectToDtd before Flutter CLI is launched.
+ * Flutter CLI then waits for the DTD Lsp/initialized event and owns preview
+ * discovery and the web server; it does not own the LSP handshake.
  */
 export async function ensureSharedWidgetPreviewDtd(
   client: DstermClient,

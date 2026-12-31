@@ -1,3 +1,8 @@
+## 0.1.227
+- Use Acode's actual LSPClient.request() API for dart/connectToDtd; remove the incompatible sendRequest() assumption and select the same initialized ClientState shape used by the Analysis Server readiness barrier.
+- Treat a successful dart/connectToDtd response as completion of DTD Lsp service registration before launching Flutter CLI.
+- Make the running preview's “重新启动” button actionable and allow selecting the sidebar again to retry after startup failure.
+
 ## 0.1.226
 - Connect the existing Acode Dart Analysis Server to the editor-owned DTD with dart/connectToDtd before launching Flutter Widget Preview. Flutter CLI cannot initiate this LSP request; it only waits for the DTD Lsp/initialized event.
 - Follow Dart-Code ownership: Acode initiates and deduplicates the LSP-to-DTD handshake; Flutter CLI owns preview discovery and the web server.

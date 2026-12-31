@@ -1450,15 +1450,38 @@ const connectedDtdByClient = new WeakMap<object, string>();
 export async function connectTermuxDartLspToDtd(lsp: LspApi, dtdUri: string): Promise<void> {
   const manager = (lsp as any)?.clientManager;
   if (typeof manager?.getActiveClients !== "function") throw new Error("Acode clientManager.getActiveClients() is unavailable.");
-  const states = manager.getActiveClients().filter((state: any) =>
+  const activeStates = manager.getActiveClients();
+  const states = activeStates.filter((state: any) =>
     String(state?.server?.id ?? "").toLowerCase() === DART_SERVER_ID &&
-    state?.client?.connected === true && typeof state?.client?.sendRequest === "function"
+    typeof state?.client?.request === "function" &&
+    state.client.serverCapabilities !== undefined
   );
-  if (!states.length) throw new Error("No initialized Acode Dart LSP client is available to connect to DTD.");
-  const state = states[states.length - 1];
-  const client = state.client as object & { sendRequest(method: string, params: unknown): Promise<unknown> };
+  if (!states.length) {
+    const snapshot = activeStates.map((state: any) => ({
+      serverId: state?.server?.id ?? null,
+      connected: state?.client?.connected ?? null,
+      hasRequest: typeof state?.client?.request === "function",
+      hasServerCapabilities: state?.client?.serverCapabilities !== undefined,
+      rootUri: state?.rootUri ?? null,
+    }));
+    console.error("[Termux Runtime] No initialized Acode Dart LSP client is available for DTD connection", {
+      stateCount: snapshot.length,
+      states: snapshot,
+    });
+    throw new Error("No initialized Acode Dart LSP client with request() is available to connect to DTD.");
+  }
+  const state = states[0];
+  const client = state.client as object & {
+    request(method: string, params: unknown): Promise<unknown>;
+  };
   if (connectedDtdByClient.get(client) === dtdUri) return;
-  await client.sendRequest("dart/connectToDtd", { uri: dtdUri });
+  // Acode wraps @acode.app/lsp-client and exposes request(), not VS Code's
+  // sendRequest(). This is the same public method used by the plugin's
+  // dart/workspace/analysis/complete readiness barrier.
+  await client.request("dart/connectToDtd", {
+    uri: dtdUri,
+    registerExperimentalHandlers: false,
+  });
   connectedDtdByClient.set(client, dtdUri);
   console.info("[Termux Runtime] Connected Dart Analysis Server to Widget Preview DTD", {
     serverId: state.server?.id ?? DART_SERVER_ID,
