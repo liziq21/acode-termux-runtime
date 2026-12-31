@@ -1,3 +1,7 @@
+## 0.1.238
+- Match Dart-Code's Widget Preview process lifecycle during DSTerm outages: keep Flutter and DTD managed processes alive while their output WebSocket reconnects, and only treat a positively observed process exit as termination.
+- Replace finite output-stream reconnect attempts with bounded exponential backoff, periodic managed-process status checks, and rate-limited diagnostics; user stop and plugin disposal still cancel retries immediately.
+
 ## 0.1.237
 - Resolve the Flutter SDK for the Analysis Server through the exact `.dart_tool/package_config.json` document URL returned by Acode's SAF directory listing. Do not synthesize a SAF document URI and trust `exists()`, which can report false for readable listed documents.
 - Reuse the same package-config reader and Flutter SDK URI resolver as project inspection, ensuring the Analysis Server, DTD, and Widget Preview CLI select the same SDK.
