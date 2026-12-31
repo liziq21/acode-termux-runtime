@@ -27,6 +27,7 @@ type DstermPluginSettings = {
   verboseLsp: boolean; flutterIconInline: boolean;
   widgetPreviewDtdUrl: string; widgetPreviewDevToolsUrl: string;
   widgetPreviewStartStrategy: "startLazily" | "startEagerly";
+  widgetPreviewLocation: "sidebar" | "beside";
   terminalTheme: DstermTerminalSettings["theme"];
   terminalFontSize: number; terminalFontFamily: string;
   terminalCursorStyle: DstermTerminalSettings["cursorStyle"];
@@ -41,7 +42,7 @@ let dartTestFileMappings: Record<string, string | string[]> = {
 let dstermSettings: DstermPluginSettings = {
   baseUrl: DEFAULT_DSTERM_URL, allowUnauthenticated: false, allowTokenLoggingRisk: false,
   verboseLsp: false, flutterIconInline: false,
-  widgetPreviewDtdUrl: "", widgetPreviewDevToolsUrl: "", widgetPreviewStartStrategy: "startLazily",
+  widgetPreviewDtdUrl: "", widgetPreviewDevToolsUrl: "", widgetPreviewStartStrategy: "startLazily", widgetPreviewLocation: "sidebar",
   terminalTheme: "termux", terminalFontSize: 14, terminalFontFamily: "",
   terminalCursorStyle: "block", terminalCursorBlink: true, terminalScrollback: 5000,
 };
@@ -62,6 +63,7 @@ function readInitialDstermSettings(settings: PluginSettingsApi): DstermPluginSet
     widgetPreviewDtdUrl: typeof saved.widgetPreviewDtdUrl === "string" ? saved.widgetPreviewDtdUrl : "",
     widgetPreviewDevToolsUrl: typeof saved.widgetPreviewDevToolsUrl === "string" ? saved.widgetPreviewDevToolsUrl : "",
     widgetPreviewStartStrategy: saved.widgetPreviewStartStrategy === "startEagerly" ? "startEagerly" : "startLazily",
+    widgetPreviewLocation: saved.widgetPreviewLocation === "beside" ? "beside" : "sidebar",
     terminalTheme: saved.terminalTheme === "acode" ? "acode" : "termux",
     terminalFontSize: typeof saved.terminalFontSize === "number" && saved.terminalFontSize >= 8 && saved.terminalFontSize <= 32 ? saved.terminalFontSize : 14,
     terminalFontFamily: typeof saved.terminalFontFamily === "string" ? saved.terminalFontFamily : "",
@@ -100,6 +102,11 @@ function restartActiveDartLspAfterSettingsChange(): void {
 function handlePluginSettingChange(key: string, value: unknown): void {
   if (key === "widgetPreviewStartStrategy") {
     dstermSettings.widgetPreviewStartStrategy = value === "startEagerly" ? "startEagerly" : "startLazily";
+    persistDstermSettings();
+    return;
+  }
+  if (key === "widgetPreviewLocation") {
+    dstermSettings.widgetPreviewLocation = value === "beside" ? "beside" : "sidebar";
     persistDstermSettings();
     return;
   }
@@ -236,7 +243,8 @@ function createPluginSettings(settings: PluginSettingsApi) {
       { key: "allowTokenLoggingRisk", text: "确认 DSTerm 服务端已脱敏请求 Header", info: "只有确认服务端不会记录 X-Dsterm-Loopback 的值后，才允许发送长期 Token。", checkbox: dstermSettings.allowTokenLoggingRisk, value: dstermSettings.allowTokenLoggingRisk, category: "安全" },
       { key: "allowUnauthenticated", text: "允许无 Token 的本机访问（不安全）", info: "仅在 DSTerm 未启用 Token 时使用；明确接受本机跨应用访问风险。", checkbox: dstermSettings.allowUnauthenticated, value: dstermSettings.allowUnauthenticated, category: "安全" },
       { key: "flutterIconInline", text: "Dart / Flutter 图标内联预览", info: "在 Icons.* 和 Symbols.* 引用后显示实际 Material 图标；使用项目 Flutter SDK 与 material_symbols_icons 字体。", checkbox: dstermSettings.flutterIconInline, value: dstermSettings.flutterIconInline, category: "Dart / Flutter" },
-      { key: "widgetPreviewStartStrategy", text: "Widget Preview · 启动策略", info: "延迟启动仅在打开预览侧栏时启动；提前启动会在插件加载时尝试启动当前活动 Dart 文件所属 Flutter 项目的预览；没有活动 Dart 文件时仍会在打开侧栏后按需启动。", select: [["startLazily", "按需启动（推荐）"], ["startEagerly", "插件加载时提前启动"]] as const, value: dstermSettings.widgetPreviewStartStrategy, category: "Dart / Flutter" },
+      { key: "widgetPreviewStartStrategy", text: "Widget Preview · 启动策略", info: "延迟启动仅在打开预览入口时启动；提前启动会在插件加载时尝试启动当前活动 Dart 文件所属 Flutter 项目的预览。", select: [["startLazily", "按需启动（推荐）"], ["startEagerly", "插件加载时提前启动"]] as const, value: dstermSettings.widgetPreviewStartStrategy, category: "Dart / Flutter" },
+      { key: "widgetPreviewLocation", text: "Widget Preview · 显示位置", info: "Beside 使用 Acode 原生编辑器分屏显示预览；手机窄屏自动采用上下分屏。修改后下次打开预览时生效。", select: [["sidebar", "侧边栏"], ["beside", "编辑器旁（Beside）"]] as const, value: dstermSettings.widgetPreviewLocation, category: "Dart / Flutter" },
       { key: "widgetPreviewDtdUrl", text: "Widget Preview · DTD 地址", info: "可选。传递给 Flutter Widget Preview 的 --dtd-url；仅接受本机 ws:// 或 wss:// loopback URI（保留路径和 authCode）。留空时插件通过 DSTerm 启动 DTD，并由 Acode Dart LSP Client 执行 dart/connectToDtd；随后将 URI 传给 Flutter CLI。", prompt: "DTD WebSocket URI（留空自动启动）", promptType: "url", value: dstermSettings.widgetPreviewDtdUrl, category: "Dart / Flutter" },
       { key: "widgetPreviewDevToolsUrl", text: "Widget Preview · DevTools 地址", info: "可选。传递给 Flutter Widget Preview 的 --devtools-server-address；仅接受本机 HTTP(S) 地址。需要已有 DevTools Server。", prompt: "DevTools Server URL（留空禁用）", promptType: "url", value: dstermSettings.widgetPreviewDevToolsUrl, category: "Dart / Flutter" },
       { key: "dartTestFileMappings", text: "Dart 测试文件映射规则", info: "JSON 对象：实现文件模式映射到一个或多个测试模式。支持 ${dir}、${name} 和前缀 **/；自定义规则会完全替换默认规则，使用 {} 可禁用映射。修改后立即生效。", prompt: "dart.testFileMappings JSON", promptType: "text", value: JSON.stringify(dartTestFileMappings), category: "Dart / Flutter" },
@@ -332,6 +340,7 @@ class AcodePlugin {
           dtdUrl: dstermSettings.widgetPreviewDtdUrl,
           devToolsServerUri: dstermSettings.widgetPreviewDevToolsUrl,
           startStrategy: dstermSettings.widgetPreviewStartStrategy,
+          location: dstermSettings.widgetPreviewLocation,
           connectToDtd: (uri: string, filePath: string) => connectTermuxDartLspToDtd(lsp, uri, filePath),
           monitorDtdConnection: (uri: string, filePath: string) => monitorTermuxDartLspDtd(lsp, uri, error => logs.warn("widget-preview", "Dart Analysis Server DTD reconnection failed; will retry", error), filePath),
         }));
