@@ -11,8 +11,13 @@ type ActiveDartClientState = {
 };
 
 const DART_SERVER_ID = "dart-termux";
-const ANALYSIS_COMPLETE_TIMEOUT_MS = 180_000;
-const DEFAULT_LSP_REQUEST_TIMEOUT_MS = 30_000;
+// Large Pub workspaces can take longer than three minutes to finish their
+// first analysis. Dart-Code waits on the Analyzer's analysis-complete event;
+// this Acode port uses the SDK's equivalent request, so give it a bounded but
+// realistic deadline and retry once if the client times out just before the
+// server completes the analysis.
+const ANALYSIS_COMPLETE_TIMEOUT_MS = 300_000;
+const ANALYSIS_COMPLETE_MAX_ATTEMPTS = 2;
 const ACTIVE_CLIENT_TIMEOUT_MS = 60_000;
 const analysisCompleteRequests = new WeakMap<object, Promise<void>>();
 const analysisCompleteClients = new WeakSet<object>();
@@ -26,14 +31,8 @@ export function waitForDartAnalysisComplete(client: DartLspClient, source: strin
   if (!client || typeof client !== "object" || typeof client.request !== "function") {
     return Promise.reject(new Error("Acode Dart LSP client does not expose request()."));
   }
-  const mutableClient = client as DartLspClient & { timeout?: number };
-  const originalTimeout = typeof mutableClient.timeout === "number" ? mutableClient.timeout : undefined;
-  const restoreTimeout = originalTimeout === undefined
-    ? undefined
-    : Math.min(originalTimeout, DEFAULT_LSP_REQUEST_TIMEOUT_MS);
   if (!client.serverCapabilities?.experimental ||
       !("workspaceAnalysisComplete" in client.serverCapabilities.experimental)) {
-    if (restoreTimeout !== undefined) mutableClient.timeout = restoreTimeout;
     return Promise.resolve();
   }
   if (analysisCompleteClients.has(client as object)) return Promise.resolve();
@@ -42,30 +41,59 @@ export function waitForDartAnalysisComplete(client: DartLspClient, source: strin
   if (existing) return existing;
 
   const startedAt = Date.now();
-  if (originalTimeout !== undefined && originalTimeout < ANALYSIS_COMPLETE_TIMEOUT_MS) {
-    mutableClient.timeout = ANALYSIS_COMPLETE_TIMEOUT_MS;
-  }
+  const mutableClient = client as DartLspClient & { timeout?: number };
+  const originalTimeout = mutableClient.timeout;
+  const requestTimeout = Math.max(
+    typeof originalTimeout === "number" && Number.isFinite(originalTimeout) ? originalTimeout : 0,
+    ANALYSIS_COMPLETE_TIMEOUT_MS,
+  );
+  // Acode's LSP client exposes one timeout for all requests. Keep the longer
+  // deadline only while the shared initial-analysis barrier is pending, then
+  // restore the exact prior value (including an originally absent property).
+  mutableClient.timeout = requestTimeout;
   console.info("[Termux Runtime] Waiting for initial Dart workspace analysis", {
     source,
-    timeoutMs: originalTimeout === undefined ? null : Math.max(originalTimeout, ANALYSIS_COMPLETE_TIMEOUT_MS),
+    timeoutMs: requestTimeout,
+    maxAttempts: ANALYSIS_COMPLETE_MAX_ATTEMPTS,
   });
 
-  const task = Promise.resolve().then(() =>
-    client.request!("dart/workspace/analysis/complete", null)
-  ).then(() => {
-    analysisCompleteClients.add(client as object);
-    console.info("[Termux Runtime] Initial Dart workspace analysis completed", {
-      source,
-      elapsedMs: Date.now() - startedAt,
-    });
-  }).catch(error => {
-    const value = error && typeof error === "object" ? error as Record<string, unknown> : null;
-    const message = typeof value?.message === "string"
-      ? value.message
-      : error instanceof Error ? error.message : String(error);
-    throw new Error("等待 Dart Analysis Server 初始分析完成失败：" + message);
-  }).finally(() => {
-    if (restoreTimeout !== undefined) mutableClient.timeout = restoreTimeout;
+  const task = (async (): Promise<void> => {
+    let lastError: unknown;
+    for (let attempt = 1; attempt <= ANALYSIS_COMPLETE_MAX_ATTEMPTS; attempt++) {
+      try {
+        await client.request!("dart/workspace/analysis/complete", null);
+        analysisCompleteClients.add(client as object);
+        console.info("[Termux Runtime] Initial Dart workspace analysis completed", {
+          source,
+          elapsedMs: Date.now() - startedAt,
+          attempt,
+        });
+        return;
+      } catch (error) {
+        lastError = error;
+        const value = error && typeof error === "object" ? error as Record<string, unknown> : null;
+        const message = typeof value?.message === "string"
+          ? value.message
+          : error instanceof Error ? error.message : String(error);
+        const timedOut = /timed?\\s*out|timeout/i.test(message);
+        if (!timedOut || attempt === ANALYSIS_COMPLETE_MAX_ATTEMPTS) {
+          throw new Error("等待 Dart Analysis Server 初始分析完成失败：" + message);
+        }
+        console.warn("[Termux Runtime] Initial Dart workspace analysis request timed out; retrying the server barrier", {
+          source,
+          attempt,
+          elapsedMs: Date.now() - startedAt,
+          nextAttempt: attempt + 1,
+        });
+      }
+    }
+    throw lastError instanceof Error ? lastError : new Error(String(lastError));
+  })().finally(() => {
+    if (originalTimeout === undefined) {
+      delete mutableClient.timeout;
+    } else {
+      mutableClient.timeout = originalTimeout;
+    }
     if (!analysisCompleteClients.has(client as object) &&
         analysisCompleteRequests.get(client as object) === task) {
       analysisCompleteRequests.delete(client as object);
