@@ -115,6 +115,10 @@ export class WidgetPreviewBesideView {
     this.observer.observe(document.body, { childList: true, subtree: true });
   }
 
+  clear(): void {
+    if (this.frame && this.frame.src !== "about:blank") this.frame.src = "about:blank";
+  }
+
   updateTheme(theme: { isDarkMode: boolean; backgroundColor: string; foregroundColor: string }): void {
     if (!this.frame?.contentWindow || !this.frame.src || this.frame.src === "about:blank") return;
     try {
