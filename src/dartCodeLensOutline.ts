@@ -74,10 +74,6 @@ class TestOutlineVisitor {
   private isInsideTopLevelMain = false;
 
   visit(outline: any): void {
-    this.tests.length = 0;
-    this.segments.length = 0;
-    this.topLevelMain = undefined;
-    this.isInsideTopLevelMain = false;
     this.visitNode(outline);
   }
 
