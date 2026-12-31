@@ -1,3 +1,6 @@
+## 0.1.215
+- Reduce Inlay Hints decoration rebuild allocations by constructing CodeMirror ranges directly instead of creating a temporary one-element array for each hint.
+
 ## 0.1.214
 - Semantic Tokens: concurrent editor views for the same Dart LSP client and document now share one in-flight full-token request; completed results are not cached, so subsequent document updates still fetch fresh semantic data.
 
