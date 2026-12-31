@@ -1,7 +1,7 @@
 import { DstermClient, getDstermRuntimeOptions } from "./dstermClient";
 import { getTermuxPathForUri, isActiveDartEditorDocument } from "./termuxRuntime";
 import { getActiveWidgetPreviewProject } from "./projectInspector";
-import { disposeSharedWidgetPreviewDtd, ensureSharedWidgetPreviewDtd } from "./widgetPreviewDtd";
+import { connectExistingDartLspToDtd, disposeSharedWidgetPreviewDtd, ensureSharedWidgetPreviewDtd } from "./widgetPreviewDtd";
 
 type Logger = {
   info(scope: string, ...values: unknown[]): void;
@@ -270,8 +270,10 @@ export class FlutterWidgetPreview {
       if (project.kind !== "flutter") throw new Error("当前文件所属 Package 不是 Flutter 项目，无法启动 Widget Preview。");
       const cwd = project.workingDirectory;
       const integrationOptions = this.integrationOptions();
-      const dtdUrl = validateDtdUrl(integrationOptions.dtdUrl) ??
+      const configuredDtdUrl = validateDtdUrl(integrationOptions.dtdUrl);
+      const dtdUrl = configuredDtdUrl ??
         await ensureSharedWidgetPreviewDtd(client, cwd);
+      if (configuredDtdUrl) await connectExistingDartLspToDtd(configuredDtdUrl);
       const startCommand = buildStartCommand({ ...integrationOptions, dtdUrl });
       const status = await client.getStatus();
       if (status.status !== "OK") throw new Error("DSTerm 当前不可用。");
