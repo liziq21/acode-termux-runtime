@@ -1,3 +1,7 @@
+## 0.1.204
+
+- Redact DTD WebSocket paths and authentication query parameters from Widget Preview diagnostics and handshake errors.
+
 ## 0.1.203
 
 - Verify all three Flutter-required Analysis Server LSP methods before connecting Widget Preview to DTD, including the active document's `dart/textDocument/getFlutterWidgetPreviews` handler.
