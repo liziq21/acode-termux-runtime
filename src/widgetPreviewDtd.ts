@@ -29,6 +29,7 @@ let starting: Promise<DtdSession> | null = null;
 let startingDartCommand: string | null | undefined;
 let connectedClient: object | null = null;
 let connectedUri: string | null = null;
+const connectingClients = new WeakMap<object, { uri: string; promise: Promise<void> }>();
 let lifecycleTimer: ReturnType<typeof setInterval> | null = null;
 let lifecycleReconnect: Promise<void> | null = null;
 let dtdStreamReconnect: Promise<void> | null = null;
@@ -272,7 +273,7 @@ async function runDtdPreflightRequest(
   }
 }
 
-async function connectClientToDtd(
+async function performConnectClientToDtd(
   client: ActiveDartClient,
   uri: string,
   documentUri: string,
@@ -310,34 +311,10 @@ async function connectClientToDtd(
     // Match Flutter CLI's official default. Widget Preview's required LSP
     // handlers are non-experimental; experimental handlers remain disabled.
     assertLifecycleCurrent(generation);
-    const connectDeadline = Date.now() + 15_000;
-    let connectAttempt = 0;
-    while (true) {
-      assertLifecycleCurrent(generation);
-      connectAttempt++;
-      try {
-        await runDtdPreflightRequest(client, "连接 Analysis Server 到 DTD", "dart/connectToDtd", {
-          uri,
-          registerExperimentalHandlers: false,
-        }, 60_000);
-        break;
-      } catch (error) {
-        const detail = describeLspError(error);
-        // During Acode hot reload the previous DTD process may still be
-        // closing its WebSocket. Analysis Server correctly rejects a second
-        // connection while its old DTD state is connecting/connected. Retry
-        // only this transient state error; never mask an incompatible SDK or
-        // an actual DTD connection failure.
-        if (!/already connected to dtd/i.test(detail) || Date.now() >= connectDeadline) {
-          throw error;
-        }
-        console.warn("[Widget Preview DTD] Analysis Server is still disconnecting from the previous DTD; retrying", {
-          attempt: connectAttempt,
-          elapsedMs: 15_000 - Math.max(0, connectDeadline - Date.now()),
-        });
-        await sleep(300);
-      }
-    }
+    await runDtdPreflightRequest(client, "连接 Analysis Server 到 DTD", "dart/connectToDtd", {
+      uri,
+      registerExperimentalHandlers: false,
+    }, 60_000);
   } catch (error) {
     const detail = redactDtdUrisInText(error instanceof Error ? error.message : String(error));
     throw new Error(
@@ -357,6 +334,43 @@ async function connectClientToDtd(
     lspServiceRegistration: "delegated-to-flutter-cli",
     dtdEndpoint: safeDtdEndpoint(uri),
   });
+}
+
+/**
+ * Analysis Server rejects every second connectToDtd request while its DTD
+ * connection is connecting or connected. Multiple startup/lifecycle paths can
+ * observe the same initialized Acode client before the first request resolves,
+ * so serialize the operation per client and share its in-flight result.
+ */
+async function connectClientToDtd(
+  client: ActiveDartClient,
+  uri: string,
+  documentUri: string,
+  matchingClients: number,
+  generation: number,
+): Promise<void> {
+  assertLifecycleCurrent(generation);
+  if (connectedClient === client && connectedUri === uri) return;
+
+  const pending = connectingClients.get(client as object);
+  if (pending) {
+    if (pending.uri !== uri) {
+      throw new Error("当前 Dart Analysis Server 正在连接另一 DTD；同一 LSP 生命周期内不能并发切换 DTD。");
+    }
+    await pending.promise;
+    assertLifecycleCurrent(generation);
+    return;
+  }
+
+  const promise = performConnectClientToDtd(client, uri, documentUri, matchingClients, generation);
+  connectingClients.set(client as object, { uri, promise });
+  try {
+    await promise;
+  } finally {
+    if (connectingClients.get(client as object)?.promise === promise) {
+      connectingClients.delete(client as object);
+    }
+  }
 }
 
 async function connectLspToDtd(uri: string, documentUri: string, generation: number): Promise<void> {
