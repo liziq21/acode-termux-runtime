@@ -160,7 +160,6 @@ export async function ensureSharedWidgetPreviewDtd(
   client: DstermClient,
   cwd: string,
   dartCommand: string | undefined,
-  _documentUri: string,
 ): Promise<string> {
   const requestedDartCommand = dartCommand?.trim() || null;
   if (session && !session.exited && session.socket.readyState === WebSocket.OPEN &&
@@ -173,7 +172,7 @@ export async function ensureSharedWidgetPreviewDtd(
     const pendingDartCommand = startingDartCommand;
     const current = await pending;
     if (pendingDartCommand === requestedDartCommand) return current.uri;
-    return ensureSharedWidgetPreviewDtd(client, cwd, dartCommand, _documentUri);
+    return ensureSharedWidgetPreviewDtd(client, cwd, dartCommand);
   }
 
   if (session) {
