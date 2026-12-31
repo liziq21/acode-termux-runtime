@@ -380,9 +380,23 @@ export class FlutterWidgetPreview {
       const cwd = project.workingDirectory;
       const integrationOptions = this.integrationOptions();
       const configuredDtdUrl = validateDtdUrl(integrationOptions.dtdUrl);
-      const projectDartCommand = project.flutterSdk
-        ? project.flutterSdk.replace(/\/$/, "") + "/bin/cache/dart-sdk/bin/dart"
-        : undefined;
+      // The Analysis Server, DTD daemon, and Flutter CLI must come from the
+      // same Flutter SDK. Falling back to PATH here can silently pair a
+      // standalone Dart Analysis Server (without Widget Preview handlers)
+      // with a Flutter CLI that expects those handlers over DTD.
+      const flutterSdk = project.flutterSdk?.replace(/\/$/, "");
+      if (!flutterSdk) {
+        throw new Error(
+          "无法从当前 Flutter Package 的 package_config.json 或项目 SDK 配置中确定 Flutter SDK。为避免混用 PATH 中不匹配的 dart/flutter，已停止启动预览。请先执行 flutter pub get 并确认 Flutter SDK 配置。",
+        );
+      }
+      const projectDartCommand = flutterSdk + "/bin/cache/dart-sdk/bin/dart";
+      const flutterCommand = flutterSdk + "/bin/flutter";
+      this.logger.info("widget-preview", "Using a single Flutter SDK for Analysis Server, DTD, and Widget Preview", {
+        flutterSdk,
+        dartCommand: projectDartCommand,
+        flutterCommand,
+      });
       // Match Dart-Code: Acode's LSP client connects Analysis Server to the
       // editor-owned DTD. Flutter CLI cannot issue that LSP request; it only
       // waits for DTD's Lsp/initialized event before querying widget previews.
@@ -410,9 +424,6 @@ export class FlutterWidgetPreview {
       } catch (error) {
         this.logger.warn("widget-preview", "could not monitor Dart Analysis Server DTD reconnects", error);
       }
-      const flutterCommand = project.flutterSdk
-        ? project.flutterSdk.replace(/\/$/, "") + "/bin/flutter"
-        : integrationOptions.flutterCommand;
       startupStage = "validate Flutter command and DSTerm managed-process capability";
       const spec = buildStartCommand({ ...integrationOptions, dtdUrl, flutterCommand });
       await client.assertCompatible(["managed-process"]);
