@@ -1,3 +1,8 @@
+## 0.1.225
+- Wait for Acode's initialized Dart LSP client and initial workspace analysis before launching Flutter Widget Preview, while starting the independent DTD process in parallel; this prevents Flutter's 30-second LSP service-registration timeout from racing large workspace analysis.
+- Configure the LSP client's initial request timeout to cover large-workspace analysis, then restore the normal 30-second timeout after the one-time analysis-complete barrier.
+- Keep Flutter CLI as the sole owner of the Analysis Server `dart/connectToDtd` handshake, following Dart-Code's DTD URI handoff and process lifecycle.
+
 ## 0.1.224
 - Let Flutter Widget Preview CLI own the Analysis Server `dart/connectToDtd` handshake; the plugin now only starts/reuses the DTD process and passes its URI to Flutter, preventing duplicate DTD connections.
 - Clear persisted debug-console entries when a new plugin runtime starts so logs from an earlier plugin load are not presented as current-session output.
