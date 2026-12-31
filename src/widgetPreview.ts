@@ -361,6 +361,13 @@ export class FlutterWidgetPreview {
       }
       this.terminalPid = pid;
       const ticket = await client.createTerminalTicket(pid);
+      // stop()/dispose() may have run while the one-time ticket request was
+      // pending. Do not create a socket for a PTY whose ownership has already
+      // been transferred to cleanupSession().
+      if (this.disposed || generation !== this.generation) {
+        await client.terminateTerminal(pid).catch(() => undefined);
+        return;
+      }
       const base = new URL(client.baseUrl);
       base.protocol = "ws:";
       base.pathname = "/terminals/" + pid;
@@ -382,8 +389,17 @@ export class FlutterWidgetPreview {
           clearTimeout(timer);
           reject(new Error("无法建立 DSTerm 预览 WebSocket。"));
         }, { once: true });
+        socket.addEventListener("close", () => {
+          clearTimeout(timer);
+          reject(new Error("DSTerm 预览 WebSocket 在连接完成前已关闭。"));
+        }, { once: true });
       });
 
+      if (this.disposed || generation !== this.generation) {
+        try { socket.close(1000, "stale-preview-start"); } catch { /* already closed */ }
+        await client.terminateTerminal(pid).catch(() => undefined);
+        return;
+      }
       this.attachSocketListeners(socket, generation);
       this.startupTimer = setTimeout(() => {
         if (this.previewStarted) return;
