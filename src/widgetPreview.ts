@@ -13,6 +13,11 @@ type SidebarAppsApi = {
   add(icon: string, id: string, title: string, init: (container: HTMLElement) => void, prepend: boolean, onSelected: (container: HTMLElement) => void): void;
   remove(id: string): void;
 };
+type CommandsApi = {
+  addCommand(descriptor: { name: string; description: string; exec: (view: any) => boolean | void }): void;
+  removeCommand(name: string): void;
+};
+const SHOW_PREVIEW_COMMAND = "flutter.showWidgetPreview";
 const SIDEBAR_ID = "termux-widget-preview";
 
 function describeStartupError(error: unknown): { message: string; details: string } {
@@ -169,6 +174,7 @@ export class FlutterWidgetPreview {
   private stopDtdMonitor: (() => void) | undefined;
   /** Serialize teardown with subsequent retries so old process groups cannot overlap a new session. */
   private cleanupPromise: Promise<void> | null = null;
+  private commands: CommandsApi | undefined;
 
   constructor(private readonly apps: SidebarAppsApi, private readonly logger: Logger, private readonly integrationOptions: IntegrationOptionsProvider = () => ({})) {
     if (typeof this.apps?.add !== "function" || typeof this.apps?.remove !== "function") {
@@ -198,6 +204,24 @@ export class FlutterWidgetPreview {
       throw new Error("Acode sidebarApps.add() returned, but the Widget Preview sidebar icon was not installed in the sidebar DOM.");
     }
     this.logger.info("widget-preview", "verified sidebar icon in Acode DOM", { id: SIDEBAR_ID });
+    // Preserve Dart-Code's flutter.showWidgetPreview entry point through
+    // Acode's native command registry. The command reveals the existing
+    // Sidebar App instead of creating a second preview surface.
+    try {
+      const commands = acode.require("commands") as CommandsApi;
+      if (typeof commands?.addCommand === "function" && typeof commands?.removeCommand === "function") {
+        this.commands = commands;
+        commands.addCommand({
+          name: SHOW_PREVIEW_COMMAND,
+          description: "Flutter: Show Widget Preview",
+          exec: () => this.show(),
+        });
+      } else {
+        this.logger.warn("widget-preview", "Acode Commands API is unavailable; Widget Preview remains accessible from the sidebar");
+      }
+    } catch (error) {
+      this.logger.warn("widget-preview", "could not register Flutter Widget Preview command", error);
+    }
     if (this.integrationOptions().startStrategy === "startEagerly") {
       // Match Dart-Code's opt-in eager startup. The default remains lazy so
       // merely enabling the plugin does not spawn a Flutter Web build.
@@ -205,6 +229,17 @@ export class FlutterWidgetPreview {
         if (!this.disposed) void this.start();
       });
     }
+  }
+
+  private show(): boolean {
+    const selector = '#sidebar .app-icons-container [data-action="sidebar-app"][data-id="' + SIDEBAR_ID + '"]';
+    const icon = document.querySelector<HTMLElement>(selector);
+    if (!icon) {
+      this.logger.warn("widget-preview", "cannot reveal Widget Preview because its Acode sidebar icon is unavailable");
+      return false;
+    }
+    icon.click();
+    return true;
   }
 
   private initializeView(container: HTMLElement): void {
@@ -774,6 +809,11 @@ export class FlutterWidgetPreview {
     const dtdCleanup = disposeSharedWidgetPreviewDtd();
     await this.stop();
     await dtdCleanup;
+    if (this.commands) {
+      try { this.commands.removeCommand(SHOW_PREVIEW_COMMAND); }
+      catch (error) { this.logger.warn("widget-preview", "could not unregister Widget Preview command", error); }
+      this.commands = undefined;
+    }
     try { this.apps.remove(SIDEBAR_ID); } catch { /* unloading */ }
   }
 }
