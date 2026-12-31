@@ -126,6 +126,7 @@ export class FlutterWidgetPreview {
   private generation = 0;
   private commandSent = false;
   private previewStarted = false;
+  private flutterDebugWaitLogged = false;
   private previewUrl: string | null = null;
   private outputBuffer = "";
   private outputTail = "";
@@ -278,6 +279,7 @@ export class FlutterWidgetPreview {
     this.startupFailed = false;
     this.starting = true;
     this.commandSent = false;
+    this.flutterDebugWaitLogged = false;
     this.outputBuffer = "";
     this.outputTail = "";
     this.renderOutput();
@@ -396,6 +398,13 @@ export class FlutterWidgetPreview {
   }
 
   private consumeOutput(chunk: string, generation: number): void {
+    if (!this.flutterDebugWaitLogged && /Waiting for connection from debug service on Web Server/i.test(chunk)) {
+      this.flutterDebugWaitLogged = true;
+      this.logger.info("widget-preview", "Flutter Web Server is waiting for the debug service connection", {
+        generation,
+        previewInitializingSeen: this.previewProcessPid !== undefined,
+      });
+    }
     this.outputTail = (this.outputTail + chunk).slice(-16_000);
     this.renderOutput();
     this.outputBuffer += chunk;
