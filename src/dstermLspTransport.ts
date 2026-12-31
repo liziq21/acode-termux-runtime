@@ -224,7 +224,7 @@ export function createDstermLspTransport(
         if (!rpc.error && handlers?.mapServerResponse &&
             Object.prototype.hasOwnProperty.call(rpc, "result")) {
           try {
-            rpc.result = handlers.mapServerResponse(requestMethod, rpc.result);
+            rpc.result = handlers.mapServerResponse(requestInfo.method, rpc.result);
             message = JSON.stringify(rpc);
           } catch (error) {
             console.error("[DSTerm LSP] Could not adapt a Dart LSP response for Acode", {
