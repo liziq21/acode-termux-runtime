@@ -3,7 +3,7 @@ import { createDebugConsole } from "./debugConsole";
 import { startProjectInspector } from "./projectInspector";
 import { startFlutterIcons, setFlutterIconsInlineEnabled } from "./flutterIcons";
 import { registerDartFormatter } from "./dartFormatter";
-import { connectTermuxDartLspToDtd, getTermuxPathForUri, isActiveDartEditorDocument, registerTermuxDartServer, restartTermuxDartLsp, restartTermuxDartLspWhenReady, setRuntimeUi, unregisterTermuxDartServer } from "./termuxRuntime";
+import { connectTermuxDartLspToDtd, getTermuxPathForUri, isActiveDartEditorDocument, monitorTermuxDartLspDtd, registerTermuxDartServer, restartTermuxDartLsp, restartTermuxDartLspWhenReady, setRuntimeUi, unregisterTermuxDartServer } from "./termuxRuntime";
 import { getDstermStoredToken, hasDstermSecretStorage, initializeDstermSecretStorage, setDstermRuntimeOptions } from "./dstermClient";
 import { openDstermTerminal, stopAllDstermTerminals } from "./dstermTerminal";
 import { registerCodeActionsCommand } from "./codeActionsShortcut";
@@ -333,6 +333,7 @@ class AcodePlugin {
           devToolsServerUri: dstermSettings.widgetPreviewDevToolsUrl,
           startStrategy: dstermSettings.widgetPreviewStartStrategy,
           connectToDtd: (uri: string) => connectTermuxDartLspToDtd(lsp, uri),
+          monitorDtdConnection: (uri: string) => monitorTermuxDartLspDtd(lsp, uri, error => logs.warn("widget-preview", "Dart Analysis Server DTD reconnection failed; will retry", error)),
         }));
         logs.info("ui", "registered Flutter Widget Preview sidebar app", { id: "termux-widget-preview" });
       } catch (error) {
