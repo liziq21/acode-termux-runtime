@@ -35,6 +35,11 @@ export type DstermClientOptions = {
 export type DstermRuntimeOptions = DstermClientOptions;
 
 const DSTERM_TOKEN_SECRET_KEY = "dsterm_loopback_token";
+
+function isSafeAbsoluteTermuxPath(path: string): boolean {
+  return path.startsWith("/") && !path.includes("\\") && !path.includes("\0") &&
+    !path.split("/").some(segment => segment === "." || segment === "..");
+}
 type DstermSecretStore = {
   getSecret(key: string, defaultValue?: string): Promise<string>;
   setSecret(key: string, value: string): Promise<void>;
@@ -532,7 +537,15 @@ export class DstermClient {
     }
     const quoted = "'" + path.replace(/'/g, "'\\''") + "'";
     const id = "acode-executable-check-" + Date.now().toString(36);
-    const command = "if [ -f " + quoted + " ] && [ -x " + quoted + " ]; then printf '__TR_EXECUTABLE__yes\\n'; else printf '__TR_EXECUTABLE__no\\n'; fi";
+    const command = [
+      // Resolve symlinks before accepting SDK binaries. Project metadata is
+      // untrusted and must not redirect executable checks outside Termux.
+      'home_root=$(realpath "$HOME" 2>/dev/null) || exit 9',
+      'prefix_root=$(realpath "/data/data/com.termux/files/usr" 2>/dev/null) || exit 10',
+      "resolved=$(realpath -- " + quoted + " 2>/dev/null) || { printf '__TR_EXECUTABLE__no\\n'; exit 0; }",
+      'case "$resolved" in "$home_root"/*|"$prefix_root"/*) ;; *) printf "__TR_EXECUTABLE__no\\n"; exit 0 ;; esac',
+      'if [ -f "$resolved" ] && [ -x "$resolved" ]; then printf "__TR_EXECUTABLE__yes\\n"; else printf "__TR_EXECUTABLE__no\\n"; fi',
+    ].join("\n");
     const response = await this.request("/silent-exec", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
