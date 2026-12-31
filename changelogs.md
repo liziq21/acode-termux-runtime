@@ -1,3 +1,8 @@
+## 0.1.243
+- Complete the Acode-side Widget Preview state restoration for sidebar recreation: preserve the last actionable status and expose retry after startup failures without losing the current session state.
+- Launch Flutter Widget Preview with the selected package Flutter SDK's `FLUTTER_ROOT` and the Acode `FLUTTER_HOST` marker, matching Dart-Code's tool-environment setup without impersonating VS Code.
+- Redact the DTD WebSocket URI (including its auth code) from the process-launch diagnostic arguments.
+
 ## 0.1.242
 - Complete Widget Preview theme synchronization against Acode's actual theme model: read the active `--secondary-color` / `--secondary-text-color` palette and resolved `body[theme-type]`, rather than unrelated CSS variable/class guesses.
 - Track Acode theme application and System-theme changes, and send the Dart-Code-compatible `editor.themeChanged` message to both Sidebar and Beside previews. Reapply the latest theme after iframe navigation so updates are not lost during loading.
