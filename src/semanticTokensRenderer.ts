@@ -10,6 +10,34 @@ type SemanticRendererOptions = {
 };
 type SemanticTokenLegend = { tokenTypes: string[]; tokenModifiers: string[] };
 
+// Acode may mount more than one CodeMirror view for the same workspace file.
+// Share only in-flight requests for the same live LSP client + URI: completed
+// data is deliberately not cached because the server document version changes
+// independently of editor-view lifetimes.
+const semanticTokenRequests = new WeakMap<object, Map<string, Promise<any>>>();
+
+function requestSemanticTokens(client: any, uri: string): Promise<any> {
+  let requests = semanticTokenRequests.get(client);
+  if (!requests) {
+    requests = new Map<string, Promise<any>>();
+    semanticTokenRequests.set(client, requests);
+  }
+  const existing = requests.get(uri);
+  if (existing) return existing;
+
+  const request = Promise.resolve().then(() => {
+    client.sync();
+    return client.request("textDocument/semanticTokens/full", {
+      textDocument: { uri },
+    });
+  });
+  requests.set(uri, request);
+  void request.finally(() => {
+    if (requests?.get(uri) === request) requests.delete(uri);
+  }).catch(() => { /* The caller handles the request rejection. */ });
+  return request;
+}
+
 const TOKEN_TYPES = [
   "namespace", "type", "class", "enum", "interface", "struct", "typeParameter",
   "parameter", "variable", "property", "enumMember", "event", "function",
@@ -232,10 +260,7 @@ export function createTermuxSemanticTokensExtension(options: SemanticRendererOpt
         const snapshotRevision = this.revision;
         let shouldRetry = false;
         try {
-          client.sync();
-          const response = await client.request("textDocument/semanticTokens/full", {
-            textDocument: { uri },
-          });
+          const response = await requestSemanticTokens(client, uri);
           if (this.destroyed || requestId !== this.requestId ||
               snapshotRevision !== this.revision ||
               options.getDocumentUri(this.editor) !== uri ||
