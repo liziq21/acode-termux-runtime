@@ -75,7 +75,7 @@ export function waitForDartAnalysisComplete(client: DartLspClient, source: strin
         const message = typeof value?.message === "string"
           ? value.message
           : error instanceof Error ? error.message : String(error);
-        const timedOut = /timed?\\s*out|timeout/i.test(message);
+        const timedOut = /timed?\s*out|timeout/i.test(message);
         if (!timedOut || attempt === ANALYSIS_COMPLETE_MAX_ATTEMPTS) {
           throw new Error("等待 Dart Analysis Server 初始分析完成失败：" + message);
         }
