@@ -35,6 +35,28 @@ function sleep(ms: number): Promise<void> {
   return new Promise(resolve => setTimeout(resolve, ms));
 }
 
+function safeDtdEndpoint(raw: string): string {
+  try {
+    const uri = new URL(raw);
+    return uri.protocol + "//" + uri.host;
+  } catch {
+    return "<invalid-dtd-uri>";
+  }
+}
+
+function redactDtdUrisInText(value: string): string {
+  return value.replace(/\\b(?:wss?):\\/\\/[^\\s"'<>]+/gi, candidate => {
+    const punctuation = candidate.match(/[),.;]+$/)?.[0] ?? "";
+    const endpoint = candidate.slice(0, candidate.length - punctuation.length);
+    try {
+      const uri = new URL(endpoint);
+      return uri.protocol + "//" + uri.host + "/<redacted>" + punctuation;
+    } catch {
+      return "<redacted-dtd-uri>" + punctuation;
+    }
+  });
+}
+
 function validateDtdUri(raw: unknown): string {
   if (typeof raw !== "string") throw new Error("Dart Tooling Daemon 没有返回 WebSocket URI。");
   let uri: URL;
@@ -226,7 +248,7 @@ async function connectClientToDtd(
       registerExperimentalHandlers: false,
     });
   } catch (error) {
-    const detail = error instanceof Error ? error.message : String(error);
+    const detail = redactDtdUrisInText(error instanceof Error ? error.message : String(error));
     throw new Error(
       "Dart Analysis Server 未能完成 Widget Preview 的 LSP/DTD 握手：" + detail +
       "。请确认 Acode 使用的 Dart SDK 与 Flutter SDK 配套，并支持 Flutter Widget Preview。",
@@ -240,7 +262,7 @@ async function connectClientToDtd(
     workspaceAnalysisComplete: true,
     workspaceWidgetPreviewHandler: true,
     documentWidgetPreviewHandler: true,
-    uri,
+    dtdEndpoint: safeDtdEndpoint(uri),
   });
 }
 
