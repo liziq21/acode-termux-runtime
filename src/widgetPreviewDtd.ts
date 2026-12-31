@@ -282,10 +282,9 @@ async function performConnectClientToDtd(
 ): Promise<void> {
   assertLifecycleCurrent(generation);
   if (connectedClient === client && connectedUri === uri) return;
-  // Do not infer the Analysis Server's DTD state from this local cache. The
-  // SDK allows a new connection only after the previous DTD is disconnected
-  // or errored; let dart/connectToDtd return the authoritative state error
-  // (or accept a replacement connection after a DTD transport failure).
+  // The local cache only records connections made by this module instance.
+  // The SDK rejects a second request while any DTD connection is active, so
+  // this request must be serialized with all other startup/lifecycle callers.
 
   const experimental = client.serverCapabilities?.experimental;
   if (!experimental || !("workspaceAnalysisComplete" in experimental)) {
