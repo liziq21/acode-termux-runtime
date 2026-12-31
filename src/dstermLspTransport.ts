@@ -53,7 +53,7 @@ export function createDstermLspTransport(
 ): DstermLspTransportHandle {
   const listeners = new Set<(message: string) => void>();
   const pendingServerRequests = new Map<string, { startedAt: number }>();
-  const pendingClientRequests = new Map<string, string>();
+  const pendingClientRequests = new Map<string, { method: string; startedAt: number; slowLogged?: boolean }>();
   const outbound: string[] = [];
   let outboundBytes = 0;
   let socket: WebSocket | null = null;
@@ -68,6 +68,30 @@ export function createDstermLspTransport(
   let resolveReady!: () => void;
   let rejectReady!: (error: Error) => void;
   let sendInternalMessage: ((message: string) => void) | null = null;
+
+  // Observe outstanding Acode -> Analysis Server requests without logging params,
+  // document contents, file paths, DTD credentials, or request IDs.
+  const pendingRequestDiagnosticTimer = setInterval(() => {
+    const now = performance.now();
+    const pending = Array.from(pendingClientRequests.values());
+    const overdue = pending.filter(request => now - request.startedAt >= 15_000);
+    for (const request of overdue) request.slowLogged = true;
+    if (overdue.length) {
+      console.warn("[DSTerm LSP] Analysis Server has overdue client requests", {
+        sessionId: activeSession.id,
+        pendingRequestCount: pending.length,
+        overdueRequestCount: overdue.length,
+        oldestPendingMs: Math.round(Math.max(...pending.map(request => now - request.startedAt))),
+        overdueMethods: overdue.slice(0, 8).map(request => ({
+          method: request.method, elapsedMs: Math.round(now - request.startedAt),
+        })),
+        websocketReadyState: socket?.readyState ?? null,
+        initializeCompleted,
+        queuedMessages: outbound.length,
+        queuedMessageBytes: outboundBytes,
+      });
+    }
+  }, 5000);
 
   const ready = new Promise<void>((resolve, reject) => {
     resolveReady = resolve;
@@ -186,9 +210,17 @@ export function createDstermLspTransport(
     if (rpc && !rpc.method &&
         (typeof rpc.id === "string" || typeof rpc.id === "number")) {
       const requestKey = JSON.stringify(rpc.id);
-      const requestMethod = pendingClientRequests.get(requestKey);
-      if (requestMethod) {
+      const requestInfo = pendingClientRequests.get(requestKey);
+      const requestMethod = requestInfo?.method;
+      if (requestInfo) {
         pendingClientRequests.delete(requestKey);
+        console.info("[DSTerm LSP] Analysis Server response received", {
+          sessionId: activeSession.id,
+          method: requestInfo.method,
+          elapsedMs: Math.round(performance.now() - requestInfo.startedAt),
+          failed: !!rpc.error,
+          errorCode: rpc.error?.code ?? null,
+        });
         if (!rpc.error && handlers?.mapServerResponse &&
             Object.prototype.hasOwnProperty.call(rpc, "result")) {
           try {
@@ -442,6 +474,8 @@ export function createDstermLspTransport(
           reason: event.reason,
           queuedMessages: outbound.length,
           queuedMessageBytes: outboundBytes,
+          pendingClientRequests: pendingClientRequests.size,
+          pendingMethods: Array.from(pendingClientRequests.values()).slice(0, 8).map(request => request.method),
           initializeCompleted,
         });
         setTimeout(() => void reconnectLoop(false), 0);
@@ -561,7 +595,7 @@ export function createDstermLspTransport(
           const oldest = pendingClientRequests.keys().next().value;
           if (oldest !== undefined) pendingClientRequests.delete(oldest);
         }
-        pendingClientRequests.set(JSON.stringify(rpc.id), rpc.method);
+        pendingClientRequests.set(JSON.stringify(rpc.id), { method: rpc.method, startedAt: performance.now() });
       }
       if (rpc?.method === "workspace/executeCommand" &&
           (typeof rpc.id === "string" || typeof rpc.id === "number") &&
@@ -688,6 +722,8 @@ export function createDstermLspTransport(
       }
       outbound.length = 0;
       outboundBytes = 0;
+      clearInterval(pendingRequestDiagnosticTimer);
+      pendingClientRequests.clear();
       listeners.clear();
       if (!readySettled) {
         readySettled = true;
