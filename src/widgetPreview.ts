@@ -51,6 +51,10 @@ function shellQuote(value: string): string {
   return "'" + value.replace(/\\/g, "\\\\").replace(/'/g, "\\'") + "'";
 }
 
+// Dedicated automation PTYs keep commands out of persistent fish history and
+// suppress terminal echo before any command can contain a DTD authentication URI.
+const PRIVATE_SHELL_SETUP = "set -g fish_private_mode 1; and stty -echo";
+
 function buildStartCommand(options: WidgetPreviewIntegrationOptions): string {
   const flutterCommand = options.flutterCommand?.trim();
   if (flutterCommand && (!flutterCommand.startsWith("/") || flutterCommand.includes("\0") ||
@@ -129,6 +133,7 @@ export class FlutterWidgetPreview {
   private startupFailed = false;
   private generation = 0;
   private commandSent = false;
+  private shellPrivacyConfigured = false;
   private previewStarted = false;
   private flutterDebugWaitLogged = false;
   private previewUrl: string | null = null;
@@ -321,6 +326,7 @@ export class FlutterWidgetPreview {
     this.starting = true;
     if (this.startButton) this.startButton.textContent = "启动中…";
     this.commandSent = false;
+    this.shellPrivacyConfigured = false;
     this.flutterDebugWaitLogged = false;
     this.outputBuffer = "";
     this.outputTail = "";
@@ -444,6 +450,11 @@ export class FlutterWidgetPreview {
       let control: Record<string, unknown> | undefined;
       try { control = JSON.parse(event.data) as Record<string, unknown>; } catch { /* PTY text */ }
       if (control?.type === "command_exit") {
+        if (!this.shellPrivacyConfigured) {
+          this.shellPrivacyConfigured = true;
+          socket.send(new TextEncoder().encode(PRIVATE_SHELL_SETUP + "\r"));
+          return;
+        }
         if (!this.commandSent) {
           this.commandSent = true;
           socket.send(new TextEncoder().encode(this.currentStartCommand + "\r"));
@@ -555,6 +566,17 @@ export class FlutterWidgetPreview {
   }
 
   private consumeOutput(chunk: string, generation: number): void {
+    // CLI diagnostics may contain the authenticated DTD WebSocket URI.
+    chunk = chunk.replace(/\b(?:wss?):\/\/[^\s"'<>]+/gi, candidate => {
+      const punctuation = candidate.match(/[),.;]+$/)?.[0] ?? "";
+      const endpoint = candidate.slice(0, candidate.length - punctuation.length);
+      try {
+        const url = new URL(endpoint);
+        return url.protocol + "//" + url.host + "/<redacted>" + punctuation;
+      } catch {
+        return "<redacted-dtd-uri>" + punctuation;
+      }
+    });
     if (!this.flutterDebugWaitLogged && /Waiting for connection from debug service on Web Server/i.test(chunk)) {
       this.flutterDebugWaitLogged = true;
       this.logger.info("widget-preview", "Flutter Web Server is waiting for the debug service connection", {
