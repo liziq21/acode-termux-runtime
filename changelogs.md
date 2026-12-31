@@ -1,3 +1,6 @@
+## 0.1.240
+- Add the Dart-Code-compatible `flutter.showWidgetPreview` command using Acode's native command registry; it reveals the existing Widget Preview sidebar instead of creating a duplicate preview surface.
+
 ## 0.1.239
 - Serialize Widget Preview session teardown with retries and manual restarts. A replacement Flutter process now waits for the previous managed process group and announced child processes to finish cleanup; teardown failures are contained and logged instead of causing unhandled rejections.
 
