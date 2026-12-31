@@ -243,7 +243,7 @@ async function getProjectRoot(filePath: string, fsFactory: (uri: string) => Prom
   return dirname(filePath);
 }
 function normalizeAbsolutePath(path: string): string | null {
-  if (!path.startsWith("/") || path.includes("\\0") || path.includes("\\\\")) return null;
+  if (!path.startsWith("/") || path.includes("\0") || path.includes("\\")) return null;
   const segments: string[] = [];
   for (const segment of path.split("/")) {
     if (!segment || segment === ".") continue;
@@ -286,9 +286,9 @@ async function collectMatchingFiles(
     scanned += entries.length;
     for (const entry of entries) {
       const name = typeof entry.name === "string" ? entry.name : "";
-      if (!name || name === "." || name === ".." || name.includes("/") || name.includes("\\\\")) continue;
+      if (!name || name === "." || name === ".." || name.includes("/") || name.includes("\\")) continue;
 
-      const fallbackPath = current.path.replace(/\\/$/, "") + "/" + name;
+      const fallbackPath = (current.path.endsWith("/") ? current.path.slice(0, -1) : current.path) + "/" + name;
       const reportedPath = entry.url?.startsWith("file://")
         ? getTermuxPathForUri(entry.url) ?? fallbackPath
         : fallbackPath;
