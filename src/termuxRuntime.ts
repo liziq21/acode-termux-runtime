@@ -9,6 +9,7 @@ import { openDstermTerminal } from "./dstermTerminal";
 import { createTermuxClosingLabelsExtension } from "./closingLabelsRenderer";
 import { createTermuxFlutterUiGuidesExtension } from "./flutterUiGuidesRenderer";
 import { createTermuxSemanticTokensExtension } from "./semanticTokensRenderer";
+import { waitForDartAnalysisComplete } from "./dartAnalysisReadiness";
 
 const TERMUX_RUNTIME_ID = "termux";
 const DART_SERVER_ID = "dart-termux";
@@ -1516,6 +1517,71 @@ export async function connectTermuxDartLspToDtd(lsp: LspApi, dtdUri: string): Pr
     }
     throw error;
   }
+}
+
+
+/**
+ * Mirrors Dart-Code's reconnect-on-LanguageClient-Running behavior using
+ * Acode's available public API. Acode exposes ClientState snapshots but no
+ * state-change event, so watch for replacement ClientState objects while the
+ * preview is active and reconnect the new Analysis Server after its initial
+ * workspace analysis completes.
+ */
+export function monitorTermuxDartLspDtd(
+  lsp: LspApi,
+  dtdUri: string,
+  onError?: (error: unknown) => void,
+): () => void {
+  const manager = (lsp as any)?.clientManager;
+  if (typeof manager?.getActiveClients !== "function") {
+    throw new Error("Acode clientManager.getActiveClients() is unavailable.");
+  }
+
+  const getActiveDartState = (): any | undefined => {
+    const states = manager.getActiveClients();
+    return Array.isArray(states) ? states.find((state: any) =>
+      String(state?.server?.id ?? "").toLowerCase() === DART_SERVER_ID &&
+      typeof state?.client?.request === "function" &&
+      state.client.serverCapabilities !== undefined
+    ) : undefined;
+  };
+
+  let currentClient: object | undefined = getActiveDartState()?.client;
+  let connecting = false;
+  let reportedFailure = false;
+  let disposed = false;
+
+  const poll = async (): Promise<void> => {
+    if (disposed || connecting) return;
+    const state = getActiveDartState();
+    if (!state?.client || state.client === currentClient) return;
+
+    connecting = true;
+    try {
+      await waitForDartAnalysisComplete(state.client, "Widget Preview DTD reconnect");
+      if (disposed || getActiveDartState()?.client !== state.client) return;
+      await connectTermuxDartLspToDtd(lsp, dtdUri);
+      currentClient = state.client;
+      reportedFailure = false;
+      console.info("[Termux Runtime] Reconnected replacement Dart Analysis Server to the shared Widget Preview DTD", {
+        serverId: state.server?.id ?? DART_SERVER_ID,
+        dstermSessionId: state.transport?.getDstermSessionId?.() ?? state.transport?.dstermSessionId ?? null,
+      });
+    } catch (error) {
+      if (!reportedFailure) {
+        reportedFailure = true;
+        onError?.(error);
+      }
+    } finally {
+      connecting = false;
+    }
+  };
+
+  const timer = setInterval(() => { void poll(); }, 1500);
+  return () => {
+    disposed = true;
+    clearInterval(timer);
+  };
 }
 
 async function disposeActiveDartClients(lsp: LspApi): Promise<number> {
