@@ -1,3 +1,8 @@
+## 0.1.211
+
+- Coalesce Widget Preview PTY log DOM updates to one animation frame and skip log rendering while the collapsible output panel is closed; cancel pending renders on stop, failure, and disposal.
+- Serialize Inlay Hint LSP requests per editor. Scroll/edit events arriving during a slow request now request one follow-up refresh instead of allowing overlapping requests to invalidate one another and compete for the Analysis Server.
+
 ## 0.1.210
 
 - Make outstanding-request diagnostics event-driven: the five-second watchdog is scheduled only while Acode-to-Analysis-Server requests remain pending, eliminating periodic idle WebView wakeups for every LSP session.
