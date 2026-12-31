@@ -1,4 +1,6 @@
-## 0.1.200
+## 0.1.201
+
+- Publish the active preview project only after its project-specific Flutter SDK discovery finishes, preventing startup with a fallback Flutter executable while SDK resolution is still pending.
 
 - Match Dart-Code's LSP Running barrier using the documented `dart/workspace/analysis/complete` request before connecting Analysis Server to DTD.
 - Preflight the exact Flutter Widget Preview LSP workspace method so unsupported or mismatched Analysis Server SDKs fail with an actionable error instead of timing out in Flutter CLI.
