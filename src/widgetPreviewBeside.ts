@@ -33,19 +33,39 @@ export class WidgetPreviewBesideView {
   private observer: MutationObserver | null = null;
   private manager: EditorManagerApi | null = null;
   private disposed = false;
+  private opening: Promise<void> | null = null;
   private originalTabListHidden = false;
   private originalEditorHidden = false;
   private originalContentStyle = "";
 
   async show(url: string): Promise<void> {
     if (this.disposed) return;
-    const manager = this.getManager();
     if (this.pane?.element.isConnected) {
-      manager.setActivePane(this.pane);
+      this.getManager().setActivePane(this.pane);
       this.setUrl(url);
       return;
     }
+    if (this.opening) {
+      await this.opening;
+      if (this.disposed) return;
+      if (this.pane?.element.isConnected) {
+        this.getManager().setActivePane(this.pane);
+        this.setUrl(url);
+        return;
+      }
+    }
 
+    const opening = this.createPane(url);
+    this.opening = opening;
+    try {
+      await opening;
+    } finally {
+      if (this.opening === opening) this.opening = null;
+    }
+  }
+
+  private async createPane(url: string): Promise<void> {
+    const manager = this.getManager();
     const direction = this.useVerticalSplit() ? "vertical" : "horizontal";
     const pane = await manager.createPane({
       direction,
@@ -150,7 +170,7 @@ export class WidgetPreviewBesideView {
 
   private useVerticalSplit(): boolean {
     try {
-      return window.matchMedia("(max-width: 720px), (pointer: coarse)").matches;
+      return window.matchMedia("(max-width: 720px)").matches;
     } catch {
       return window.innerWidth <= 720;
     }
