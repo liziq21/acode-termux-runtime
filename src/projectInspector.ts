@@ -92,6 +92,7 @@ export function startProjectInspector(logs: DebugConsole): () => void {
     const file = manager.activeFile;
     const uri = typeof file?.uri === "string" ? file.uri : null;
     const activePath = uri ? getTermuxPathForUri(uri) : null;
+    activeWidgetPreviewProject = null;
     if (!uri || !activePath) {
       activeWidgetPreviewProject = null;
       const unsupportedKey = `uri:${uri ?? "none"}`;
@@ -146,13 +147,6 @@ export function startProjectInspector(logs: DebugConsole): () => void {
       !analysisExclusions.some(exclusion => isWithin(project.path, exclusion)));
     const activeProject = selectActiveProject(activePath, classified);
     const workspaceRoot = activeProject ? resolvePubWorkspaceRoot(activeProject, classified) : null;
-    activeWidgetPreviewProject = activeProject ? {
-      activePath,
-      projectPath: activeProject.path,
-      workingDirectory: (workspaceRoot ?? activeProject).path,
-      kind: activeProject.kind === "flutter" ? "flutter" : "dart",
-      flutterSdk: null,
-    } : null;
     const workspaceKinds = classifyWorkspace(classified);
     const specialKinds = await detectSpecialWorkspace(fs, rootRefs);
     if (stopped || run!==generation) return;
@@ -201,9 +195,16 @@ export function startProjectInspector(logs: DebugConsole): () => void {
       ? packageConfig.config.packages.length : null;
     const sdkInfo = await discoverProjectSdks(fs, activeProject, resolvedWorkspaceRoot, packageConfig);
     if (stopped || run!==generation) return;
-    if (activeWidgetPreviewProject?.activePath === activePath) {
-      activeWidgetPreviewProject = { ...activeWidgetPreviewProject, flutterSdk: sdkInfo.flutterSdk };
-    }
+    // Publish the project only after SDK discovery finishes. Widget Preview
+    // must not start with PATH's Flutter while the matching project SDK is
+    // still being resolved.
+    activeWidgetPreviewProject = {
+      activePath,
+      projectPath: activeProject.path,
+      workingDirectory: resolvedWorkspaceRoot.path,
+      kind: activeProject.kind === "flutter" ? "flutter" : "dart",
+      flutterSdk: sdkInfo.flutterSdk,
+    };
 
     const classificationKey = `found:${activeProject.path}:${activeProject.kind}:${classified.length}`;
     if (lastClassificationKey !== classificationKey) {
