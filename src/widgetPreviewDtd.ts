@@ -204,9 +204,10 @@ async function connectClientToDtd(
   matchingClients: number,
 ): Promise<void> {
   if (connectedClient === client && connectedUri === uri) return;
-  if (connectedClient === client && connectedUri && connectedUri !== uri) {
-    throw new Error("当前 Dart Analysis Server 已连接到另一个 DTD。请先停止旧的 Widget Preview DTD，再更改 DTD 地址。");
-  }
+  // Do not infer the Analysis Server's DTD state from this local cache. The
+  // SDK allows a new connection only after the previous DTD is disconnected
+  // or errored; let dart/connectToDtd return the authoritative state error
+  // (or accept a replacement connection after a DTD transport failure).
 
   const experimental = client.serverCapabilities?.experimental;
   if (!experimental || !("workspaceAnalysisComplete" in experimental)) {
