@@ -20,6 +20,9 @@ const MAX_QUEUED_MESSAGES = 512;
 const MAX_QUEUED_MESSAGE_BYTES = 16 * 1024 * 1024;
 const CONNECT_ATTEMPT_TIMEOUT_MS = 5000;
 const INITIAL_CONNECT_WINDOW_MS = 25_000;
+// Give DSTerm's server-side WebSocket cleanup/reconnect grace time to expire
+// before declaring a stale connection and forcing Acode to recreate Analysis Server.
+const SESSION_CONFLICT_GRACE_MS = 30_000;
 
 function sleep(ms: number): Promise<void> {
   return new Promise(resolve => setTimeout(resolve, ms));
@@ -507,6 +510,7 @@ export function createDstermLspTransport(
     let first = useInitialSession;
     let recoveryAttempted = false;
     let consecutiveSessionConflicts = 0;
+    let firstSessionConflictAt: number | null = null;
     try {
       while (!disposed && !sessionLost) {
         try {
@@ -518,19 +522,26 @@ export function createDstermLspTransport(
               const message = error instanceof Error ? error.message : String(error);
               if (/HTTP 409\b/.test(message)) {
                 consecutiveSessionConflicts++;
-                console.warn("[DSTerm LSP] Server still considers the previous WebSocket active", {
+                firstSessionConflictAt ??= Date.now();
+                const conflictElapsedMs = Date.now() - firstSessionConflictAt;
+                console.warn("[DSTerm LSP] DSTerm still considers the previous WebSocket active; waiting for server-side disconnect cleanup", {
                   sessionId: activeSession.id,
                   consecutiveConflicts: consecutiveSessionConflicts,
-                  maxConflicts: 5,
+                  conflictElapsedMs,
+                  graceMs: SESSION_CONFLICT_GRACE_MS,
                 });
-                if (consecutiveSessionConflicts >= 5) {
+                if (conflictElapsedMs >= SESSION_CONFLICT_GRACE_MS) {
+                  // Do not kill the LSP process after a handful of fast 409s:
+                  // DSTerm may still be cleaning up a dropped mobile WebSocket.
+                  // Only after the full reconnect grace window do we fall back
+                  // to the existing explicit session invalidation/restart path.
                   await client.killLspSession(activeSession.id).catch(killError => {
-                    console.error("[DSTerm LSP] Could not terminate a stale server-side WebSocket session", {
+                    console.error("[DSTerm LSP] Could not terminate a stale server-side WebSocket session after the reconnect grace period", {
                       sessionId: activeSession.id,
                       error: killError,
                     });
                   });
-                  invalidateSession("the server repeatedly reported an active WebSocket after the client had disconnected", error);
+                  invalidateSession("DSTerm continued reporting an active WebSocket after the full reconnect grace period", error);
                   return;
                 }
                 throw error;
