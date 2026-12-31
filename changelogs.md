@@ -3,6 +3,7 @@
 - Serialize dart/connectToDtd requests per Acode Dart ClientState so concurrent preview startup paths share one in-flight request.
 - Do not treat an arbitrary -32015 already-connected error as success: it does not prove the active DTD URI is the requested endpoint. Surface endpoint conflicts instead of launching Flutter against an unverified DTD.
 - Correct stale architecture and README descriptions of DTD handshake ownership.
+- Keep one shared DTD endpoint for the plugin lifetime across project/Flutter SDK switches and transient output-stream disconnects; replace it only after the DTD process is confirmed exited.
 
 ## 0.1.229
 - Reuse an existing Dart Analysis Server DTD connection when the server reports its specific already-connected response, instead of aborting Widget Preview startup. Other DTD connection errors still fail startup.
