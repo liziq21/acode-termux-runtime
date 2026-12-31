@@ -14,7 +14,6 @@ type SidebarAppsApi = {
   remove(id: string): void;
 };
 const SIDEBAR_ID = "termux-widget-preview";
-const START_TIMEOUT_MS = 90_000;
 
 function describeStartupError(error: unknown): { message: string; details: string } {
   if (error instanceof Error) {
@@ -154,13 +153,14 @@ export class FlutterWidgetPreview {
   private lastEventSeq = 0;
   private socket: WebSocket | undefined;
   private reconnectingSocket: Promise<void> | null = null;
-  private startupTimer: ReturnType<typeof setTimeout> | undefined;
   private disposed = false;
   private starting = false;
   private restarting = false;
   private generation = 0;
   private previewStarted = false;
   private flutterDebugWaitLogged = false;
+  /** Child processes announced by Flutter's machine protocol, like Dart-Code's additionalPidsToTerminate. */
+  private readonly additionalPidsToTerminate = new Set<number>();
   private previewUrl: string | null = null;
   private outputBuffer = "";
   private outputTail = "";
@@ -355,6 +355,7 @@ export class FlutterWidgetPreview {
     if (this.startButton) this.startButton.textContent = "启动中…";
     this.lastEventSeq = 0;
     this.flutterDebugWaitLogged = false;
+    this.additionalPidsToTerminate.clear();
     this.outputBuffer = "";
     this.outputTail = "";
     this.renderOutput();
@@ -437,11 +438,9 @@ export class FlutterWidgetPreview {
       if (this.disposed || generation !== this.generation) { try { socket.close(1000, "stale-preview-start"); } catch {} await client.killManagedProcess(process.id).catch(() => undefined); return; }
       this.attachSocketListeners(socket, generation);
       startupStage = "wait for widget_preview.started notification";
-      this.startupTimer = setTimeout(() => {
-        if (this.previewStarted) return;
-        const details = this.outputTail.trim().slice(-4000);
-        this.fail(new Error("等待 Flutter Widget Preview 启动超过 90 秒。" + (details ? "\n最近 Flutter 输出：\n" + details : "\nFlutter CLI 尚未报告预览服务已启动。")), generation);
-      }, START_TIMEOUT_MS);
+      // No fixed wall-clock deadline: Dart-Code waits for widget_preview.started
+      // or the process lifecycle to settle. Flutter Web builds can legitimately
+      // exceed 90 seconds on Termux devices.
       this.logger.info("widget-preview", "started managed Flutter Widget Preview process", { cwd, projectPath: project.projectPath, activePath, pid: process.pid, processId });
     } catch (error) {
       const diagnostic = describeStartupError(error);
@@ -548,6 +547,16 @@ export class FlutterWidgetPreview {
           if (notification?.event === "widget_preview.started") {
             const url = validatePreviewUrl(notification.params?.url);
             this.showPreview(url, generation);
+          } else if (notification?.event === "widget_preview.initializing") {
+            const pid = notification.params?.pid;
+            if (typeof pid === "number" && Number.isSafeInteger(pid) && pid > 1 && pid <= 0x7fffffff) {
+              if (!this.additionalPidsToTerminate.has(pid)) {
+                this.additionalPidsToTerminate.add(pid);
+                this.logger.info("widget-preview", "Flutter announced a Widget Preview child process", { pid });
+              }
+            } else {
+              this.logger.warn("widget-preview", "Flutter announced an invalid Widget Preview child PID");
+            }
           } else if (notification?.event === "widget_preview.logMessage") {
             const level = notification.params?.level;
             const message = notification.params?.message;
@@ -574,8 +583,6 @@ export class FlutterWidgetPreview {
 
   private showPreview(url: string, generation: number): void {
     if (this.disposed || generation !== this.generation) return;
-    if (this.startupTimer) clearTimeout(this.startupTimer);
-    this.startupTimer = undefined;
     this.previewStarted = true;
     if (this.startButton) this.startButton.textContent = "重新启动";
     this.previewUrl = url;
@@ -593,8 +600,6 @@ export class FlutterWidgetPreview {
   private fail(error: Error, generation: number): void {
     if (this.disposed || generation !== this.generation) return;
     this.cancelOutputRender();
-    if (this.startupTimer) clearTimeout(this.startupTimer);
-    this.startupTimer = undefined;
     this.generation++;
     this.starting = false;
     if (this.startButton) this.startButton.textContent = "重试启动";
@@ -625,8 +630,6 @@ export class FlutterWidgetPreview {
     if (this.startButton) this.startButton.textContent = "启动预览";
     this.previewStarted = false;
     this.previewUrl = null;
-    if (this.startupTimer) clearTimeout(this.startupTimer);
-    this.startupTimer = undefined;
     if (this.frame) {
       this.frame.src = "about:blank";
       this.frame.hidden = true;
@@ -643,13 +646,24 @@ export class FlutterWidgetPreview {
     this.socket = undefined;
     const processId = this.managedProcessId;
     this.managedProcessId = undefined;
+    const childPids = Array.from(this.additionalPidsToTerminate);
+    this.additionalPidsToTerminate.clear();
     this.lastEventSeq = 0;
     const client = this.client;
     this.client = undefined;
     try { socket?.close(1000, "widget-preview-stop"); } catch { /* already closed */ }
-    if (processId && client) {
-      try { await client.killManagedProcess(processId); }
-      catch (error) { this.logger.warn("widget-preview", "could not terminate managed Flutter process group", error); }
+    if (client) {
+      // Match Dart-Code's additionalPidsToTerminate cleanup. DSTerm revalidates
+      // each PID's command line before signaling it; terminate the managed
+      // process group afterwards as the final ownership boundary.
+      for (const pid of childPids) {
+        try { await client.terminateWidgetPreviewProcess(pid); }
+        catch (error) { this.logger.warn("widget-preview", "could not terminate announced Flutter child", { pid, error }); }
+      }
+      if (processId) {
+        try { await client.killManagedProcess(processId); }
+        catch (error) { this.logger.warn("widget-preview", "could not terminate managed Flutter process group", error); }
+      }
     }
   }
 
