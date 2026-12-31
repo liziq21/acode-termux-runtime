@@ -30,6 +30,15 @@ let lifecycleTimer: ReturnType<typeof setInterval> | null = null;
 let lifecycleReconnect: Promise<void> | null = null;
 let lifecycleUri: string | null = null;
 let lifecycleDocumentUri: string | null = null;
+// Invalidates in-flight startup, preflight and lifecycle reconnect work when the
+// shared DTD is disposed. LSP requests themselves may not be cancellable.
+let lifecycleGeneration = 0;
+
+function assertLifecycleCurrent(generation: number): void {
+  if (generation !== lifecycleGeneration) {
+    throw new Error("Widget Preview DTD startup was cancelled because its owning session was disposed.");
+  }
+}
 
 function sleep(ms: number): Promise<void> {
   return new Promise(resolve => setTimeout(resolve, ms));
@@ -227,7 +236,9 @@ async function connectClientToDtd(
   uri: string,
   documentUri: string,
   matchingClients: number,
+  generation: number,
 ): Promise<void> {
+  assertLifecycleCurrent(generation);
   if (connectedClient === client && connectedUri === uri) return;
   // Do not infer the Analysis Server's DTD state from this local cache. The
   // SDK allows a new connection only after the previous DTD is disconnected
@@ -259,6 +270,7 @@ async function connectClientToDtd(
     // after the first request has already timed out.
     const maxAnalysisAttempts = 24;
     for (let attempt = 1; attempt <= maxAnalysisAttempts; attempt++) {
+      assertLifecycleCurrent(generation);
       try {
         await runDtdPreflightRequest(client, "等待 Analysis Server 初始分析完成", "dart/workspace/analysis/complete", null);
         analysisComplete = true;
@@ -278,11 +290,13 @@ async function connectClientToDtd(
     // the per-document method, and workspace/analysis/complete are all
     // registered under DTD's Lsp service. This request verifies that the
     // current Analysis Server actually implements the preview handler.
+    assertLifecycleCurrent(generation);
     await runDtdPreflightRequest(client, "检查工作区 Widget Preview handler", "dart/workspace/getFlutterWidgetPreviews", null);
 
     // Flutter's DTD client requires all three methods in the Lsp service.
     // Probe the document-scoped handler too; this was previously mentioned in
     // the comment but never actually requested by the integration.
+    assertLifecycleCurrent(generation);
     await runDtdPreflightRequest(client, "检查当前文档 Widget Preview handler", "dart/textDocument/getFlutterWidgetPreviews", {
       uri: documentUri,
     });
@@ -294,6 +308,7 @@ async function connectClientToDtd(
     // server.lspInitialized and posts Lsp/initialized only after registration.
     // Flutter CLI remains the authority that waits for that DTD event; do not
     // interpret this request's response as proof that DTD registration finished.
+    assertLifecycleCurrent(generation);
     await runDtdPreflightRequest(client, "连接 Analysis Server 到 DTD", "dart/connectToDtd", {
       uri,
       registerExperimentalHandlers: false,
@@ -306,6 +321,7 @@ async function connectClientToDtd(
     );
   }
 
+  assertLifecycleCurrent(generation);
   connectedClient = client as object;
   connectedUri = uri;
   console.info("[Termux Runtime] Dart Analysis Server passed Widget Preview LSP preflight and connected to DTD", {
@@ -319,15 +335,18 @@ async function connectClientToDtd(
   });
 }
 
-async function connectLspToDtd(uri: string, documentUri: string): Promise<void> {
+async function connectLspToDtd(uri: string, documentUri: string, generation: number): Promise<void> {
+  assertLifecycleCurrent(generation);
   const deadline = Date.now() + LSP_READY_TIMEOUT_MS;
   let lastClientState = "未发现活动 Dart LSP Client";
 
   while (Date.now() < deadline) {
+    assertLifecycleCurrent(generation);
     const states = getActiveDartStates();
     const ready = findReadyDartState(states);
     if (ready) {
-      await connectClientToDtd(ready.client, uri, documentUri, states.length);
+      await connectClientToDtd(ready.client, uri, documentUri, states.length, generation);
+      assertLifecycleCurrent(generation);
       return;
     }
 
@@ -356,14 +375,15 @@ async function connectLspToDtd(uri: string, documentUri: string): Promise<void> 
  * the old Analysis Server client and creates a new one, reconnect the new
  * initialized client to the same DTD, matching Dart-Code's Running lifecycle.
  */
-function startLspLifecycleMonitor(uri: string, documentUri: string): void {
+function startLspLifecycleMonitor(uri: string, documentUri: string, generation: number): void {
+  if (generation !== lifecycleGeneration) return;
   lifecycleUri = uri;
   lifecycleDocumentUri = documentUri;
   if (lifecycleTimer) return;
   lifecycleTimer = setInterval(() => {
     const currentUri = lifecycleUri;
     const currentDocumentUri = lifecycleDocumentUri;
-    if (!currentUri || !currentDocumentUri) return;
+    if (generation !== lifecycleGeneration || !currentUri || !currentDocumentUri) return;
     if (session && session.socket.readyState !== WebSocket.OPEN) return;
     const states = getActiveDartStates();
     if (connectedClient && !states.some((state: any) => state?.client === connectedClient)) {
@@ -373,11 +393,16 @@ function startLspLifecycleMonitor(uri: string, documentUri: string): void {
     if (connectedClient || lifecycleReconnect) return;
     if (!findReadyDartState(states)) return;
 
-    lifecycleReconnect = connectLspToDtd(currentUri, currentDocumentUri)
+    const task = connectLspToDtd(currentUri, currentDocumentUri, generation)
       .catch(error => {
-        console.warn("[Termux Runtime] Could not reconnect replacement Dart Analysis Server to DTD", error);
+        if (generation === lifecycleGeneration) {
+          console.warn("[Termux Runtime] Could not reconnect replacement Dart Analysis Server to DTD", error);
+        }
       })
-      .finally(() => { lifecycleReconnect = null; });
+      .finally(() => {
+        if (lifecycleReconnect === task) lifecycleReconnect = null;
+      });
+    lifecycleReconnect = task;
   }, LSP_LIFECYCLE_POLL_MS);
 }
 
@@ -397,9 +422,11 @@ function stopLspLifecycleMonitor(): void {
  * Analysis Server or a second LSP client.
  */
 export async function connectExistingDartLspToDtd(uri: string, documentUri: string): Promise<void> {
+  const generation = lifecycleGeneration;
   const validatedUri = validateDtdUri(uri);
-  await connectLspToDtd(validatedUri, documentUri);
-  startLspLifecycleMonitor(validatedUri, documentUri);
+  await connectLspToDtd(validatedUri, documentUri, generation);
+  assertLifecycleCurrent(generation);
+  startLspLifecycleMonitor(validatedUri, documentUri, generation);
 }
 
 export async function ensureSharedWidgetPreviewDtd(
@@ -408,11 +435,13 @@ export async function ensureSharedWidgetPreviewDtd(
   dartCommand: string | undefined,
   documentUri: string,
 ): Promise<string> {
+  const generation = lifecycleGeneration;
   const requestedDartCommand = dartCommand?.trim() || null;
   if (session && session.socket.readyState === WebSocket.OPEN &&
       session.dartCommand === requestedDartCommand) {
-    await connectLspToDtd(session.uri, documentUri);
-    startLspLifecycleMonitor(session.uri, documentUri);
+    await connectLspToDtd(session.uri, documentUri, generation);
+    assertLifecycleCurrent(generation);
+    startLspLifecycleMonitor(session.uri, documentUri, generation);
     return session.uri;
   }
   if (session && session.dartCommand !== requestedDartCommand && connectedClient) {
@@ -434,13 +463,15 @@ export async function ensureSharedWidgetPreviewDtd(
     const pending = starting;
     const pendingDartCommand = startingDartCommand;
     const current = await pending;
+    assertLifecycleCurrent(generation);
     if (pendingDartCommand !== requestedDartCommand) {
       // A concurrent preview request for another Flutter SDK must not inherit
       // the DTD process started for the first project's SDK.
       return ensureSharedWidgetPreviewDtd(client, cwd, dartCommand, documentUri);
     }
-    await connectLspToDtd(current.uri, documentUri);
-    startLspLifecycleMonitor(current.uri, documentUri);
+    await connectLspToDtd(current.uri, documentUri, generation);
+    assertLifecycleCurrent(generation);
+    startLspLifecycleMonitor(current.uri, documentUri, generation);
     return current.uri;
   }
   if (session) {
@@ -459,12 +490,17 @@ export async function ensureSharedWidgetPreviewDtd(
     startingDartCommand = undefined;
   });
   const current = await starting;
-  await connectLspToDtd(current.uri, documentUri);
-  startLspLifecycleMonitor(current.uri, documentUri);
+  assertLifecycleCurrent(generation);
+  await connectLspToDtd(current.uri, documentUri, generation);
+  assertLifecycleCurrent(generation);
+  startLspLifecycleMonitor(current.uri, documentUri, generation);
   return current.uri;
 }
 
 export async function disposeSharedWidgetPreviewDtd(): Promise<void> {
+  // Invalidate pending startup/preflight/reconnect continuations before waiting
+  // for process cleanup, so none can attach a replacement client to a dead DTD.
+  lifecycleGeneration++;
   stopLspLifecycleMonitor();
   if (starting) {
     try { await starting; } catch { /* failed startup already cleans up its PTY */ }
