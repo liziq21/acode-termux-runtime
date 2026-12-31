@@ -245,7 +245,27 @@ async function connectClientToDtd(
     // This request is the protocol-level equivalent of Dart-Code waiting for
     // LanguageClient State.Running. It cannot complete until the server has
     // processed LSP initialize/initialized and finished its initial analysis.
-    await runDtdPreflightRequest(client, "等待 Analysis Server 初始分析完成", "dart/workspace/analysis/complete", null);
+    // Analysis Server can accept LSP requests before its initial workspace
+    // analysis has completed. On slower Termux devices the first request may
+    // time out while the server is still busy; retry this idempotent barrier
+    // instead of forcing the user to restart Widget Preview manually.
+    let analysisComplete = false;
+    let lastAnalysisError: Error | null = null;
+    for (let attempt = 1; attempt <= 3; attempt++) {
+      try {
+        await runDtdPreflightRequest(client, "等待 Analysis Server 初始分析完成", "dart/workspace/analysis/complete", null);
+        analysisComplete = true;
+        break;
+      } catch (error) {
+        lastAnalysisError = error instanceof Error ? error : new Error(String(error));
+        if (!/timed out|timeout/i.test(lastAnalysisError.message) || attempt === 3) throw lastAnalysisError;
+        console.warn("[Widget Preview DTD] Initial analysis is still pending; retrying readiness barrier", {
+          attempt, nextAttempt: attempt + 1, error: lastAnalysisError.message,
+        });
+        await sleep(1500);
+      }
+    }
+    if (!analysisComplete) throw lastAnalysisError ?? new Error("Analysis Server 初始分析尚未完成。");
 
     // Flutter's WidgetPreviewDtdServices checks that this workspace method,
     // the per-document method, and workspace/analysis/complete are all
