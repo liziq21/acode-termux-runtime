@@ -1,6 +1,7 @@
 import { DstermClient, getDstermRuntimeOptions } from "./dstermClient";
 import { getTermuxPathForUri, isActiveDartEditorDocument } from "./termuxRuntime";
 import { getActiveWidgetPreviewProject } from "./projectInspector";
+import { connectExistingDartLspToDtd, disposeSharedWidgetPreviewDtd, ensureSharedWidgetPreviewDtd } from "./widgetPreviewDtd";
 
 type Logger = {
   info(scope: string, ...values: unknown[]): void;
@@ -32,12 +33,28 @@ function validateIntegrationUrl(value: string | undefined, label: string): strin
 }
 
 
+function validateDtdUrl(value: string | undefined): string | null {
+  if (!value?.trim()) return null;
+  let url: URL;
+  try { url = new URL(value.trim()); } catch { throw new Error("DTD URL 格式无效。"); }
+  if (!["ws:", "wss:"].includes(url.protocol) ||
+      !["127.0.0.1", "localhost", "[::1]"].includes(url.hostname) ||
+      url.username || url.password || url.hash) {
+    throw new Error("DTD URL 必须是本机 WebSocket 地址，且不能包含凭据或 fragment。");
+  }
+  return url.toString();
+}
+
+function shellQuote(value: string): string {
+  return "'" + value.replace(/'/g, "'\\''") + "'";
+}
+
 function buildStartCommand(options: WidgetPreviewIntegrationOptions): string {
   const args = ["flutter widget-preview start --machine --web-server"];
-  const dtdUrl = validateIntegrationUrl(options.dtdUrl, "DTD");
+  const dtdUrl = validateDtdUrl(options.dtdUrl);
   const devToolsUrl = validateIntegrationUrl(options.devToolsServerUri, "DevTools");
-  if (dtdUrl) args.push("--dtd-url", dtdUrl);
-  if (devToolsUrl) args.push("--devtools-server-address", devToolsUrl);
+  if (dtdUrl) args.push("--dtd-url", shellQuote(dtdUrl));
+  if (devToolsUrl) args.push("--devtools-server-address", shellQuote(devToolsUrl));
   return args.join(" ");
 }
 
@@ -252,7 +269,13 @@ export class FlutterWidgetPreview {
       if (!project) throw new Error("尚未发现当前文件所属的 Dart Package。请确认项目已添加到 Acode 工作区后重试。");
       if (project.kind !== "flutter") throw new Error("当前文件所属 Package 不是 Flutter 项目，无法启动 Widget Preview。");
       const cwd = project.workingDirectory;
-      const startCommand = buildStartCommand(this.integrationOptions());
+      const integrationOptions = this.integrationOptions();
+      const configuredDtdUrl = validateDtdUrl(integrationOptions.dtdUrl);
+      const dtdUrl = configuredDtdUrl ??
+        await ensureSharedWidgetPreviewDtd(client, cwd);
+      if (configuredDtdUrl) await connectExistingDartLspToDtd(configuredDtdUrl);
+      if (this.disposed || generation !== this.generation) return;
+      const startCommand = buildStartCommand({ ...integrationOptions, dtdUrl });
       const status = await client.getStatus();
       if (status.status !== "OK") throw new Error("DSTerm 当前不可用。");
       const pid = await client.createTerminal(120, 40, cwd);
@@ -446,6 +469,7 @@ export class FlutterWidgetPreview {
     this.themeObserver?.disconnect();
     this.themeObserver = undefined;
     void this.stop();
+    void disposeSharedWidgetPreviewDtd();
     try { this.apps.remove(SIDEBAR_ID); } catch { /* unloading */ }
   }
 }

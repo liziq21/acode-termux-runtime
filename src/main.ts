@@ -103,10 +103,15 @@ function handlePluginSettingChange(key: string, value: unknown): void {
         console.error("[Termux Runtime] Widget Preview integration URL must be a valid URL");
         return;
       }
-      if (!["http:", "https:"].includes(url.protocol) ||
+      const isDtd = key === "widgetPreviewDtdUrl";
+      const validProtocol = isDtd
+        ? ["ws:", "wss:"].includes(url.protocol)
+        : ["http:", "https:"].includes(url.protocol);
+      if (!validProtocol ||
           !["127.0.0.1", "localhost", "[::1]"].includes(url.hostname) ||
-          url.username || url.password || url.search || url.hash) {
-        console.error("[Termux Runtime] Widget Preview integration URLs must use an HTTP(S) loopback address without credentials, query, or fragment");
+          url.username || url.password || url.hash ||
+          (!isDtd && (url.search || (url.pathname !== "/" && url.pathname !== "")))) {
+        console.error("[Termux Runtime] Widget Preview DTD must be a loopback WebSocket URI; DevTools must be a loopback HTTP(S) origin");
         return;
       }
     }
@@ -223,7 +228,7 @@ function createPluginSettings(settings: PluginSettingsApi) {
       { key: "allowTokenLoggingRisk", text: "确认 DSTerm 服务端已脱敏请求 Header", info: "只有确认服务端不会记录 X-Dsterm-Loopback 的值后，才允许发送长期 Token。", checkbox: dstermSettings.allowTokenLoggingRisk, value: dstermSettings.allowTokenLoggingRisk, category: "安全" },
       { key: "allowUnauthenticated", text: "允许无 Token 的本机访问（不安全）", info: "仅在 DSTerm 未启用 Token 时使用；明确接受本机跨应用访问风险。", checkbox: dstermSettings.allowUnauthenticated, value: dstermSettings.allowUnauthenticated, category: "安全" },
       { key: "flutterIconInline", text: "Dart / Flutter 图标内联预览", info: "在 Icons.* 和 Symbols.* 引用后显示实际 Material 图标；使用项目 Flutter SDK 与 material_symbols_icons 字体。", checkbox: dstermSettings.flutterIconInline, value: dstermSettings.flutterIconInline, category: "Dart / Flutter" },
-      { key: "widgetPreviewDtdUrl", text: "Widget Preview · DTD 地址", info: "可选。传递给 Flutter Widget Preview 的 --dtd-url；仅接受本机 HTTP(S) 地址。需要已有 DTD 服务。", prompt: "DTD URL（留空禁用）", promptType: "url", value: dstermSettings.widgetPreviewDtdUrl, category: "Dart / Flutter" },
+      { key: "widgetPreviewDtdUrl", text: "Widget Preview · DTD 地址", info: "可选。传递给 Flutter Widget Preview 的 --dtd-url；仅接受本机 ws:// 或 wss:// loopback URI（保留路径和 authCode）。留空时插件自动启动 DTD 并连接现有 Dart LSP。", prompt: "DTD WebSocket URI（留空自动启动）", promptType: "url", value: dstermSettings.widgetPreviewDtdUrl, category: "Dart / Flutter" },
       { key: "widgetPreviewDevToolsUrl", text: "Widget Preview · DevTools 地址", info: "可选。传递给 Flutter Widget Preview 的 --devtools-server-address；仅接受本机 HTTP(S) 地址。需要已有 DevTools Server。", prompt: "DevTools Server URL（留空禁用）", promptType: "url", value: dstermSettings.widgetPreviewDevToolsUrl, category: "Dart / Flutter" },
       { key: "dartTestFileMappings", text: "Dart 测试文件映射规则", info: "JSON 对象：实现文件模式映射到一个或多个测试模式。支持 ${dir}、${name} 和前缀 **/；自定义规则会完全替换默认规则，使用 {} 可禁用映射。修改后立即生效。", prompt: "dart.testFileMappings JSON", promptType: "text", value: JSON.stringify(dartTestFileMappings), category: "Dart / Flutter" },
       { key: "terminalTheme", text: "终端配色", info: "优先读取 Termux 的 ~/.termux/colors.properties，匹配其中的背景、前景和 16 色 ANSI 色板；文件不存在时使用兼容的黑底配色。Acode 默认沿用 Acode 终端主题。", select: [["termux", "Termux 配色（读取 colors.properties）"], ["acode", "Acode 默认"]] as const, value: dstermSettings.terminalTheme, category: "Termux 终端" },
