@@ -132,6 +132,7 @@ export class FlutterWidgetPreview {
   private previewUrl: string | null = null;
   private outputBuffer = "";
   private outputTail = "";
+  private outputRenderFrame = 0;
   private themeObserver: MutationObserver | undefined;
 
   constructor(private readonly apps: SidebarAppsApi, private readonly logger: Logger, private readonly integrationOptions: IntegrationOptionsProvider = () => ({})) {
@@ -194,6 +195,9 @@ export class FlutterWidgetPreview {
     output.setAttribute("aria-label", "Widget Preview 启动日志");
     output.style.cssText = "display:none;max-height:180px;overflow:auto;overscroll-behavior:contain;white-space:pre-wrap;overflow-wrap:anywhere;word-break:break-word;margin:4px 0 0;padding:8px;border:1px solid var(--border-color, #8885);border-radius:4px;font:11px/1.45 monospace;user-select:text;-webkit-user-select:text;";
     outputDetails.append(outputSummary, output);
+    outputDetails.addEventListener("toggle", () => {
+      if (outputDetails.open) this.renderOutput();
+    });
     const frame = document.createElement("iframe");
     frame.title = "Flutter Widget Preview";
     frame.tabIndex = 0;
@@ -253,7 +257,7 @@ export class FlutterWidgetPreview {
   }
 
   private renderOutput(): void {
-    if (!this.outputView) return;
+    if (!this.outputView || !this.outputView.closest("details")?.open) return;
     const clean = this.outputTail
       .replace(/\x1b\]8;;[^\x07]*(?:\x07|\x1b\\)/g, "")
       .replace(/\x1b\][^\x07]*(?:\x07|\x1b\\)/g, "")
@@ -265,6 +269,20 @@ export class FlutterWidgetPreview {
     output.textContent = clean.trim();
     output.style.display = clean.trim() ? "block" : "none";
     if (wasAtBottom) output.scrollTop = output.scrollHeight;
+  }
+
+  private scheduleOutputRender(): void {
+    if (this.outputRenderFrame || !this.outputView?.closest("details")?.open) return;
+    this.outputRenderFrame = requestAnimationFrame(() => {
+      this.outputRenderFrame = 0;
+      this.renderOutput();
+    });
+  }
+
+  private cancelOutputRender(): void {
+    if (!this.outputRenderFrame) return;
+    cancelAnimationFrame(this.outputRenderFrame);
+    this.outputRenderFrame = 0;
   }
 
   private setBusy(busy: boolean): void {
@@ -519,7 +537,7 @@ export class FlutterWidgetPreview {
       });
     }
     this.outputTail = (this.outputTail + chunk).slice(-16_000);
-    this.renderOutput();
+    this.scheduleOutputRender();
     this.outputBuffer += chunk;
     if (this.outputBuffer.length > 128 * 1024) this.outputBuffer = this.outputBuffer.slice(-64 * 1024);
     const lines = this.outputBuffer.split(/\r\n|\n|\r/);
@@ -589,6 +607,7 @@ export class FlutterWidgetPreview {
 
   private fail(error: Error, generation: number): void {
     if (this.disposed || generation !== this.generation) return;
+    this.cancelOutputRender();
     if (this.startupTimer) clearTimeout(this.startupTimer);
     this.startupTimer = undefined;
     this.generation++;
@@ -604,6 +623,7 @@ export class FlutterWidgetPreview {
   }
 
   async stop(): Promise<void> {
+    this.cancelOutputRender();
     ++this.generation;
     this.starting = false;
     this.previewStarted = false;
@@ -650,6 +670,7 @@ export class FlutterWidgetPreview {
   }
 
   dispose(): void {
+    this.cancelOutputRender();
     this.disposed = true;
     this.themeObserver?.disconnect();
     this.themeObserver = undefined;
