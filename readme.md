@@ -144,9 +144,9 @@ The production migration was completed after DSTerm added the session-bound one-
 When **Inline Flutter icon previews** is enabled, recognized `Icons.name` and `Symbols.name` references receive a small glyph immediately after the reference. Hovering the glyph with a mouse or pen displays a larger preview together with its reference name, font family, and Unicode code point. The editor decoration does not replace or alter the Dart source text.
 
 
-## Flutter Widget Preview (0.1.193)
+## Flutter Widget Preview (0.1.195)
 
-The **Widget Preview** sidebar and **Flutter: Show Widget Preview** command delegate discovery, compilation, and rendering to Flutter's official `flutter widget-preview start --machine --web-server` CLI. The plugin uses the authenticated DSTerm PTY ticket flow, listens for Flutter's `widget_preview.started` and `widget_preview.initializing` events, embeds only an HTTP loopback preview URL, and cleans up the announced child process and PTY on stop/unload.
+The **Widget Preview** sidebar delegates discovery, compilation, and rendering to Flutter's official `flutter widget-preview start --machine --web-server` CLI. The sidebar entry uses an icon class confirmed in Acode's icon stylesheet and is checked against the live sidebar DOM. The plugin uses the authenticated DSTerm PTY ticket flow, listens for Flutter's `widget_preview.started` and `widget_preview.initializing` events, embeds only an HTTP loopback preview URL, and cleans up the announced child process and PTY on stop/unload.
 
 Open a Dart file in a Flutter project and select the **Widget Preview** sidebar. The view starts lazily and resolves the active package's Pub Workspace root (or package root) through the project inspector before launching Flutter. The iframe receives Acode theme parameters and theme-change messages. Flutter 3.47 or newer is required for the stable Widget Preview CLI.
 
