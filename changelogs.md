@@ -1,3 +1,10 @@
+## 0.1.203
+
+- Verify all three Flutter-required Analysis Server LSP methods before connecting Widget Preview to DTD, including the active document's `dart/textDocument/getFlutterWidgetPreviews` handler.
+- Keep the active document URI current when reconnecting a replacement Analysis Server to the shared DTD.
+- Serialize concurrent DTD startup requests so previews for different Flutter SDKs cannot accidentally share the first project's DTD process.
+- Clarify that `dart/connectToDtd` confirms the DTD connection but DTD Lsp service registration completes asynchronously; Flutter CLI waits for the SDK's `Lsp/initialized` event.
+
 ## 0.1.202
 
 - Start the managed Widget Preview DTD with the active Flutter project's bundled Dart executable when available, using DSTerm's PTY rather than the global Termux PATH Dart.
