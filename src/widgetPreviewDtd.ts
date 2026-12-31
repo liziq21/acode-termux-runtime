@@ -26,6 +26,7 @@ let connectedClient: object | null = null;
 let connectedUri: string | null = null;
 let lifecycleTimer: ReturnType<typeof setInterval> | null = null;
 let lifecycleReconnect: Promise<void> | null = null;
+let lifecycleUri: string | null = null;
 
 function sleep(ms: number): Promise<void> {
   return new Promise(resolve => setTimeout(resolve, ms));
@@ -244,11 +245,13 @@ async function connectLspToDtd(uri: string): Promise<void> {
  * the old Analysis Server client and creates a new one, reconnect the new
  * initialized client to the same DTD, matching Dart-Code's Running lifecycle.
  */
-function startLspLifecycleMonitor(): void {
+function startLspLifecycleMonitor(uri: string): void {
+  lifecycleUri = uri;
   if (lifecycleTimer) return;
   lifecycleTimer = setInterval(() => {
-    const current = session;
-    if (!current || current.socket.readyState !== WebSocket.OPEN) return;
+    const currentUri = lifecycleUri;
+    if (!currentUri) return;
+    if (session && session.socket.readyState !== WebSocket.OPEN) return;
     const states = getActiveDartStates();
     if (connectedClient && !states.some((state: any) => state?.client === connectedClient)) {
       connectedClient = null;
@@ -257,7 +260,7 @@ function startLspLifecycleMonitor(): void {
     if (connectedClient || lifecycleReconnect) return;
     if (!findReadyDartState(states)) return;
 
-    lifecycleReconnect = connectLspToDtd(current.uri)
+    lifecycleReconnect = connectLspToDtd(currentUri)
       .catch(error => {
         console.warn("[Termux Runtime] Could not reconnect replacement Dart Analysis Server to DTD", error);
       })
@@ -269,6 +272,7 @@ function stopLspLifecycleMonitor(): void {
   if (lifecycleTimer) clearInterval(lifecycleTimer);
   lifecycleTimer = null;
   lifecycleReconnect = null;
+  lifecycleUri = null;
   connectedClient = null;
   connectedUri = null;
 }
@@ -279,15 +283,19 @@ function stopLspLifecycleMonitor(): void {
  * Analysis Server or a second LSP client.
  */
 export async function connectExistingDartLspToDtd(uri: string): Promise<void> {
-  await connectLspToDtd(validateDtdUri(uri));
+  const validatedUri = validateDtdUri(uri);
+  await connectLspToDtd(validatedUri);
+  startLspLifecycleMonitor(validatedUri);
 }
 
 export async function ensureSharedWidgetPreviewDtd(client: DstermClient, cwd: string): Promise<string> {
   if (session && session.socket.readyState === WebSocket.OPEN) {
     await connectLspToDtd(session.uri);
+    startLspLifecycleMonitor(session.uri);
     return session.uri;
   }
   if (session) {
+    stopLspLifecycleMonitor();
     const stale = session;
     session = null;
     try { stale.socket.close(); } catch { /* already closed */ }
@@ -301,10 +309,12 @@ export async function ensureSharedWidgetPreviewDtd(client: DstermClient, cwd: st
   }
   const current = await starting;
   await connectLspToDtd(current.uri);
+  startLspLifecycleMonitor(current.uri);
   return current.uri;
 }
 
 export async function disposeSharedWidgetPreviewDtd(): Promise<void> {
+  stopLspLifecycleMonitor();
   if (starting) {
     try { await starting; } catch { /* failed startup already cleans up its PTY */ }
   }
