@@ -1,3 +1,8 @@
+## 0.1.232
+- Replace the timed `dart/workspace/analysis/complete` request with Dart-Code's Analyzer lifecycle semantics: observe raw `$/progress` / `$/analyzerStatus` notifications and resolve the shared initial-analysis barrier on the completion event.
+- Track current and next analysis completion, per-workspace lifecycle ownership, transport failure, and disposal; reset the lifecycle when Acode creates a replacement Analysis Server session.
+- Keep raw lifecycle events independent from the 300 ms UI progress debounce, so short initial-analysis events are never lost.
+
 ## 0.1.231
 - Fix initial Analysis Server readiness timing out on large Pub workspaces: increase the bounded analysis-complete request timeout to five minutes and retry once after a request timeout.
 - Keep concurrent CodeLens, Semantic Tokens, and Widget Preview callers on one shared readiness task, and restore the Acode LSP client's exact previous timeout after completion or failure.
