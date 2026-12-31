@@ -52,6 +52,7 @@ export function createDstermLspTransport(
     onShowMessageRequest?: (params: any) => Promise<any | null> | any | null;
     onClientCommand?: (command: string, args: unknown[]) => Promise<boolean> | boolean;
     mapServerResponse?: (method: string, result: unknown) => unknown;
+    onAnalysisStatusChange?: (isAnalyzing: boolean) => void;
   },
 ): DstermLspTransportHandle {
   const listeners = new Set<(message: string) => void>();
@@ -330,6 +331,24 @@ export function createDstermLspTransport(
       return;
     }
     let rpc = parseJsonRpc(message);
+    // Observe raw Analyzer lifecycle events before the independent UI debounce.
+    if (rpc?.method === "$/progress" &&
+        typeof rpc.params?.token === "string" &&
+        rpc.params.token.toUpperCase() === "ANALYZING" &&
+        (rpc.params.value?.kind === "begin" || rpc.params.value?.kind === "end")) {
+      try {
+        handlers?.onAnalysisStatusChange?.(rpc.params.value.kind === "begin");
+      } catch (error) {
+        console.error("[DSTerm LSP] Analysis lifecycle observer failed", error);
+      }
+    } else if (rpc?.method === "$/analyzerStatus" &&
+        typeof rpc.params?.isAnalyzing === "boolean") {
+      try {
+        handlers?.onAnalysisStatusChange?.(rpc.params.isAnalyzing);
+      } catch (error) {
+        console.error("[DSTerm LSP] Analysis lifecycle observer failed", error);
+      }
+    }
     // Acode may cancel a request while Analysis Server is still busy. Remove
     // it from diagnostics immediately so abandoned requests do not inflate
     // pending counts or make later health reports misleading.

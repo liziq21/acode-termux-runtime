@@ -392,7 +392,7 @@ export class FlutterWidgetPreview {
         configuredDtdUrl
           ? Promise.resolve(configuredDtdUrl)
           : ensureSharedWidgetPreviewDtd(client, cwd, projectDartCommand),
-        waitForActiveDartAnalysisComplete("Widget Preview"),
+        waitForActiveDartAnalysisComplete("Widget Preview", activePath),
       ]);
       if (this.disposed || generation !== this.generation) return;
       this.logger.info("widget-preview", "DTD and Analysis Server readiness prerequisites completed", {

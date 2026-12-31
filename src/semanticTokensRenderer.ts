@@ -1,4 +1,3 @@
-import { waitForDartAnalysisComplete } from "./dartAnalysisReadiness";
 /**
  * Dart Analysis Server Semantic Tokens renderer for Acode's shared CodeMirror 6.
  * Semantic marks augment Acode's native Dart grammar; they never replace a mode
@@ -8,6 +7,7 @@ type SemanticRendererOptions = {
   getActiveClients: () => any[];
   getDocumentUri: (view: any) => string | null;
   serverId?: string;
+  waitForAnalysisComplete: (client: any, uri: string, source: string) => Promise<void>;
 };
 type SemanticTokenLegend = { tokenTypes: string[]; tokenModifiers: string[] };
 
@@ -261,7 +261,7 @@ export function createTermuxSemanticTokensExtension(options: SemanticRendererOpt
         const snapshotRevision = this.revision;
         let shouldRetry = false;
         try {
-          await waitForDartAnalysisComplete(client, "Semantic Tokens");
+          await options.waitForAnalysisComplete(client, uri, "Semantic Tokens");
           if (this.destroyed || requestId !== this.requestId ||
               snapshotRevision !== this.revision ||
               options.getDocumentUri(this.editor) !== uri) return;

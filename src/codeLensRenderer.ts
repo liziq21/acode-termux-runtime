@@ -1,4 +1,3 @@
-import { waitForDartAnalysisComplete } from "./dartAnalysisReadiness";
 import { buildDartOutlineCodeLenses, isDartCodeTestFile } from "./dartCodeLensOutline";
 
 /**
@@ -20,6 +19,7 @@ type CodeLensOptions = {
   onCommandStart?: (title: string) => void;
   onCommandError?: (error: unknown) => void;
   serverId?: string;
+  waitForAnalysisComplete: (client: any, uri: string, source: string) => Promise<void>;
 };
 
 type LspCodeLens = {
@@ -337,7 +337,7 @@ export function createTermuxCodeLensExtension(options: CodeLensOptions): any {
         try {
           let items: LspCodeLens[] = [];
           if (provider) {
-            await waitForDartAnalysisComplete(client, "CodeLens");
+            await options.waitForAnalysisComplete(client, uri, "CodeLens");
             if (this.destroyed || requestId !== this.requestId ||
                 snapshotRevision !== this.revision ||
                 options.getDocumentUri(this.editor) !== uri) return;

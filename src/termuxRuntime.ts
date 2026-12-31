@@ -9,6 +9,7 @@ import { openDstermTerminal } from "./dstermTerminal";
 import { createTermuxClosingLabelsExtension } from "./closingLabelsRenderer";
 import { createTermuxFlutterUiGuidesExtension } from "./flutterUiGuidesRenderer";
 import { createTermuxSemanticTokensExtension } from "./semanticTokensRenderer";
+import { DartAnalysisLifecycle } from "./dartAnalysisLifecycle";
 import { waitForDartAnalysisComplete } from "./dartAnalysisReadiness";
 
 const TERMUX_RUNTIME_ID = "termux";
@@ -945,12 +946,14 @@ export function createTermuxRuntime(lsp: LspApi): Acode.LspRuntimeProvider {
           command,
         });
         let transportHandle: ReturnType<typeof createDstermLspTransport> | null = null;
+        const analysisLifecycle = new DartAnalysisLifecycle(rootPath, session.id);
         try {
           let sessionRestartRequested = false;
           const createdTransport = createDstermLspTransport(
             client,
             session,
             (lostSessionId, sessionError) => {
+              analysisLifecycle.fail(sessionError);
               if (sessionRestartRequested) return;
               sessionRestartRequested = true;
               const activeDocumentMatches = termuxDocument
@@ -1023,6 +1026,7 @@ export function createTermuxRuntime(lsp: LspApi): Acode.LspRuntimeProvider {
             },
             params => applyActiveDartWorkspaceEdit(params, lsp, rootPath, originalRoot),
             {
+              onAnalysisStatusChange: isAnalyzing => analysisLifecycle.setAnalyzing(isAnalyzing),
               workspaceConfiguration: {
                 dart: {
                   enableSnippets: true,
@@ -1068,6 +1072,7 @@ export function createTermuxRuntime(lsp: LspApi): Acode.LspRuntimeProvider {
           const dispose = async (): Promise<void> => {
             if (disposePromise) return disposePromise;
             const disposeStartedAt = performance.now();
+            analysisLifecycle.dispose();
             createdTransport.dispose();
             const operation = (async () => {
               try {
@@ -1103,6 +1108,7 @@ export function createTermuxRuntime(lsp: LspApi): Acode.LspRuntimeProvider {
         } catch (error) {
           // Stop reconnect retries before terminating the server-side process.
           transportHandle?.dispose();
+          analysisLifecycle.dispose();
           // The server process already exists at this point. If constructing
           // the connection descriptor fails, do not leak that process.
           await client.killLspSession(session.id).catch(cleanupError => {
@@ -1198,6 +1204,8 @@ export function registerTermuxDartServer(lsp: LspApi): void {
   const codeLensExtension = createTermuxCodeLensExtension({
     getActiveClients,
     getDocumentUri,
+    waitForAnalysisComplete: (client, uri, source) =>
+      waitForDartAnalysisComplete(client, source, getTermuxPathForUri(uri)),
     getLaunchTemplates,
     getOutline: uri => dartOutlineTracker.get(uri),
     waitForOutline: (uri, options) => dartOutlineTracker.waitForOutline(uri, options),
@@ -1345,6 +1353,8 @@ export function registerTermuxDartServer(lsp: LspApi): void {
   const semanticTokensExtension = createTermuxSemanticTokensExtension({
     getActiveClients,
     getDocumentUri,
+    waitForAnalysisComplete: (client, uri, source) =>
+      waitForDartAnalysisComplete(client, source, getTermuxPathForUri(uri)),
   });
   const closingLabelsExtension = createTermuxClosingLabelsExtension({
     getDocumentUri,
