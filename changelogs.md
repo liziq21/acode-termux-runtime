@@ -1,4 +1,6 @@
-## 0.1.198
+## 0.1.199
+
+- Fix the ANSI CSI intermediate-byte range so the scrollable log renderer passes TypeScript parsing.
 
 - Choose the newest initialized, connected Acode Dart LSP client when multiple matching client records are present; log the DTD request completion and number of matching clients for diagnosis.
 - Remove a stale Widget Preview sidebar registration before adding the current instance to prevent duplicate entries after interrupted plugin reloads.
