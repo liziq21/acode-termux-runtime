@@ -332,7 +332,7 @@ class AcodePlugin {
           dtdUrl: dstermSettings.widgetPreviewDtdUrl,
           devToolsServerUri: dstermSettings.widgetPreviewDevToolsUrl,
           startStrategy: dstermSettings.widgetPreviewStartStrategy,
-          connectToDtd: (uri: string) => connectTermuxDartLspToDtd(lsp, uri),
+          connectToDtd: (uri: string, filePath: string) => connectTermuxDartLspToDtd(lsp, uri, filePath),
           monitorDtdConnection: (uri: string, filePath: string) => monitorTermuxDartLspDtd(lsp, uri, error => logs.warn("widget-preview", "Dart Analysis Server DTD reconnection failed; will retry", error), filePath),
         }));
         logs.info("ui", "registered Flutter Widget Preview sidebar app", { id: "termux-widget-preview" });
