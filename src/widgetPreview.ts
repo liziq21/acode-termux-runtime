@@ -17,7 +17,7 @@ const START_TIMEOUT_MS = 90_000;
 
 type PreviewNotification = { event?: unknown; params?: Record<string, unknown> };
 
-export type WidgetPreviewIntegrationOptions = { dtdUrl?: string; devToolsServerUri?: string; flutterCommand?: string };
+export type WidgetPreviewIntegrationOptions = { dtdUrl?: string; devToolsServerUri?: string; flutterCommand?: string; startStrategy?: "startLazily" | "startEagerly" };
 type IntegrationOptionsProvider = () => WidgetPreviewIntegrationOptions;
 
 function validateIntegrationUrl(value: string | undefined, label: string): string | null {
@@ -165,6 +165,13 @@ export class FlutterWidgetPreview {
       throw new Error("Acode sidebarApps.add() returned, but the Widget Preview sidebar icon was not installed in the sidebar DOM.");
     }
     this.logger.info("widget-preview", "verified sidebar icon in Acode DOM", { id: SIDEBAR_ID });
+    if (this.integrationOptions().startStrategy === "startEagerly") {
+      // Match Dart-Code's opt-in eager startup. The default remains lazy so
+      // merely enabling the plugin does not spawn a Flutter Web build.
+      queueMicrotask(() => {
+        if (!this.disposed) void this.start();
+      });
+    }
   }
 
   private initializeView(container: HTMLElement): void {
@@ -312,6 +319,7 @@ export class FlutterWidgetPreview {
     const generation = ++this.generation;
     this.startupFailed = false;
     this.starting = true;
+    if (this.startButton) this.startButton.textContent = "启动中…";
     this.commandSent = false;
     this.flutterDebugWaitLogged = false;
     this.outputBuffer = "";
@@ -612,6 +620,7 @@ export class FlutterWidgetPreview {
     if (this.startupTimer) clearTimeout(this.startupTimer);
     this.startupTimer = undefined;
     this.previewStarted = true;
+    if (this.startButton) this.startButton.textContent = "重新启动";
     this.previewUrl = url;
     this.starting = false;
     if (this.frame) {
@@ -631,6 +640,7 @@ export class FlutterWidgetPreview {
     this.generation++;
     this.starting = false;
     this.startupFailed = true;
+    if (this.startButton) this.startButton.textContent = "重试启动";
     this.previewStarted = false;
     this.previewUrl = null;
     if (this.frame) { this.frame.src = "about:blank"; this.frame.hidden = true; }
@@ -644,6 +654,7 @@ export class FlutterWidgetPreview {
     this.cancelOutputRender();
     ++this.generation;
     this.starting = false;
+    if (this.startButton) this.startButton.textContent = "启动预览";
     this.previewStarted = false;
     this.previewUrl = null;
     if (this.startupTimer) clearTimeout(this.startupTimer);
