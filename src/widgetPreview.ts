@@ -18,7 +18,7 @@ const START_TIMEOUT_MS = 90_000;
 
 type PreviewNotification = { event?: unknown; params?: Record<string, unknown> };
 
-export type WidgetPreviewIntegrationOptions = { dtdUrl?: string; devToolsServerUri?: string; flutterCommand?: string; startStrategy?: "startLazily" | "startEagerly" };
+export type WidgetPreviewIntegrationOptions = { dtdUrl?: string; devToolsServerUri?: string; flutterCommand?: string; startStrategy?: "startLazily" | "startEagerly"; connectToDtd?: (uri: string) => Promise<void> };
 type IntegrationOptionsProvider = () => WidgetPreviewIntegrationOptions;
 
 function validateIntegrationUrl(value: string | undefined, label: string): string | null {
@@ -337,12 +337,9 @@ export class FlutterWidgetPreview {
       const projectDartCommand = project.flutterSdk
         ? project.flutterSdk.replace(/\/$/, "") + "/bin/cache/dart-sdk/bin/dart"
         : undefined;
-      // Match Dart-Code's lifecycle: DTD starts independently, and Flutter is
-      // launched only after its URI is available. On Termux, also wait for the
-      // existing Acode Analysis Server to finish its initial workspace scan;
-      // Flutter CLI otherwise times out after 30 seconds waiting for DTD's LSP
-      // service registration while a large workspace is still being analyzed.
-      // Flutter CLI remains the sole owner of dart/connectToDtd.
+      // Match Dart-Code: Acode's LSP client connects Analysis Server to the
+      // editor-owned DTD. Flutter CLI cannot issue that LSP request; it only
+      // waits for DTD's Lsp/initialized event before querying widget previews.
       const prerequisitesStartedAt = Date.now();
       this.setStatus("正在等待 Dart Analysis Server 完成首次分析；DTD 正在并行启动…");
       const [dtdUrl] = await Promise.all([
@@ -356,6 +353,11 @@ export class FlutterWidgetPreview {
         elapsedMs: Date.now() - prerequisitesStartedAt,
         dtdSource: configuredDtdUrl ? "configured" : "managed-process",
       });
+      if (!configuredDtdUrl) {
+        if (!integrationOptions.connectToDtd) throw new Error("Acode Dart LSP to DTD connector is unavailable; refusing to launch Flutter before Lsp service registration.");
+        await integrationOptions.connectToDtd(dtdUrl);
+      }
+      if (this.disposed || generation !== this.generation) return;
       const flutterCommand = project.flutterSdk
         ? project.flutterSdk.replace(/\/$/, "") + "/bin/flutter"
         : integrationOptions.flutterCommand;

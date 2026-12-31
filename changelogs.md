@@ -1,3 +1,7 @@
+## 0.1.226
+- Connect the existing Acode Dart Analysis Server to the editor-owned DTD with dart/connectToDtd before launching Flutter Widget Preview. Flutter CLI cannot initiate this LSP request; it only waits for the DTD Lsp/initialized event.
+- Follow Dart-Code ownership: Acode initiates and deduplicates the LSP-to-DTD handshake; Flutter CLI owns preview discovery and the web server.
+
 ## 0.1.225
 - Wait for Acode's initialized Dart LSP client and initial workspace analysis before launching Flutter Widget Preview, while starting the independent DTD process in parallel; this prevents Flutter's 30-second LSP service-registration timeout from racing large workspace analysis.
 - Configure the LSP client's initial request timeout to cover large-workspace analysis, then restore the normal 30-second timeout after the one-time analysis-complete barrier.

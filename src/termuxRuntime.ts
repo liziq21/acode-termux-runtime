@@ -1443,6 +1443,29 @@ export function registerTermuxDartServer(lsp: LspApi): void {
   }
 }
 
+// Match Dart-Code: the editor-side LSP client connects Analysis Server to DTD.
+// Flutter CLI is separate and only waits for DTD's Lsp/initialized event.
+const connectedDtdByClient = new WeakMap<object, string>();
+
+export async function connectTermuxDartLspToDtd(lsp: LspApi, dtdUri: string): Promise<void> {
+  const manager = (lsp as any)?.clientManager;
+  if (typeof manager?.getActiveClients !== "function") throw new Error("Acode clientManager.getActiveClients() is unavailable.");
+  const states = manager.getActiveClients().filter((state: any) =>
+    String(state?.server?.id ?? "").toLowerCase() === DART_SERVER_ID &&
+    state?.client?.connected === true && typeof state?.client?.sendRequest === "function"
+  );
+  if (!states.length) throw new Error("No initialized Acode Dart LSP client is available to connect to DTD.");
+  const state = states[states.length - 1];
+  const client = state.client as object & { sendRequest(method: string, params: unknown): Promise<unknown> };
+  if (connectedDtdByClient.get(client) === dtdUri) return;
+  await client.sendRequest("dart/connectToDtd", { uri: dtdUri });
+  connectedDtdByClient.set(client, dtdUri);
+  console.info("[Termux Runtime] Connected Dart Analysis Server to Widget Preview DTD", {
+    serverId: state.server?.id ?? DART_SERVER_ID,
+    dstermSessionId: state.transport?.getDstermSessionId?.() ?? state.transport?.dstermSessionId ?? null,
+  });
+}
+
 async function disposeActiveDartClients(lsp: LspApi): Promise<number> {
   const clientManager = (lsp as any)?.clientManager;
   if (typeof clientManager?.getActiveClients !== "function") {

@@ -3,7 +3,7 @@ import { createDebugConsole } from "./debugConsole";
 import { startProjectInspector } from "./projectInspector";
 import { startFlutterIcons, setFlutterIconsInlineEnabled } from "./flutterIcons";
 import { registerDartFormatter } from "./dartFormatter";
-import { getTermuxPathForUri, isActiveDartEditorDocument, registerTermuxDartServer, restartTermuxDartLsp, restartTermuxDartLspWhenReady, setRuntimeUi, unregisterTermuxDartServer } from "./termuxRuntime";
+import { connectTermuxDartLspToDtd, getTermuxPathForUri, isActiveDartEditorDocument, registerTermuxDartServer, restartTermuxDartLsp, restartTermuxDartLspWhenReady, setRuntimeUi, unregisterTermuxDartServer } from "./termuxRuntime";
 import { getDstermStoredToken, hasDstermSecretStorage, initializeDstermSecretStorage, setDstermRuntimeOptions } from "./dstermClient";
 import { openDstermTerminal, stopAllDstermTerminals } from "./dstermTerminal";
 import { registerCodeActionsCommand } from "./codeActionsShortcut";
@@ -332,6 +332,7 @@ class AcodePlugin {
           dtdUrl: dstermSettings.widgetPreviewDtdUrl,
           devToolsServerUri: dstermSettings.widgetPreviewDevToolsUrl,
           startStrategy: dstermSettings.widgetPreviewStartStrategy,
+          connectToDtd: (uri: string) => connectTermuxDartLspToDtd(lsp, uri),
         }));
         logs.info("ui", "registered Flutter Widget Preview sidebar app", { id: "termux-widget-preview" });
       } catch (error) {
