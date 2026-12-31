@@ -3,6 +3,7 @@ import { getTermuxPathForUri, isActiveDartEditorDocument } from "./termuxRuntime
 import { getActiveWidgetPreviewProject } from "./projectInspector";
 import { waitForActiveDartLspReady } from "./dartAnalysisReadiness";
 import { disposeSharedWidgetPreviewDtd, ensureSharedWidgetPreviewDtd } from "./widgetPreviewDtd";
+import { WidgetPreviewBesideView } from "./widgetPreviewBeside";
 
 type Logger = {
   info(scope: string, ...values: unknown[]): void;
@@ -63,7 +64,7 @@ function describeStartupError(error: unknown): { message: string; details: strin
 
 type PreviewNotification = { event?: unknown; params?: Record<string, unknown> };
 
-export type WidgetPreviewIntegrationOptions = { dtdUrl?: string; devToolsServerUri?: string; flutterCommand?: string; startStrategy?: "startLazily" | "startEagerly"; connectToDtd?: (uri: string, filePath: string) => Promise<void>; monitorDtdConnection?: (uri: string, filePath: string) => () => void };
+export type WidgetPreviewIntegrationOptions = { dtdUrl?: string; devToolsServerUri?: string; flutterCommand?: string; startStrategy?: "startLazily" | "startEagerly"; location?: "sidebar" | "beside"; connectToDtd?: (uri: string, filePath: string) => Promise<void>; monitorDtdConnection?: (uri: string, filePath: string) => () => void };
 type IntegrationOptionsProvider = () => WidgetPreviewIntegrationOptions;
 
 function validateIntegrationUrl(value: string | undefined, label: string): string | null {
@@ -175,6 +176,9 @@ export class FlutterWidgetPreview {
   /** Serialize teardown with subsequent retries so old process groups cannot overlap a new session. */
   private cleanupPromise: Promise<void> | null = null;
   private commands: CommandsApi | undefined;
+  private readonly besideView = new WidgetPreviewBesideView();
+  private previewReadyPromise: Promise<string | null> | null = null;
+  private resolvePreviewReady: ((url: string | null) => void) | undefined;
 
   constructor(private readonly apps: SidebarAppsApi, private readonly logger: Logger, private readonly integrationOptions: IntegrationOptionsProvider = () => ({})) {
     if (typeof this.apps?.add !== "function" || typeof this.apps?.remove !== "function") {
@@ -190,6 +194,10 @@ export class FlutterWidgetPreview {
     this.apps.add("remove_red_eyevisibility", SIDEBAR_ID, "Widget Preview",
       container => this.initializeView(container), false,
       container => {
+        if (this.integrationOptions().location === "beside") {
+          void this.showBeside();
+          return;
+        }
         if (!this.previewStarted && !this.starting) {
           if (isActiveDartEditorDocument()) void this.start();
           else this.setStatus("打开 Flutter 项目中的 Dart 文件后，Widget Preview 将自动启动。");
@@ -232,6 +240,10 @@ export class FlutterWidgetPreview {
   }
 
   private show(): boolean {
+    if (this.integrationOptions().location === "beside") {
+      void this.showBeside();
+      return true;
+    }
     const selector = '#sidebar .app-icons-container [data-action="sidebar-app"][data-id="' + SIDEBAR_ID + '"]';
     const icon = document.querySelector<HTMLElement>(selector);
     if (!icon) {
@@ -240,6 +252,26 @@ export class FlutterWidgetPreview {
     }
     icon.click();
     return true;
+  }
+
+  private async showBeside(): Promise<boolean> {
+    if (this.disposed) return false;
+    let url = this.previewUrl;
+    if (!url) {
+      if (!this.starting && !this.previewStarted) await this.start();
+      const ready = this.previewReadyPromise;
+      if (!ready) return false;
+      url = await ready;
+    }
+    if (!url || this.disposed) return false;
+    try {
+      await this.besideView.show(themedPreviewUrl(url));
+      return true;
+    } catch (error) {
+      this.logger.warn("widget-preview", "could not open the native Beside preview pane", error);
+      this.setStatus("无法打开 Beside 预览：" + (error instanceof Error ? error.message : String(error)));
+      return false;
+    }
   }
 
   private initializeView(container: HTMLElement): void {
@@ -304,6 +336,7 @@ export class FlutterWidgetPreview {
       try {
         const target = new URL(this.previewUrl);
         const theme = readPreviewTheme();
+        this.besideView.updateTheme(theme);
         this.frame.contentWindow.postMessage({
           method: "editor.themeChanged",
           params: { kind: "themeChanged", theme: {
@@ -389,6 +422,7 @@ export class FlutterWidgetPreview {
 
     const generation = ++this.generation;
     this.starting = true;
+    this.previewReadyPromise = new Promise(resolve => { this.resolvePreviewReady = resolve; });
     // A failed or manually stopped session may still be terminating its
     // process group. Do not create a replacement until that ownership cleanup
     // has completed; a newer stop/dispose invalidates this pending start.
@@ -696,6 +730,8 @@ export class FlutterWidgetPreview {
   private showPreview(url: string, generation: number): void {
     if (this.disposed || generation !== this.generation) return;
     this.previewStarted = true;
+    this.resolvePreviewReady?.(url);
+    this.resolvePreviewReady = undefined;
     if (this.startButton) this.startButton.textContent = "重新启动";
     this.previewUrl = url;
     this.starting = false;
@@ -717,6 +753,9 @@ export class FlutterWidgetPreview {
     if (this.startButton) this.startButton.textContent = "重试启动";
     this.previewStarted = false;
     this.previewUrl = null;
+    this.resolvePreviewReady?.(null);
+    this.resolvePreviewReady = undefined;
+    this.previewReadyPromise = null;
     if (this.frame) { this.frame.src = "about:blank"; this.frame.hidden = true; }
     this.setBusy(false);
     this.setStatus("预览启动失败：" + error.message);
@@ -742,6 +781,9 @@ export class FlutterWidgetPreview {
     if (this.startButton) this.startButton.textContent = "启动预览";
     this.previewStarted = false;
     this.previewUrl = null;
+    this.resolvePreviewReady?.(null);
+    this.resolvePreviewReady = undefined;
+    this.previewReadyPromise = null;
     if (this.frame) {
       this.frame.src = "about:blank";
       this.frame.hidden = true;
@@ -807,6 +849,7 @@ export class FlutterWidgetPreview {
     // Fire-and-forget cleanup allowed hot reload to race a replacement DTD
     // connection against the previous Analysis Server disconnect.
     const dtdCleanup = disposeSharedWidgetPreviewDtd();
+    this.besideView.dispose();
     await this.stop();
     await dtdCleanup;
     if (this.commands) {
