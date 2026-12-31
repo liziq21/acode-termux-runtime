@@ -1,3 +1,9 @@
+## 0.1.206
+
+- Add per-stage Widget Preview DTD/LSP handshake diagnostics, including method names and elapsed times without logging document URIs or DTD credentials.
+- Track outstanding Acode-to-Analysis-Server requests over the shared DSTerm LSP transport; report overdue methods, queue state, and response latency without logging request parameters or identifiers.
+- Record when Flutter Web Server reaches its Debug Service connection wait so Widget Preview startup failures can be distinguished from earlier DTD handshake failures.
+
 ## 0.1.205
 
 - Resolve the Analysis Server's bundled Dart SDK from `package_config.json` when available, but also search the active document's ancestor directories for `.fvm/flutter_sdk`, `.flutter`, and `vendor/flutter` when package configuration has not been generated.
