@@ -119,6 +119,8 @@ export class FlutterWidgetPreview {
   private terminalPid: number | undefined;
   private previewProcessPid: number | undefined;
   private socket: WebSocket | undefined;
+  private reconnectingSocket: Promise<void> | null = null;
+  private currentStartCommand = "";
   private startupTimer: ReturnType<typeof setTimeout> | undefined;
   private disposed = false;
   private starting = false;
@@ -317,6 +319,7 @@ export class FlutterWidgetPreview {
         ? project.flutterSdk.replace(/\/$/, "") + "/bin/flutter"
         : integrationOptions.flutterCommand;
       const startCommand = buildStartCommand({ ...integrationOptions, dtdUrl, flutterCommand });
+      this.currentStartCommand = startCommand;
       const status = await client.getStatus();
       if (status.status !== "OK") throw new Error("DSTerm 当前不可用。");
       const pid = await client.createTerminal(120, 40, cwd);
@@ -349,37 +352,7 @@ export class FlutterWidgetPreview {
         }, { once: true });
       });
 
-      socket.addEventListener("message", event => {
-        if (this.disposed || generation !== this.generation) return;
-        if (typeof event.data === "string") {
-          let control: Record<string, unknown> | undefined;
-          try { control = JSON.parse(event.data) as Record<string, unknown>; } catch { /* PTY text */ }
-          if (control?.type === "command_exit") {
-            if (!this.commandSent) {
-              this.commandSent = true;
-              socket.send(new TextEncoder().encode(startCommand + "\r"));
-              this.setStatus("Flutter Widget Preview 正在编译并启动…");
-            } else {
-              this.fail(new Error(this.outputTail.trim() || "Flutter Widget Preview 进程已退出。"), generation);
-            }
-            return;
-          }
-          if (control?.type === "exit") {
-            this.fail(new Error("Termux 预览终端已退出。"), generation);
-            return;
-          }
-          this.consumeOutput(event.data, generation);
-        } else if (event.data instanceof ArrayBuffer) {
-          this.consumeOutput(new TextDecoder().decode(event.data), generation);
-        } else if (event.data instanceof Blob) {
-          void event.data.text().then(text => this.consumeOutput(text, generation));
-        }
-      });
-      socket.addEventListener("close", () => {
-        if (!this.disposed && generation === this.generation) {
-          this.fail(new Error(this.previewStarted ? "Flutter Widget Preview 连接已关闭。" : "Termux 预览连接意外关闭。"), generation);
-        }
-      });
+      this.attachSocketListeners(socket, generation);
       this.startupTimer = setTimeout(() => {
         if (this.previewStarted) return;
         const phase = this.commandSent
@@ -395,6 +368,116 @@ export class FlutterWidgetPreview {
     } catch (error) {
       this.fail(error instanceof Error ? error : new Error(String(error)), generation);
     }
+  }
+
+  private attachSocketListeners(socket: WebSocket, generation: number): void {
+    socket.addEventListener("message", event => this.handleSocketMessage(event, socket, generation));
+    socket.addEventListener("close", () => {
+      if (this.disposed || generation !== this.generation || this.socket !== socket) return;
+      void this.reconnectTerminalSocket(socket, generation);
+    });
+  }
+
+  private handleSocketMessage(event: MessageEvent, socket: WebSocket, generation: number): void {
+    if (this.disposed || generation !== this.generation || this.socket !== socket) return;
+    if (typeof event.data === "string") {
+      let control: Record<string, unknown> | undefined;
+      try { control = JSON.parse(event.data) as Record<string, unknown>; } catch { /* PTY text */ }
+      if (control?.type === "command_exit") {
+        if (!this.commandSent) {
+          this.commandSent = true;
+          socket.send(new TextEncoder().encode(this.currentStartCommand + "\r"));
+          this.setStatus("Flutter Widget Preview 正在编译并启动…");
+        } else {
+          this.fail(new Error(this.outputTail.trim() || "Flutter Widget Preview 进程已退出。"), generation);
+        }
+        return;
+      }
+      if (control?.type === "exit") {
+        this.fail(new Error("Termux 预览终端已退出。"), generation);
+        return;
+      }
+      this.consumeOutput(event.data, generation);
+    } else if (event.data instanceof ArrayBuffer) {
+      this.consumeOutput(new TextDecoder().decode(event.data), generation);
+    } else if (event.data instanceof Blob) {
+      void event.data.text().then(text => this.consumeOutput(text, generation));
+    }
+  }
+
+  private async reconnectTerminalSocket(closedSocket: WebSocket, generation: number): Promise<void> {
+    if (this.reconnectingSocket) return this.reconnectingSocket;
+    const task = (async () => {
+      const pid = this.terminalPid;
+      const client = this.client;
+      if (pid === undefined || !client) {
+        this.fail(new Error("DSTerm 预览连接已关闭，且没有可恢复的 PTY 会话。"), generation);
+        return;
+      }
+      const delays = [500, 1500, 3000];
+      let lastError: Error = new Error("DSTerm terminal WebSocket closed.");
+      for (let attempt = 0; attempt < delays.length; attempt++) {
+        if (this.disposed || generation !== this.generation || this.socket !== closedSocket) return;
+        this.setStatus("DSTerm 预览连接中断，正在恢复终端连接（" + (attempt + 1) + "/3）…");
+        await new Promise(resolve => setTimeout(resolve, delays[attempt]));
+        if (this.disposed || generation !== this.generation || this.socket !== closedSocket) return;
+        let candidate: WebSocket | undefined;
+        try {
+          const ticket = await client.createTerminalTicket(pid);
+          const endpoint = new URL(client.baseUrl);
+          endpoint.protocol = "ws:";
+          endpoint.pathname = "/terminals/" + pid;
+          endpoint.search = "?ticket=" + encodeURIComponent(ticket);
+          candidate = new WebSocket(endpoint.toString());
+          candidate.binaryType = "arraybuffer";
+          await new Promise<void>((resolve, reject) => {
+            let settled = false;
+            const timer = setTimeout(() => finish(new Error("重连 DSTerm 预览 WebSocket 超时。")), 8000);
+            const finish = (error?: Error) => {
+              if (settled) return;
+              settled = true;
+              clearTimeout(timer);
+              candidate?.removeEventListener("open", onOpen);
+              candidate?.removeEventListener("error", onError);
+              candidate?.removeEventListener("close", onClose);
+              if (error) reject(error);
+              else resolve();
+            };
+            const onOpen = () => finish();
+            const onError = () => finish(new Error("DSTerm 预览 WebSocket 重连失败。"));
+            const onClose = () => finish(new Error("DSTerm PTY 在 WebSocket 重连期间已关闭。"));
+            candidate!.addEventListener("open", onOpen, { once: true });
+            candidate!.addEventListener("error", onError, { once: true });
+            candidate!.addEventListener("close", onClose, { once: true });
+          });
+          if (this.disposed || generation !== this.generation || this.socket !== closedSocket) {
+            candidate.close(1000, "stale-preview-reconnect");
+            return;
+          }
+          this.socket = candidate;
+          this.attachSocketListeners(candidate, generation);
+          this.logger.warn("widget-preview", "reconnected to existing DSTerm preview PTY", {
+            pid, attempt: attempt + 1, previewStarted: this.previewStarted,
+          });
+          this.setStatus(this.previewStarted
+            ? "预览服务仍在运行，DSTerm 终端连接已恢复。"
+            : "DSTerm 终端连接已恢复，Flutter Widget Preview 继续启动…");
+          return;
+        } catch (error) {
+          lastError = error instanceof Error ? error : new Error(String(error));
+          try { candidate?.close(1000, "preview-reconnect-failed"); } catch { /* already closed */ }
+          this.logger.warn("widget-preview", "DSTerm preview PTY reconnect attempt failed", {
+            pid, attempt: attempt + 1, error: lastError.message,
+          });
+        }
+      }
+      if (!this.disposed && generation === this.generation && this.socket === closedSocket) {
+        this.fail(new Error("Termux 预览连接意外关闭，无法恢复现有 PTY 会话：" + lastError.message), generation);
+      }
+    })();
+    this.reconnectingSocket = task;
+    try { await task; }
+    finally { if (this.reconnectingSocket === task) this.reconnectingSocket = null; }
   }
 
   private consumeOutput(chunk: string, generation: number): void {
