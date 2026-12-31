@@ -198,7 +198,13 @@ export class FlutterWidgetPreview {
           void this.showBeside();
           return;
         }
-        if (!this.previewStarted && !this.starting) {
+        this.besideView.close();
+        if (this.previewUrl && this.frame) {
+          this.frame.src = themedPreviewUrl(this.previewUrl);
+          this.frame.hidden = false;
+          this.setStatus("预览服务已启动：" + this.previewUrl);
+          this.setBusy(true);
+        } else if (!this.previewStarted && !this.starting) {
           if (isActiveDartEditorDocument()) void this.start();
           else this.setStatus("打开 Flutter 项目中的 Dart 文件后，Widget Preview 将自动启动。");
         }
@@ -244,6 +250,7 @@ export class FlutterWidgetPreview {
       void this.showBeside();
       return true;
     }
+    this.besideView.close();
     const selector = '#sidebar .app-icons-container [data-action="sidebar-app"][data-id="' + SIDEBAR_ID + '"]';
     const icon = document.querySelector<HTMLElement>(selector);
     if (!icon) {
@@ -256,6 +263,10 @@ export class FlutterWidgetPreview {
 
   private async showBeside(): Promise<boolean> {
     if (this.disposed) return false;
+    if (this.frame) {
+      this.frame.src = "about:blank";
+      this.frame.hidden = true;
+    }
     let url = this.previewUrl;
     if (!url) {
       if (!this.starting && !this.previewStarted) await this.start();
@@ -348,9 +359,14 @@ export class FlutterWidgetPreview {
     this.themeObserver?.disconnect();
     this.themeObserver = themeObserver;
     if (this.previewUrl) {
-      frame.src = themedPreviewUrl(this.previewUrl);
-      frame.hidden = false;
-      status.textContent = "预览服务已启动：" + this.previewUrl;
+      if (this.integrationOptions().location === "beside") {
+        frame.hidden = true;
+        status.textContent = "预览服务已启动；请在编辑器旁查看预览。";
+      } else {
+        frame.src = themedPreviewUrl(this.previewUrl);
+        frame.hidden = false;
+        status.textContent = "预览服务已启动：" + this.previewUrl;
+      }
       this.setBusy(true);
     } else if (this.starting) {
       status.textContent = "Flutter Widget Preview 正在启动…";
@@ -732,8 +748,13 @@ export class FlutterWidgetPreview {
     this.previewUrl = url;
     this.starting = false;
     if (this.frame) {
-      this.frame.src = themedPreviewUrl(url);
-      this.frame.hidden = false;
+      if (this.integrationOptions().location === "beside") {
+        this.frame.src = "about:blank";
+        this.frame.hidden = true;
+      } else {
+        this.frame.src = themedPreviewUrl(url);
+        this.frame.hidden = false;
+      }
     }
     this.besideView.update(themedPreviewUrl(url));
     if (this.startButton) this.startButton.disabled = false;
