@@ -98,6 +98,12 @@ Widget Preview follows Dart-Code's process ownership boundary: DTD is started as
 
 A Termux-specific readiness barrier runs before Flutter CLI startup. It obtains Acode's initialized `dart-termux` ClientState through `clientManager.getActiveClients()` and awaits `dart/workspace/analysis/complete`. This avoids overlapping Flutter CLI's fixed 30-second DTD LSP-service registration window with the potentially much longer initial analysis of a large workspace. DTD startup and the analysis barrier run concurrently. The Acode LSP client's `timeout` is temporarily raised to 180 seconds for this one-time initial-analysis request, then restored to 30 seconds for ordinary editor requests.
 
+## Widget Preview Flutter SDK identity — 0.1.235
+
+The Flutter package entry in `.dart_tool/package_config.json` is the authoritative SDK identity for a Flutter package. Resolve its `rootUri` together with `packageUri` (normally `lib/`) to obtain the Flutter SDK root; do not infer the SDK solely by stripping a suffix from `rootUri`. The project inspector, icon metadata loader, and Analysis Server runtime now share the same resolver. This prevents a multi-package Pub Workspace from falling back to a global standalone `dart` executable while Flutter CLI is launched from a different Flutter SDK. Widget Preview's DTD LSP handlers are SDK-provided, so the Analysis Server must come from the Flutter SDK that owns the active package.
+
+A successful `dart/connectToDtd` response only confirms the Analysis Server's DTD connection. Dart SDK registers LSP services asynchronously after LSP initialization and then posts `Lsp/initialized`; Flutter CLI checks the required Widget Preview service methods and waits for that event. The plugin must not equate the request response with completed service registration.
+
 ## Widget Preview DTD registration and LSP reuse — 0.1.203
 
 The plugin reuses the Acode-native Dart LanguageClient backed by DSTerm; it does not create another Analysis Server or run Dart/Flutter commands in Acode's Alpine environment. The same client is used by the Dart formatter (`textDocument/formatting`), Dart navigation commands, Dart test navigation, and the registered CodeLens, Inlay Hints, Semantic Tokens, Closing Labels, and Flutter UI Guides extensions. Widget Preview uses that same client to connect the existing Analysis Server to the DTD started through a DSTerm PTY.
