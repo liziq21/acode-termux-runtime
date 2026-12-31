@@ -235,7 +235,7 @@ function describeLspError(error: unknown): string {
 }
 
 function safeJson(value: unknown): string {
-  try { return JSON.stringify(value); } catch { return String(value); }
+  try { return JSON.stringify(value) ?? String(value); } catch { return String(value); }
 }
 
 async function runDtdPreflightRequest(
