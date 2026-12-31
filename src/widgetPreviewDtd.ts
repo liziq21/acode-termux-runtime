@@ -214,8 +214,13 @@ async function connectClientToDtd(
       uri: documentUri,
     });
 
-    // Only connect after the LSP lifecycle barrier and all required preview-handler probes.
-    // The server then registers its available, untrusted LSP handlers with DTD.
+    // Only connect after the LSP lifecycle barrier and all three Flutter-required
+    // handlers have been verified on this exact Analysis Server.
+    // IMPORTANT: the SDK's connectToDtd handler returns after the DTD socket is
+    // connected; DtdServices schedules Lsp registration asynchronously from
+    // server.lspInitialized and posts Lsp/initialized only after registration.
+    // Flutter CLI remains the authority that waits for that DTD event; do not
+    // interpret this request's response as proof that DTD registration finished.
     await client.request!("dart/connectToDtd", {
       uri,
       registerExperimentalHandlers: false,
