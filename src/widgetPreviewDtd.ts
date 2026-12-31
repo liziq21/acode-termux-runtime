@@ -9,9 +9,10 @@ type DtdSession = {
 
 const DART_SERVER_ID = "dart-termux";
 const DTD_START_TIMEOUT_MS = 20_000;
+const LSP_READY_TIMEOUT_MS = 25_000;
+
 let session: DtdSession | null = null;
 let starting: Promise<DtdSession> | null = null;
-const connectedClients = new WeakMap<object, string>();
 
 function sleep(ms: number): Promise<void> {
   return new Promise(resolve => setTimeout(resolve, ms));
@@ -66,7 +67,7 @@ async function startDtd(client: DstermClient, cwd: string): Promise<DtdSession> 
           try { control = JSON.parse(event.data) as Record<string, unknown>; } catch { /* terminal text */ }
           if (control?.type === "command_exit" && !commandSent) {
             commandSent = true;
-            socket!.send(new TextEncoder().encode("dart tooling-daemon --machine\r"));
+            socket!.send(new TextEncoder().encode("dart tooling-daemon --machine\\r"));
             return;
           }
           if (control?.type === "exit") {
@@ -79,34 +80,28 @@ async function startDtd(client: DstermClient, cwd: string): Promise<DtdSession> 
         } else if (event.data instanceof Blob) {
           void event.data.text().then(text => {
             buffer += text;
-            if (buffer.length > 32_768) buffer = buffer.slice(-16_384);
-            const match = buffer.match(/\{[^\r\n]*"tooling_daemon_details"[^\r\n]*\}/);
-            if (match) {
-              try {
-                const payload = JSON.parse(match[0]) as { tooling_daemon_details?: { uri?: unknown } };
-                finish(undefined, validateDtdUri(payload.tooling_daemon_details?.uri));
-              } catch (error) {
-                finish(error instanceof Error ? error : new Error(String(error)));
-              }
-            }
+            parseDtdOutput();
           });
+          return;
         }
+        parseDtdOutput();
+      };
+      const parseDtdOutput = () => {
         if (buffer.length > 32_768) buffer = buffer.slice(-16_384);
-        const match = buffer.match(/\{[^\r\n]*"tooling_daemon_details"[^\r\n]*\}/);
-        if (match) {
-          try {
-            const payload = JSON.parse(match[0]) as { tooling_daemon_details?: { uri?: unknown } };
-            finish(undefined, validateDtdUri(payload.tooling_daemon_details?.uri));
-          } catch (error) {
-            finish(error instanceof Error ? error : new Error(String(error)));
-          }
+        const match = buffer.match(/\\{[^\\r\\n]*"tooling_daemon_details"[^\\r\\n]*\\}/);
+        if (!match) return;
+        try {
+          const payload = JSON.parse(match[0]) as { tooling_daemon_details?: { uri?: unknown } };
+          finish(undefined, validateDtdUri(payload.tooling_daemon_details?.uri));
+        } catch (error) {
+          finish(error instanceof Error ? error : new Error(String(error)));
         }
       };
       socket!.addEventListener("message", onMessage);
       socket!.addEventListener("error", onError);
       socket!.addEventListener("close", onClose);
       socket!.addEventListener("open", () => {
-        socket!.send(new TextEncoder().encode("\x1b[?1;2c"));
+        socket!.send(new TextEncoder().encode("\\x1b[?1;2c"));
       }, { once: true });
     });
 
@@ -118,34 +113,69 @@ async function startDtd(client: DstermClient, cwd: string): Promise<DtdSession> 
   }
 }
 
+/**
+ * Dart-Code connects to DTD from the owning Analysis Server LSP connection
+ * after the LanguageClient reaches Running. Acode exposes that same
+ * JSON-RPC operation as client.request(), not VS Code's sendRequest().
+ *
+ * serverCapabilities is populated by Acode only after the initialize response
+ * has been processed, so it is the readiness barrier; connected alone only
+ * describes the transport and is not sufficient.
+ */
 async function connectLspToDtd(uri: string): Promise<void> {
   const lsp = (globalThis as any).acode?.require?.("lsp");
-  const deadline = Date.now() + 25_000;
+  const deadline = Date.now() + LSP_READY_TIMEOUT_MS;
+  let lastClientState = "未发现活动 Dart LSP Client";
+
   while (Date.now() < deadline) {
     const states = lsp?.clientManager?.getActiveClients?.() ?? [];
     const state = states.find((candidate: any) =>
       candidate?.server?.id === DART_SERVER_ID &&
-      candidate?.client?.connected === true &&
-      typeof candidate?.client?.sendRequest === "function"
+      candidate?.client?.connected === true
     );
-    const client = state?.client as { sendRequest: (method: string, params: unknown) => Promise<unknown> } | undefined;
+    const client = state?.client as {
+      connected?: boolean;
+      serverCapabilities?: Record<string, unknown>;
+      request?: (method: string, params: unknown) => Promise<unknown>;
+    } | undefined;
+
     if (client) {
-      if (connectedClients.get(client as object) === uri) return;
-      try {
-        await client.sendRequest("dart/connectToDtd", {
-          uri,
-          registerExperimentalHandlers: false,
-        });
-        connectedClients.set(client as object, uri);
-        console.info("[Termux Runtime] Existing Dart Analysis Server connected to shared DTD");
-        return;
-      } catch (error) {
-        // Retry transient startup/initialization errors until the bounded deadline.
+      lastClientState = !client.connected
+        ? "LSP transport 未连接"
+        : !client.serverCapabilities
+          ? "LSP initialize 响应尚未完成"
+          : typeof client.request !== "function"
+            ? "Acode LSP Client 未暴露 request()"
+            : "LSP 已初始化";
+
+      if (client.connected && client.serverCapabilities &&
+          typeof client.request === "function") {
+        try {
+          // This mirrors Dart-Code's LspAnalyzer.connectToDtd() request.
+          // The request must go over the Analysis Server's owning LSP channel,
+          // never through DTD itself or a separately-created LSP client.
+          await client.request("dart/connectToDtd", {
+            uri,
+            registerExperimentalHandlers: false,
+          });
+          console.info("[Termux Runtime] Existing Dart Analysis Server connected to shared DTD");
+          return;
+        } catch (error) {
+          const detail = error instanceof Error ? error.message : String(error);
+          throw new Error(
+            "Dart Analysis Server 的 dart/connectToDtd 请求失败：" + detail +
+            "。请检查 Dart SDK 是否支持 LSP-over-DTD，以及 DTD URI 是否可访问。",
+          );
+        }
       }
     }
-    await sleep(400);
+    await sleep(250);
   }
-  throw new Error("无法让 Acode 当前的 Dart Analysis Server 连接 DTD。请确认 Dart SDK 支持 dart/connectToDtd，且 LSP 已完成初始化。");
+
+  throw new Error(
+    "等待 Acode Dart Analysis Server 就绪超时（" + lastClientState +
+    "）。未发送 DTD 请求；请检查活动客户端及其 initialize 握手。",
+  );
 }
 
 /**
