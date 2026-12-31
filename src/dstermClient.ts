@@ -368,7 +368,19 @@ export class DstermClient {
   async terminateTerminal(pid: number): Promise<void> {
     const response = await this.request("/terminals/" + pid + "/terminate", { method: "POST" }, 5000);
     const body = await response.text();
-    if (!response.ok) throw new Error("DSTerm terminal termination returned HTTP " + response.status + ": " + body.slice(0, 240));
+    if (!response.ok) {
+      // Terminal termination is idempotent from the client's lifecycle
+      // perspective: DSTerm may already have reaped the PTY after a service
+      // restart or natural process exit.
+      if (response.status === 404) {
+        try {
+          const parsed: unknown = JSON.parse(body);
+          if (parsed && typeof parsed === "object" &&
+              (parsed as Record<string, unknown>).code === "not_found") return;
+        } catch { /* preserve the original HTTP error below */ }
+      }
+      throw new Error("DSTerm terminal termination returned HTTP " + response.status + ": " + body.slice(0, 240));
+    }
     let parsed: unknown;
     try { parsed = JSON.parse(body); } catch { throw new Error("DSTerm terminal termination returned invalid JSON."); }
     if (!parsed || typeof parsed !== "object" || (parsed as Record<string, unknown>).success !== true) {
