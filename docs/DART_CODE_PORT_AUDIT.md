@@ -28,6 +28,12 @@
 | Test Explorer、测试运行状态树、覆盖率 | 仅有测试 CodeLens/导航和普通命令终端 | 部分移植；没有完整测试控制器、结果树和覆盖率 UI |
 | VS Code Webview、Beside-editor、命令/上下文菜单贡献点 | Acode Sidebar Apps、Commands、iframe | 平台适配；VS Code 专属 UI/认证机制不适用 |
 
+### Widget Preview SDK identity and DTD reconnect parity — 0.1.236
+
+The previous SDK discovery passed an Acode SAF `content://` URI to `new URL(relativePackageUri, baseUri)`. Dart `package_config.json` entries use file URI references; resolving them against a `content://` base returns a `content://` URI and the SDK resolver rejects it. A second failure was treating Acode SAF `exists()` as proof that a Flutter SDK under Termux's `/usr` prefix does not exist, even though the path is accessible to Termux processes. The resolver now canonicalizes the package-config URI to its real file path and defers executable validation to DSTerm's realpath-constrained `isExecutable()`.
+
+The Analysis Server, DTD process, and Flutter CLI now derive their commands from the Flutter SDK owning the active package. DTD reconnect also follows Dart-Code's LanguageClient `Running` lifecycle rather than waiting for workspace initial analysis.
+
 ## 本轮确认并修复的问题
 
 ### Widget Preview 生命周期与上游不一致
