@@ -38,6 +38,7 @@ function normalize(path: string): string {
   return "/" + parts.join("/");
 }
 const resolvedUris = new Map<string, string>();
+const resolvingUris = new Map<string, Promise<string | null>>();
 type PackageConfigResult = { path: string; packages: Array<{ name: string; rootUri: string }> } | null;
 const packageConfigCache = new Map<string, { expiresAt: number; result: PackageConfigResult }>();
 function isTermuxPrivatePath(path: string): boolean {
@@ -68,7 +69,7 @@ function describeError(error: unknown): string {
  * SAF document URIs must not be synthesized from a tree URI: Android's
  * DocumentsProvider grants access to the exact document IDs it returns.
  */
-async function resolveFileUri(path: string): Promise<string | null> {
+async function resolveFileUriInternal(path: string): Promise<string | null> {
   const target = normalize(path);
   const cached = resolvedUris.get(target);
   if (cached) return cached;
@@ -116,6 +117,20 @@ async function resolveFileUri(path: string): Promise<string | null> {
   }
   return null;
 }
+/** Coalesce concurrent SAF directory walks for the same target document. */
+function resolveFileUri(path: string): Promise<string | null> {
+  const target = normalize(path);
+  const cached = resolvedUris.get(target);
+  if (cached) return Promise.resolve(cached);
+  const pending = resolvingUris.get(target);
+  if (pending) return pending;
+  const request = resolveFileUriInternal(target).finally(() => {
+    if (resolvingUris.get(target) === request) resolvingUris.delete(target);
+  });
+  resolvingUris.set(target, request);
+  return request;
+}
+
 async function readPath(path: string, encoding?: string): Promise<string | ArrayBuffer | null> {
   // Termux private HOME/PREFIX files are not necessarily visible through Acode SAF.
   // Reuse the authenticated DSTerm command channel without enabling /fs/*.
@@ -210,7 +225,7 @@ async function loadFont(family: string, path: string): Promise<boolean> {
     return true;
   } catch { return false; }
 }
-async function loadMaps(): Promise<void> {
+async function loadMapsInternal(): Promise<void> {
   const activeUri = manager?.activeFile?.uri;
   const activePath = typeof activeUri === "string" ? getTermuxPathForUri(activeUri) : null;
   if (!activePath) return;
@@ -267,6 +282,17 @@ async function loadMaps(): Promise<void> {
   lookupKey = key;
   logs.info("flutter-icons", "Icon lookup ready", { flutterIconCount: builtins.size, symbolCount: symbols.size, loadedFontFamilies: [...packageFonts.keys()] });
 }
+/** Multiple editor refreshes may arrive while SAF/Termux metadata is loading. */
+let mapsLoad: Promise<void> | null = null;
+function loadMaps(): Promise<void> {
+  if (mapsLoad) return mapsLoad;
+  const request = loadMapsInternal().finally(() => {
+    if (mapsLoad === request) mapsLoad = null;
+  });
+  mapsLoad = request;
+  return request;
+}
+
 function maskDartNonCode(source: string): string {
   const chars = source.split("");
   const blank = (index: number) => {
@@ -672,7 +698,7 @@ export function startFlutterIcons(l: DebugConsole): () => void {
     }
     installedViews.clear();
     for (const face of fontFaces) { try { document.fonts.delete(face); } catch { /* ignore */ } }
-    fontFaces = []; packageFonts.clear(); builtins.clear(); symbols.clear(); resolvedUris.clear(); packageConfigCache.clear();
+    fontFaces = []; packageFonts.clear(); builtins.clear(); symbols.clear(); resolvedUris.clear(); resolvingUris.clear(); packageConfigCache.clear();
     compartment = null; extension = null;
     logs.info("flutter-icons", "Flutter icon preview resources released");
   };
