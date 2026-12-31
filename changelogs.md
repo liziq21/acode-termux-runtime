@@ -1,3 +1,7 @@
+## 0.1.235
+- Resolve the Flutter SDK from `package_config.json` using the package's actual `packageUri`, matching the project inspector and Flutter icon resolver; do not silently start Analysis Server with a different global Dart SDK when the Flutter package map identifies the SDK.
+- Keep Flutter Widget Preview on the Flutter project's bundled Dart Analysis Server so its DTD LSP service can expose the required Widget Preview handlers. Clarify that `dart/connectToDtd` establishes the DTD connection while the SDK asynchronously registers LSP services and publishes `Lsp/initialized`.
+
 ## 0.1.234
 - Remove the unnecessary full-workspace initial-analysis barrier from Widget Preview startup. Match Dart-Code: wait for the initialized Analysis Server/LSP session, start or reuse DTD concurrently, connect the Analyzer to DTD, then launch Flutter; do not wait for every Pub Workspace package to finish its first analysis.
 - Keep the shared initial-analysis lifecycle barrier for features that actually require completed analysis (such as CodeLens and Semantic Tokens).
