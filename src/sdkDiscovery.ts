@@ -1,6 +1,7 @@
 import type { ClassifiedProject } from "./projectClassifier";
 import { getUriForPathFromRoot } from "./projectDiscovery";
 import { readWorkspacePackageConfig } from "./packageConfig";
+import { resolveFlutterSdkRootFromPackageConfig } from "./flutterSdkPaths";
 
 type FileSystem = (url: string) => Promise<{
   exists(): Promise<boolean>;
@@ -31,41 +32,6 @@ async function exists(fs: FileSystem, anchor: ClassifiedProject, path: string): 
     return !!uri && await (await fs(uri)).exists();
   } catch { return false; }
 }
-function packageConfigFlutterRoot(config: any, packageConfigUri: string): string | null {
-  if (typeof config?.flutterRoot === "string") {
-    try {
-      const uri = new URL(config.flutterRoot, packageConfigUri);
-      if (uri.protocol === "file:") return normalizePath(decodeURIComponent(uri.pathname)).replace(/\/$/, "");
-    } catch { /* ignore malformed metadata */ }
-  }
-
-  const flutterPackage = Array.isArray(config?.packages)
-    ? config.packages.find((item: any) => item?.name === "flutter")
-    : null;
-  if (typeof flutterPackage?.rootUri !== "string") return null;
-
-  try {
-    // package_config.json rootUri points to the package root; packageUri
-    // (normally "lib/") identifies the importable library directory.
-    const packageRoot = new URL(flutterPackage.rootUri, packageConfigUri);
-    if (!packageRoot.pathname.endsWith("/")) packageRoot.pathname += "/";
-    const packageUri = typeof flutterPackage.packageUri === "string" ? flutterPackage.packageUri : "lib/";
-    const packageLib = new URL(packageUri, packageRoot);
-    if (packageLib.protocol !== "file:") return null;
-
-    const packageLibPath = normalizePath(decodeURIComponent(packageLib.pathname)).replace(/\/$/, "");
-    const flutterPackageSuffix = "/packages/flutter/lib";
-    if (packageLibPath.endsWith(flutterPackageSuffix)) {
-      return packageLibPath.slice(0, -flutterPackageSuffix.length);
-    }
-    // Compatibility with non-standard package maps that point rootUri
-    // directly at the Flutter package's lib directory.
-    if (packageLibPath.endsWith("/lib")) return packageLibPath.slice(0, -4);
-    return null;
-  } catch {
-    return null;
-  }
-}
 /**
  * Stage 1 of SDK discovery: validate project/workspace-local SDK candidates.
  * PATH and configured SDK commands require a safe Termux command channel.
@@ -92,7 +58,7 @@ export async function discoverProjectSdks(
     ? await readWorkspacePackageConfig(fs, workspaceRoot)
     : packageConfigResult;
   if (packageConfig) {
-    const fromPackages = packageConfigFlutterRoot(packageConfig.config, packageConfig.uri);
+    const fromPackages = resolveFlutterSdkRootFromPackageConfig(packageConfig.config, packageConfig.uri);
     if (fromPackages) flutterCandidates.push(fromPackages);
   }
 
