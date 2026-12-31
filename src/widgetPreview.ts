@@ -17,7 +17,7 @@ const START_TIMEOUT_MS = 90_000;
 
 type PreviewNotification = { event?: unknown; params?: Record<string, unknown> };
 
-export type WidgetPreviewIntegrationOptions = { dtdUrl?: string; devToolsServerUri?: string };
+export type WidgetPreviewIntegrationOptions = { dtdUrl?: string; devToolsServerUri?: string; flutterCommand?: string };
 type IntegrationOptionsProvider = () => WidgetPreviewIntegrationOptions;
 
 function validateIntegrationUrl(value: string | undefined, label: string): string | null {
@@ -50,7 +50,12 @@ function shellQuote(value: string): string {
 }
 
 function buildStartCommand(options: WidgetPreviewIntegrationOptions): string {
-  const args = ["flutter widget-preview start --machine --web-server"];
+  const flutterCommand = options.flutterCommand?.trim();
+  if (flutterCommand && (!flutterCommand.startsWith("/") || flutterCommand.includes("\0") ||
+      flutterCommand.includes("\n") || flutterCommand.includes("\r"))) {
+    throw new Error("Flutter SDK executable must be an absolute Termux path.");
+  }
+  const args = [(flutterCommand ? shellQuote(flutterCommand) : "flutter") + " widget-preview start --machine --web-server"];
   const dtdUrl = validateDtdUrl(options.dtdUrl);
   const devToolsUrl = validateIntegrationUrl(options.devToolsServerUri, "DevTools");
   if (dtdUrl) args.push("--dtd-url", shellQuote(dtdUrl));
@@ -300,7 +305,10 @@ export class FlutterWidgetPreview {
         await ensureSharedWidgetPreviewDtd(client, cwd);
       if (configuredDtdUrl) await connectExistingDartLspToDtd(configuredDtdUrl);
       if (this.disposed || generation !== this.generation) return;
-      const startCommand = buildStartCommand({ ...integrationOptions, dtdUrl });
+      const flutterCommand = project.flutterSdk
+        ? project.flutterSdk.replace(/\/$/, "") + "/bin/flutter"
+        : integrationOptions.flutterCommand;
+      const startCommand = buildStartCommand({ ...integrationOptions, dtdUrl, flutterCommand });
       const status = await client.getStatus();
       if (status.status !== "OK") throw new Error("DSTerm 当前不可用。");
       const pid = await client.createTerminal(120, 40, cwd);
