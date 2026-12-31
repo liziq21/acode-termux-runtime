@@ -137,6 +137,100 @@ export function createDstermLspTransport(
     }
   };
 
+  // Analysis Server can emit many very short ANALYZING begin/end pairs while
+  // the user types. Showing every pair makes Acode's progress UI flicker.
+  // Delay only this advisory indicator; all other LSP traffic is untouched.
+  const ANALYSIS_PROGRESS_DELAY_MS = 300;
+  type PendingAnalysisProgress = {
+    timer: ReturnType<typeof setTimeout>;
+    beginMessage: string;
+    endMessage: string;
+    visible: boolean;
+  };
+  const pendingAnalysisProgress = new Map<string, PendingAnalysisProgress>();
+
+  const deliverAnalysisProgress = (message: string, rpc: Record<string, any> | null): boolean => {
+    if (rpc?.method === "$/progress" &&
+        typeof rpc.params?.token === "string" &&
+        rpc.params.token.toUpperCase() === "ANALYZING" &&
+        rpc.params.value && typeof rpc.params.value === "object") {
+      const token = rpc.params.token;
+      const kind = rpc.params.value.kind;
+      if (kind === "begin") {
+        if (pendingAnalysisProgress.has(token)) return true;
+        const state: PendingAnalysisProgress = {
+          timer: setTimeout(() => {
+            if (disposed || pendingAnalysisProgress.get(token) !== state) return;
+            state.visible = true;
+            deliverToListeners(state.beginMessage);
+          }, ANALYSIS_PROGRESS_DELAY_MS),
+          beginMessage: message,
+          endMessage: JSON.stringify({
+            jsonrpc: "2.0",
+            method: "$/progress",
+            params: { token, value: { kind: "end" } },
+          }),
+          visible: false,
+        };
+        pendingAnalysisProgress.set(token, state);
+        return true;
+      }
+      if (kind === "end") {
+        const state = pendingAnalysisProgress.get(token);
+        if (!state) return true;
+        clearTimeout(state.timer);
+        pendingAnalysisProgress.delete(token);
+        if (state.visible) deliverToListeners(message);
+        return true;
+      }
+      // Intermediate reports for this indicator have no useful UI value.
+      return true;
+    }
+
+    // Older Analysis Server versions use this notification instead of
+    // work-done progress. Apply the same debounce without affecting other
+    // analyzerStatus payloads.
+    if (rpc?.method === "$/analyzerStatus" &&
+        typeof rpc.params?.isAnalyzing === "boolean") {
+      const key = "$/analyzerStatus";
+      if (rpc.params.isAnalyzing) {
+        if (pendingAnalysisProgress.has(key)) return true;
+        const state: PendingAnalysisProgress = {
+          timer: setTimeout(() => {
+            if (disposed || pendingAnalysisProgress.get(key) !== state) return;
+            state.visible = true;
+            deliverToListeners(state.beginMessage);
+          }, ANALYSIS_PROGRESS_DELAY_MS),
+          beginMessage: message,
+          endMessage: JSON.stringify({
+            jsonrpc: "2.0",
+            method: "$/analyzerStatus",
+            params: { ...rpc.params, isAnalyzing: false },
+          }),
+          visible: false,
+        };
+        pendingAnalysisProgress.set(key, state);
+      } else {
+        const state = pendingAnalysisProgress.get(key);
+        if (!state) return true;
+        clearTimeout(state.timer);
+        pendingAnalysisProgress.delete(key);
+        if (state.visible) deliverToListeners(message);
+      }
+      return true;
+    }
+
+    return false;
+  };
+
+  const resetAnalysisProgress = (): void => {
+    for (const [key, state] of pendingAnalysisProgress) {
+      clearTimeout(state.timer);
+      if (state.visible) deliverToListeners(state.endMessage);
+      pendingAnalysisProgress.delete(key);
+    }
+  };
+
   const resolveWorkspaceConfiguration = (section: unknown): unknown => {
     const configuration = handlers?.workspaceConfiguration ?? null;
     if (typeof section !== "string" || !section.trim()) return configuration;
@@ -185,6 +279,7 @@ export function createDstermLspTransport(
   const invalidateSession = (reason: string, cause?: unknown): void => {
     if (disposed || sessionLost) return;
     sessionLost = true;
+    resetAnalysisProgress();
     outbound.length = 0;
     outboundBytes = 0;
     const error = new Error(
@@ -399,9 +494,8 @@ export function createDstermLspTransport(
       }
     }
 
-    for (const listener of listeners) {
-      try { listener(message); }
-      catch (error) { console.error("[DSTerm LSP] Message subscriber failed", error); }
+    if (!deliverAnalysisProgress(message, rpc)) {
+      deliverToListeners(message);
     }
 
     if (initializeFailed) {
@@ -494,6 +588,7 @@ export function createDstermLspTransport(
         resolve(false);
       }
       if (wasCurrent && !disposed) {
+        resetAnalysisProgress();
         if (initializeRequestId !== null && !initializeCompleted) {
           invalidateSession("WebSocket disconnected before the initialize response; delivery is ambiguous", {
             code: event.code,
@@ -756,6 +851,7 @@ export function createDstermLspTransport(
     get dstermSessionId() { return activeSession.id; },
     dispose(): void {
       if (disposed) return;
+      resetAnalysisProgress();
       disposed = true;
       const activeSocket = socket;
       socket = null;
