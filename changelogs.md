@@ -1,3 +1,8 @@
+## 0.1.221
+- Keep DSTerm request deadlines active until response bodies are fully consumed and cap control-plane response bodies at 16 MiB.
+- Reject HTTP redirects on DSTerm requests so the long-lived loopback token cannot be forwarded to another origin.
+- Serialize encrypted token writes to prevent a delayed set operation from undoing a later token clear.
+
 ## 0.1.220
 - Keep pending Outline waiters independent from LRU cache eviction; eviction now removes only the cached snapshot and does not emit a clear event or resolve waiters.
 
