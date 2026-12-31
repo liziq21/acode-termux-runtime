@@ -28,6 +28,7 @@ let connectedClient: object | null = null;
 let connectedUri: string | null = null;
 let lifecycleTimer: ReturnType<typeof setInterval> | null = null;
 let lifecycleReconnect: Promise<void> | null = null;
+let dtdStreamReconnect: Promise<void> | null = null;
 let lifecycleUri: string | null = null;
 let lifecycleDocumentUri: string | null = null;
 // Invalidates in-flight startup, preflight and lifecycle reconnect work when the
@@ -370,6 +371,7 @@ function stopLspLifecycleMonitor(): void {
   if (lifecycleTimer) clearInterval(lifecycleTimer);
   lifecycleTimer = null;
   lifecycleReconnect = null;
+  dtdStreamReconnect = null;
   lifecycleUri = null;
   lifecycleDocumentUri = null;
   connectedClient = null;

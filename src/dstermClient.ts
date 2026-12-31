@@ -365,6 +365,89 @@ export class DstermClient {
       throw new Error("DSTerm returned an unexpected LSP kill confirmation.");
     }
   }
+
+  private validateManagedProcessId(id: string): void {
+    if (!/^[A-Za-z0-9._-]{1,128}$/.test(id)) throw new Error("DSTerm Managed Process ID 格式无效。");
+  }
+
+  async startManagedProcess(id: string, command: string, args: string[], cwd?: string, env?: Record<string, string>): Promise<{ id: string; pid: number; state: "running" }> {
+    this.validateManagedProcessId(id);
+    if (!command.trim() || command.includes("\0") || !Array.isArray(args) || args.some(arg => typeof arg !== "string" || arg.includes("\0"))) {
+      throw new Error("Managed Process executable / argv 无效。");
+    }
+    if (cwd !== undefined && !isSafeAbsoluteTermuxPath(cwd)) throw new Error("Managed Process 工作目录必须是绝对 Termux 路径。");
+    if (env && Object.entries(env).some(([key, value]) => !/^[A-Za-z_][A-Za-z0-9_]*$/.test(key) || typeof value !== "string" || value.includes("\0"))) {
+      throw new Error("Managed Process 环境变量无效。");
+    }
+    const response = await this.request("/process/start", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ id, command, args, ...(cwd ? { cwd } : {}), ...(env ? { env } : {}) }),
+    }, 15000);
+    const body = await response.text();
+    if (!response.ok) throw new Error("DSTerm /process/start 返回 HTTP " + response.status + ": " + body.slice(0, 400));
+    let value: unknown;
+    try { value = JSON.parse(body); } catch { throw new Error("DSTerm /process/start 返回了非 JSON 响应。"); }
+    if (!value || typeof value !== "object" || Array.isArray(value)) throw new Error("DSTerm /process/start 响应格式无效。");
+    const result = value as Record<string, unknown>;
+    if (result.id !== id || !Number.isSafeInteger(result.pid) || (result.pid as number) < 1 || result.state !== "running") {
+      throw new Error("DSTerm /process/start 响应缺少有效的 ID、PID 或 running 状态。");
+    }
+    return { id, pid: result.pid as number, state: "running" };
+  }
+
+  async getManagedProcessStatus(id: string): Promise<{ id: string; pid: number; state: "running" | "exited"; exit: { exit_code: number | null; signal: number | null; finished_at_ms: number } | null }> {
+    this.validateManagedProcessId(id);
+    const response = await this.request("/process/" + encodeURIComponent(id), { method: "GET" }, 5000);
+    const body = await response.text();
+    if (!response.ok) throw new Error("DSTerm Managed Process status 返回 HTTP " + response.status + ": " + body.slice(0, 300));
+    let value: unknown;
+    try { value = JSON.parse(body); } catch { throw new Error("DSTerm Managed Process status 返回了非 JSON 响应。"); }
+    if (!value || typeof value !== "object" || Array.isArray(value)) throw new Error("DSTerm Managed Process status 格式无效。");
+    const result = value as Record<string, unknown>;
+    if (result.id !== id || !Number.isSafeInteger(result.pid) || (result.pid as number) < 1 || (result.state !== "running" && result.state !== "exited")) {
+      throw new Error("DSTerm Managed Process status 缺少有效字段。");
+    }
+    if (result.exit != null) {
+      const exit = result.exit as Record<string, unknown>;
+      if (typeof exit !== "object" || !(exit.exit_code === null || Number.isInteger(exit.exit_code)) ||
+          !(exit.signal === null || Number.isInteger(exit.signal)) || !Number.isFinite(exit.finished_at_ms)) {
+        throw new Error("DSTerm Managed Process exit 状态格式无效。");
+      }
+    }
+    return result as { id: string; pid: number; state: "running" | "exited"; exit: { exit_code: number | null; signal: number | null; finished_at_ms: number } | null };
+  }
+
+  async createManagedProcessSocket(id: string, after = 0): Promise<WebSocket> {
+    this.validateManagedProcessId(id);
+    if (!Number.isSafeInteger(after) || after < 0) throw new Error("Managed Process 输出序号无效。");
+    const response = await this.request("/process/" + encodeURIComponent(id) + "/ticket", { method: "POST" }, 5000);
+    const body = await response.text();
+    if (!response.ok) throw new Error("DSTerm Managed Process Ticket 返回 HTTP " + response.status + ": " + body.slice(0, 240));
+    let value: unknown;
+    try { value = JSON.parse(body); } catch { throw new Error("DSTerm Managed Process Ticket 返回了非 JSON 响应。"); }
+    if (!value || typeof value !== "object" || Array.isArray(value)) throw new Error("Managed Process Ticket 响应格式无效。");
+    const result = value as Record<string, unknown>;
+    if (result.id !== id || typeof result.ticket !== "string" || !/^[a-f0-9]{32}$/.test(result.ticket) || result.expires_in !== 30) {
+      throw new Error("DSTerm 返回了无效的 Managed Process WebSocket Ticket。");
+    }
+    const endpoint = new URL("/process/" + encodeURIComponent(id) + "/stream", this.baseUrl);
+    endpoint.protocol = "ws:";
+    endpoint.searchParams.set("ticket", result.ticket);
+    endpoint.searchParams.set("after", String(after));
+    return new WebSocket(endpoint.toString());
+  }
+
+  async killManagedProcess(id: string): Promise<void> {
+    this.validateManagedProcessId(id);
+    const response = await this.request("/process/" + encodeURIComponent(id) + "/kill", { method: "POST" }, 10000);
+    const body = await response.text();
+    if (!response.ok) { if (response.status === 404) return; throw new Error("DSTerm Managed Process kill 返回 HTTP " + response.status + ": " + body.slice(0, 300)); }
+    let value: unknown;
+    try { value = JSON.parse(body); } catch { throw new Error("DSTerm Managed Process kill 返回了非 JSON 响应。"); }
+    if (!value || typeof value !== "object" || Array.isArray(value) || (value as Record<string, unknown>).id !== id ||
+        typeof (value as Record<string, unknown>).terminated !== "boolean") throw new Error("DSTerm Managed Process kill 确认格式无效。");
+  }
+
   /** Create an interactive Termux PTY and return its numeric process ID. */
   async createTerminal(cols: number, rows: number, cwd?: string): Promise<number> {
     if (!Number.isInteger(cols) || cols < 1 || cols > 1000 || !Number.isInteger(rows) || rows < 1 || rows > 1000) {
