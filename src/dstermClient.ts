@@ -270,7 +270,7 @@ export class DstermClient {
     args: string[] = ["language-server", "--protocol=lsp"],
   ): Promise<DstermLspSession> {
     if (!/^[a-zA-Z0-9._-]{1,80}$/.test(id)) throw new Error("DSTerm LSP Session ID 格式无效。");
-    if (cwd !== undefined && (!cwd.startsWith("/") || cwd.includes("\\") || cwd.includes("\0"))) {
+    if (cwd !== undefined && !isSafeAbsoluteTermuxPath(cwd)) {
       throw new Error("DSTerm LSP 工作目录必须是有效的绝对路径。");
     }
     const response = await this.request("/lsp/start", {
@@ -370,7 +370,7 @@ export class DstermClient {
     if (!Number.isInteger(cols) || cols < 1 || cols > 1000 || !Number.isInteger(rows) || rows < 1 || rows > 1000) {
       throw new Error("Invalid terminal dimensions.");
     }
-    if (cwd !== undefined && (!cwd.startsWith("/") || cwd.includes("\\") || cwd.includes("\0"))) {
+    if (cwd !== undefined && !isSafeAbsoluteTermuxPath(cwd)) {
       throw new Error("Terminal working directory must be an absolute Termux path.");
     }
     const response = await this.request("/terminals", {
@@ -532,7 +532,7 @@ export class DstermClient {
 
   /** Verify an absolute Termux executable path without invoking a shell supplied by the user. */
   async isExecutable(path: string): Promise<boolean> {
-    if (!path.startsWith("/") || path.includes("\0") || path.includes("\n") || path.includes("\r")) {
+    if (!isSafeAbsoluteTermuxPath(path) || path.includes("\n") || path.includes("\r")) {
       throw new Error("Executable path must be an absolute Termux path.");
     }
     const quoted = "'" + path.replace(/'/g, "'\\''") + "'";
