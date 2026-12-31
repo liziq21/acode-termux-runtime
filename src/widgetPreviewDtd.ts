@@ -3,7 +3,6 @@ import type { DstermClient } from "./dstermClient";
 type DtdSession = {
   client: DstermClient;
   processId: string;
-  pid: number;
   socket: WebSocket;
   uri: string;
   dartCommand: string | null;
@@ -105,7 +104,6 @@ function handleDtdProcessEvent(target: DtdSession, raw: string): void {
   }
 }
 
-let dtdStreamReconnect: Promise<void> | null = null;
 async function reconnectDtdProcessStream(target: DtdSession, closedSocket: WebSocket): Promise<void> {
   if (dtdStreamReconnect) return dtdStreamReconnect;
   const generation = lifecycleGeneration;
@@ -145,7 +143,7 @@ async function startDtd(client: DstermClient, cwd: string, dartCommand: string |
   const command = dartCommand ?? "dart";
   const process = await client.startManagedProcess(processId, command, ["tooling-daemon", "--machine"], cwd, { TERM: "dumb" });
   let socket: WebSocket | undefined;
-  const target: DtdSession = { client, processId, pid: process.pid, socket: undefined as unknown as WebSocket, uri: "", dartCommand, lastSeq: 0 };
+  const target: DtdSession = { client, processId, socket: undefined as unknown as WebSocket, uri: "", dartCommand, lastSeq: 0 };
   try {
     socket = await openDtdProcessSocket(client, processId, 0);
     target.socket = socket;
@@ -378,7 +376,7 @@ function stopLspLifecycleMonitor(): void {
 }
 
 /**
- * Starts one DTD process through the authenticated DSTerm PTY, then connects
+ * Starts one DTD process through DSTerm's shell-free Managed Process API, then connects
  * Acode's already-running Dart Analysis Server to it. It never launches an
  * Analysis Server or a second LSP client.
  */
@@ -471,6 +469,6 @@ export async function disposeSharedWidgetPreviewDtd(): Promise<void> {
   if (!current) return;
   try { current.socket.close(1000, "plugin-unload"); } catch { /* already closed */ }
   await current.client.killManagedProcess(current.processId).catch(error => {
-    console.warn("[Termux Runtime] Could not terminate shared DTD terminal", error);
+    console.warn("[Termux Runtime] Could not terminate shared DTD process", error);
   });
 }

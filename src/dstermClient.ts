@@ -372,7 +372,9 @@ export class DstermClient {
 
   async startManagedProcess(id: string, command: string, args: string[], cwd?: string, env?: Record<string, string>): Promise<{ id: string; pid: number; state: "running" }> {
     this.validateManagedProcessId(id);
-    if (!command.trim() || command.includes("\0") || !Array.isArray(args) || args.some(arg => typeof arg !== "string" || arg.includes("\0"))) {
+    if (!command.trim() || command.includes("\0") || command.includes("\n") || command.includes("\r") ||
+        (command.startsWith("/") && !isSafeAbsoluteTermuxPath(command)) ||
+        !Array.isArray(args) || args.some(arg => typeof arg !== "string" || arg.includes("\0"))) {
       throw new Error("Managed Process executable / argv 无效。");
     }
     if (cwd !== undefined && !isSafeAbsoluteTermuxPath(cwd)) throw new Error("Managed Process 工作目录必须是绝对 Termux 路径。");

@@ -47,7 +47,7 @@ function validateDtdUrl(value: string | undefined): string | null {
 
 function buildStartCommand(options: WidgetPreviewIntegrationOptions): { command: string; args: string[] } {
   const command = options.flutterCommand?.trim() || "flutter";
-  if (command.includes("\0") || command.includes("\n") || command.includes("\r")) throw new Error("Flutter SDK executable 路径无效。");
+  if (command.includes("\0") || command.includes("\n") || command.includes("\r") || (command.includes("/") && !command.startsWith("/"))) throw new Error("Flutter SDK executable 路径无效。");
   const args = ["widget-preview", "start", "--machine", "--web-server"];
   const dtdUrl = validateDtdUrl(options.dtdUrl), devToolsUrl = validateIntegrationUrl(options.devToolsServerUri, "DevTools");
   if (dtdUrl) args.push("--dtd-url", dtdUrl);
@@ -349,6 +349,9 @@ export class FlutterWidgetPreview {
       const spec = buildStartCommand({ ...integrationOptions, dtdUrl, flutterCommand });
       await client.assertCompatible(["managed-process"]);
       const processId = "acode-widget-preview-" + Date.now().toString(36) + "-" + Math.random().toString(36).slice(2, 8);
+      if (spec.command.startsWith("/") && !await client.isExecutable(spec.command)) {
+        throw new Error("Flutter executable 不存在或不在允许的 Termux 路径中：" + spec.command);
+      }
       const process = await client.startManagedProcess(processId, spec.command, spec.args, cwd, { TERM: "dumb" });
       this.managedProcessId = process.id;
       if (this.disposed || generation !== this.generation) { await client.killManagedProcess(process.id).catch(() => undefined); return; }
@@ -368,7 +371,8 @@ export class FlutterWidgetPreview {
         const details = this.outputTail.trim().slice(-4000);
         this.fail(new Error("等待 Flutter Widget Preview 启动超过 90 秒。" + (details ? "\n最近 Flutter 输出：\n" + details : "\nFlutter CLI 尚未报告预览服务已启动。")), generation);
       }, START_TIMEOUT_MS);
-      this.logger.info("widget-preview", "started managed Flutter Widget Preview process", { cwd, projectPath: project.projectPath, activePath, pid: process.pid, processId });    } catch (error) {
+      this.logger.info("widget-preview", "started managed Flutter Widget Preview process", { cwd, projectPath: project.projectPath, activePath, pid: process.pid, processId });
+    } catch (error) {
       this.fail(error instanceof Error ? error : new Error(String(error)), generation);
     }
   }
@@ -446,7 +450,6 @@ export class FlutterWidgetPreview {
       this.flutterDebugWaitLogged = true;
       this.logger.info("widget-preview", "Flutter Web Server is waiting for the debug service connection", {
         generation,
-        previewInitializingSeen: false,
       });
     }
     this.outputTail = (this.outputTail + chunk).slice(-16_000);
@@ -463,12 +466,7 @@ export class FlutterWidgetPreview {
         const notifications = JSON.parse(candidate) as PreviewNotification[];
         if (!Array.isArray(notifications)) continue;
         for (const notification of notifications) {
-          if (notification?.event === "widget_preview.initializing") {
-            const pid = notification.params?.pid;
-            if (typeof pid === "number" && Number.isSafeInteger(pid) && pid > 1 && pid <= 0x7fffffff) {
-              this.logger.info("widget-preview", "Flutter announced preview child process", { pid });
-            }
-          } else if (notification?.event === "widget_preview.started") {
+          if (notification?.event === "widget_preview.started") {
             const url = validatePreviewUrl(notification.params?.url);
             this.showPreview(url, generation);
           } else if (notification?.event === "widget_preview.logMessage") {
