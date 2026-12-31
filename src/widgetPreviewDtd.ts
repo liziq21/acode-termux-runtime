@@ -362,6 +362,21 @@ export async function ensureSharedWidgetPreviewDtd(
     startLspLifecycleMonitor(session.uri, documentUri);
     return session.uri;
   }
+  if (session && session.dartCommand !== requestedDartCommand && connectedClient) {
+    const oldClientIsStillActive = getActiveDartStates().some(
+      state => state?.client === connectedClient,
+    );
+    if (oldClientIsStillActive) {
+      throw new Error(
+        "当前 Dart Analysis Server 已连接到由另一套 Dart SDK 启动的 DTD。" +
+        "Analysis Server 不支持在同一 LSP 生命周期内切换 DTD；请先重启 Dart LSP，再启动 Widget Preview。",
+      );
+    }
+    // Acode has removed/disposed the previous ClientState. Its Analysis Server
+    // process is therefore no longer the owner of the old DTD's Lsp service.
+    connectedClient = null;
+    connectedUri = null;
+  }
   if (starting) {
     const pending = starting;
     const pendingDartCommand = startingDartCommand;
