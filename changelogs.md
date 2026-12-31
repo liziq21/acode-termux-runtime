@@ -2,6 +2,7 @@
 
 - Retry the Flutter-required Analysis Server initial-analysis barrier when a slow Termux workspace causes a transient LSP request timeout; do not require users to restart Widget Preview manually.
 - Reconnect the existing authenticated DSTerm PTY WebSocket after transient transport closure using a fresh PID-bound one-time ticket, preserving the running Flutter CLI instead of immediately tearing down the preview session.
+- Capture Flutter's machine-protocol warning/error messages and key startup milestones in the plugin log, and include recent Flutter/Termux output when PTY recovery ultimately fails.
 
 ## 0.1.206
 
