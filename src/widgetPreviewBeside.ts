@@ -1,0 +1,196 @@
+type EditorPane = {
+  id: string;
+  files: unknown[];
+  element: HTMLElement;
+  tabList: HTMLElement;
+  content: HTMLElement;
+  editorContainer: HTMLElement;
+};
+
+type EditorManagerApi = {
+  activePane?: EditorPane | null;
+  createPane(options: {
+    direction: "horizontal" | "vertical";
+    sourcePane?: EditorPane | null;
+    createUntitled: false;
+    activate: true;
+  }): Promise<EditorPane | null>;
+  setActivePane(pane: EditorPane): EditorPane | null;
+  closeEmptyPane(pane: EditorPane): boolean;
+};
+
+const STYLE_ID = "termux-widget-preview-beside-style";
+
+/**
+ * Hosts Flutter's existing loopback preview URL in an Acode editor pane.
+ * The pane owns only the iframe; Flutter/DSTerm/DTD process ownership remains
+ * with FlutterWidgetPreview.
+ */
+export class WidgetPreviewBesideView {
+  private pane: EditorPane | null = null;
+  private host: HTMLElement | null = null;
+  private frame: HTMLIFrameElement | null = null;
+  private observer: MutationObserver | null = null;
+  private manager: EditorManagerApi | null = null;
+  private disposed = false;
+
+  async show(url: string): Promise<void> {
+    if (this.disposed) return;
+    const manager = this.getManager();
+    if (this.pane?.element.isConnected) {
+      manager.setActivePane(this.pane);
+      this.setUrl(url);
+      return;
+    }
+
+    const direction = this.useVerticalSplit() ? "vertical" : "horizontal";
+    const pane = await manager.createPane({
+      direction,
+      sourcePane: manager.activePane,
+      createUntitled: false,
+      activate: true,
+    });
+    if (this.disposed) {
+      if (pane) manager.closeEmptyPane(pane);
+      return;
+    }
+    if (!pane) {
+      throw new Error("Acode 无法创建 Widget Preview 分屏：当前编辑器区域空间不足。");
+    }
+    if (!pane.element?.isConnected || !pane.content || !pane.editorContainer || !pane.tabList) {
+      manager.closeEmptyPane(pane);
+      throw new Error("Acode 创建了不完整的 Editor Pane，无法承载 Widget Preview。");
+    }
+
+    this.manager = manager;
+    this.pane = pane;
+    pane.element.classList.add("widget-preview-beside-pane");
+    pane.tabList.hidden = true;
+    pane.editorContainer.hidden = true;
+    pane.content.style.cssText += ";display:flex;flex:1 1 auto;min-width:0;min-height:0;overflow:hidden;";
+    const paneRoot = pane.element.closest(".editor-pane-root");
+    paneRoot?.classList.add("widget-preview-beside-active");
+    this.installStyles();
+
+    const host = document.createElement("section");
+    host.className = "widget-preview-beside-host";
+    host.setAttribute("aria-label", "Flutter Widget Preview");
+    const header = document.createElement("header");
+    header.className = "widget-preview-beside-header";
+    const title = document.createElement("span");
+    title.textContent = "Flutter Widget Preview";
+    const close = document.createElement("button");
+    close.type = "button";
+    close.className = "btn";
+    close.textContent = "关闭";
+    close.setAttribute("aria-label", "关闭 Flutter Widget Preview 分屏");
+    close.addEventListener("click", () => this.close());
+    header.append(title, close);
+
+    const frame = document.createElement("iframe");
+    frame.title = "Flutter Widget Preview";
+    frame.tabIndex = 0;
+    frame.referrerPolicy = "no-referrer";
+    frame.setAttribute("sandbox", "allow-scripts allow-same-origin allow-forms allow-pointer-lock allow-modals");
+    frame.allow = "clipboard-read; clipboard-write; fullscreen; cross-origin-isolated";
+    frame.style.cssText = "display:block;flex:1 1 auto;min-width:0;min-height:0;width:100%;height:100%;border:0;background:var(--background-color,transparent);pointer-events:auto;touch-action:auto;";
+    for (const eventName of ["pointerdown", "pointerup", "wheel", "touchstart", "touchmove"]) {
+      frame.addEventListener(eventName, event => event.stopPropagation(), { passive: true });
+    }
+    host.append(header, frame);
+    pane.content.append(host);
+    this.host = host;
+    this.frame = frame;
+    this.setUrl(url);
+
+    this.observer = new MutationObserver(() => {
+      if (this.pane && !this.pane.element.isConnected) this.releasePaneReferences();
+    });
+    this.observer.observe(document.body, { childList: true, subtree: true });
+  }
+
+  updateTheme(theme: { isDarkMode: boolean; backgroundColor: string; foregroundColor: string }): void {
+    if (!this.frame?.contentWindow || !this.frame.src || this.frame.src === "about:blank") return;
+    try {
+      this.frame.contentWindow.postMessage({
+        method: "editor.themeChanged",
+        params: { kind: "themeChanged", theme },
+      }, new URL(this.frame.src).origin);
+    } catch { /* The preview may be navigating or unavailable. */ }
+  }
+
+  private setUrl(url: string): void {
+    if (!this.frame || this.frame.src === url) return;
+    this.frame.src = url;
+  }
+
+  private getManager(): EditorManagerApi {
+    const manager = (globalThis as typeof globalThis & { editorManager?: EditorManagerApi }).editorManager;
+    if (!manager || typeof manager.createPane !== "function" ||
+        typeof manager.setActivePane !== "function" ||
+        typeof manager.closeEmptyPane !== "function") {
+      throw new Error("当前 Acode 版本未提供兼容的 EditorManager.createPane/closeEmptyPane API。");
+    }
+    return manager;
+  }
+
+  private useVerticalSplit(): boolean {
+    try {
+      return window.matchMedia("(max-width: 720px), (pointer: coarse)").matches;
+    } catch {
+      return window.innerWidth <= 720;
+    }
+  }
+
+  private installStyles(): void {
+    if (document.getElementById(STYLE_ID)) return;
+    const style = document.createElement("style");
+    style.id = STYLE_ID;
+    style.textContent = `
+      .editor-pane.widget-preview-beside-pane > .editor-pane-content { min-width:0; min-height:0; }
+      .widget-preview-beside-host { display:flex; flex:1 1 auto; flex-direction:column; min-width:0; min-height:0; width:100%; height:100%; overflow:hidden; }
+      .widget-preview-beside-header { display:flex; flex:0 0 auto; align-items:center; justify-content:space-between; gap:8px; min-height:36px; padding:4px 8px; box-sizing:border-box; border-bottom:1px solid var(--border-color, #8885); color:var(--text-color, inherit); font-size:12px; }
+      .widget-preview-beside-header button { flex:0 0 auto; padding:3px 9px; font-size:12px; }
+      @media (max-width:720px) {
+        .editor-pane-root.widget-preview-beside-active .editor-pane { display:flex !important; min-width:0; min-height:0; }
+        .editor-pane-root.widget-preview-beside-active .editor-pane-split { display:flex !important; min-width:100%; min-height:100%; }
+        .editor-pane-root.widget-preview-beside-active .editor-pane-split > .editor-pane-split:not(.active-path) { display:flex !important; }
+      }
+    `;
+    document.head.append(style);
+  }
+
+  close(): void {
+    const pane = this.pane;
+    const manager = this.manager;
+    if (!pane || !manager) return;
+    if (pane.files.length) {
+      // Never close a pane after another feature/user has put files in it.
+      this.releasePaneReferences();
+      return;
+    }
+    if (manager.closeEmptyPane(pane)) this.releasePaneReferences();
+  }
+
+  private releasePaneReferences(): void {
+    this.observer?.disconnect();
+    this.observer = null;
+    const pane = this.pane;
+    pane?.element.classList.remove("widget-preview-beside-pane");
+    pane?.element.closest(".editor-pane-root")?.classList.remove("widget-preview-beside-active");
+    this.frame = null;
+    this.host = null;
+    this.pane = null;
+    this.manager = null;
+  }
+
+  dispose(): void {
+    if (this.disposed) return;
+    this.disposed = true;
+    this.close();
+    this.observer?.disconnect();
+    this.observer = null;
+    this.releasePaneReferences();
+    document.getElementById(STYLE_ID)?.remove();
+  }
+}
