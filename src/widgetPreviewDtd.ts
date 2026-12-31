@@ -1,3 +1,4 @@
+import { waitForDartAnalysisComplete } from "./dartAnalysisReadiness";
 import type { DstermClient } from "./dstermClient";
 
 type DtdSession = {
@@ -304,13 +305,7 @@ async function connectClientToDtd(
     // Flutter's CLI calls the same method later through DTD; repeating it is
     // cheap once analysis has completed and avoids a startup race.
     assertLifecycleCurrent(generation);
-    await runDtdPreflightRequest(
-      client,
-      "等待 Dart Analysis Server 初始分析完成",
-      "dart/workspace/analysis/complete",
-      null,
-      180_000,
-    );
+    await waitForDartAnalysisComplete(client, "Widget Preview DTD");
 
     // Match Flutter CLI's official default. Widget Preview's required LSP
     // handlers are non-experimental; experimental handlers remain disabled.

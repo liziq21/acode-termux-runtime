@@ -1,3 +1,4 @@
+import { waitForDartAnalysisComplete } from "./dartAnalysisReadiness";
 import { buildDartOutlineCodeLenses, isDartCodeTestFile } from "./dartCodeLensOutline";
 
 /**
@@ -336,6 +337,10 @@ export function createTermuxCodeLensExtension(options: CodeLensOptions): any {
         try {
           let items: LspCodeLens[] = [];
           if (provider) {
+            await waitForDartAnalysisComplete(client, "CodeLens");
+            if (this.destroyed || requestId !== this.requestId ||
+                snapshotRevision !== this.revision ||
+                options.getDocumentUri(this.editor) !== uri) return;
             const response = await client.request("textDocument/codeLens", {
               textDocument: { uri },
             });
