@@ -142,6 +142,10 @@ export class FlutterWidgetPreview {
         });
       this.logger.info("widget-preview", "registered Acode sidebar app", { id: SIDEBAR_ID, command: COMMAND_ID });
     } catch (error) {
+      try { this.apps.remove(SIDEBAR_ID); }
+      catch (rollbackError) {
+        this.logger.warn("widget-preview", "could not roll back a partial sidebar registration", rollbackError);
+      }
       try { commands.removeCommand(COMMAND_ID); }
       catch (rollbackError) {
         this.logger.warn("widget-preview", "could not roll back the preview command after sidebar registration failed", rollbackError);
