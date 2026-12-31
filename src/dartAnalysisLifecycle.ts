@@ -65,7 +65,7 @@ export class DartAnalysisLifecycle {
     });
   }
 
-  get sessionId(): string { return this.sessionId; }
+  get id(): string { return this.sessionId; }
   get rootPath(): string { return this.rootPath; }
   get isAnalyzing(): boolean { return this.analyzing; }
   get isDisposed(): boolean { return this.disposed; }
