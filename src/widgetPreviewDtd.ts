@@ -79,8 +79,10 @@ async function startDtd(client: DstermClient, cwd: string, dartCommand: string |
       throw new Error("项目 Flutter SDK 的 Dart executable 不存在或不可执行：" + dartCommand);
     }
   }
+  // The command is sent to DSTerm's interactive Termux shell (fish).
+  // POSIX close/escape/reopen quoting is not valid fish escaping.
   const dtdCommand = dartCommand
-    ? "'" + dartCommand.replace(/'/g, "'\\''") + "' tooling-daemon --machine"
+    ? "'" + dartCommand.replace(/\\/g, "\\\\").replace(/'/g, "\\'") + "' tooling-daemon --machine"
     : "dart tooling-daemon --machine";
   console.info("[Termux Runtime] Starting DTD through DSTerm PTY", {
     dartCommand: dartCommand ?? "PATH:dart",
