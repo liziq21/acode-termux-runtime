@@ -1,3 +1,9 @@
+## Unreleased
+
+- Start and own a single Dart Tooling Daemon for Widget Preview through an authenticated DSTerm PTY.
+- Connect Acode's existing `dart-termux` LanguageClient to DTD with `dart/connectToDtd`, then pass the same authenticated DTD WebSocket URI to Flutter's `--dtd-url`; do not launch a second Analysis Server or LSP client.
+- Preserve complete loopback DTD WebSocket paths and auth query parameters; terminate the managed DTD PTY when the plugin unloads.
+
 ## 0.1.195
 
 - Remove the optional Flutter Widget Preview command registration; the sidebar entry no longer depends on Acode's Commands API.
