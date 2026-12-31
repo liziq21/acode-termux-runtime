@@ -372,6 +372,10 @@ export function createTermuxCodeLensExtension(options: CodeLensOptions): any {
           // MainCodeLensProvider uses waitForOutline() and does not require
           // a length match. TestCodeLensProvider independently waits for an
           // Outline whose end offset matches the current document exactly.
+          // A new fetch supersedes any background Outline waiter left by
+          // the previous fetch. Its result is no longer authoritative.
+          this.mainOutlineWait?.abort();
+          this.testOutlineWait?.abort();
           this.mainOutlineWait = new AbortController();
           this.testOutlineWait = isDartCodeTestFile(uri) ? new AbortController() : null;
           const createDecorations = (lenses: LspCodeLens[]) => buildDecorations(snapshotDoc, lenses, (command, args) =>
@@ -426,7 +430,12 @@ export function createTermuxCodeLensExtension(options: CodeLensOptions): any {
                   !!(item.command.arguments as any[] | undefined)?.[0]?.test)))
             : [];
           applyDecorations(items.concat(mainItems, testItems));
-          await testOutlineApplyPromise;
+          // Test Outline is independent of the main Outline. Let its
+          // result apply when available without holding the CodeLens request
+          // lock (and delaying subsequent edits) for the full wait timeout.
+          void testOutlineApplyPromise.catch(error => {
+            console.warn("[Termux Runtime] Could not apply test CodeLens Outline", error);
+          });
         } catch (error) {
           retry = true;
           console.warn("[Termux Runtime] Dart CodeLens request failed", {
