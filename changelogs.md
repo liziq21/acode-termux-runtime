@@ -1,4 +1,5 @@
 ## 0.1.236
+- Refuse to launch Widget Preview with a PATH fallback when the active Flutter package SDK cannot be identified; avoid pairing a standalone Dart Analysis Server with a different Flutter CLI.
 - Resolve relative Flutter package URIs against the canonical filesystem `file://` URI, including when Acode supplies the package config through Termux SAF `content://`; accept the SDK path from package metadata and validate the actual executables through DSTerm instead of incorrectly statting paths outside the SAF grant.
 - Use the resolved Flutter SDK's bundled Dart executable for both Analysis Server and the shared Tooling Daemon, so Flutter Widget Preview and Analysis Server expose matching LSP-over-DTD handlers.
 - Match Dart-Code's Analyzer lifecycle on DTD reconnect: reconnect as soon as the replacement LSP session is initialized, without waiting for the full workspace initial analysis.
