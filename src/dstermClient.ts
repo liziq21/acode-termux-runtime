@@ -43,6 +43,7 @@ type DstermSecretStore = {
 let secretStore: DstermSecretStore | null = null;
 let persistedToken = "";
 let secretWriteTimer: ReturnType<typeof setTimeout> | null = null;
+let secretWriteQueue: Promise<void> = Promise.resolve();
 let runtimeOptions: DstermRuntimeOptions | null = null;
 
 /** Load the token from Acode's native encrypted, plugin-scoped secret storage. */
@@ -73,10 +74,14 @@ function persistDstermToken(token: string): void {
     secretWriteTimer = null;
     const store = secretStore;
     if (!store) return;
-    const operation = token
-      ? store.setSecret(DSTERM_TOKEN_SECRET_KEY, token)
-      : store.deleteSecret(DSTERM_TOKEN_SECRET_KEY);
-    void operation.catch(error => {
+    // Secret Storage operations are asynchronous. Serialize writes so a slow
+    // earlier setSecret() cannot finish after a later deleteSecret() and
+    // resurrect a token the user has already cleared.
+    secretWriteQueue = secretWriteQueue.catch(() => undefined).then(async () => {
+      if (secretStore !== store) return;
+      if (token) await store.setSecret(DSTERM_TOKEN_SECRET_KEY, token);
+      else await store.deleteSecret(DSTERM_TOKEN_SECRET_KEY);
+    }).catch(error => {
       console.error("[Termux Runtime] Could not persist encrypted DSTerm token", error);
     });
   }, 350);
