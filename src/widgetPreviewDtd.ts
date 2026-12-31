@@ -23,6 +23,7 @@ type ActiveDartClient = {
 
 let session: DtdSession | null = null;
 let starting: Promise<DtdSession> | null = null;
+let startingDartCommand: string | null | undefined;
 let connectedClient: object | null = null;
 let connectedUri: string | null = null;
 let lifecycleTimer: ReturnType<typeof setInterval> | null = null;
@@ -334,6 +335,19 @@ export async function ensureSharedWidgetPreviewDtd(
     startLspLifecycleMonitor(session.uri, documentUri);
     return session.uri;
   }
+  if (starting) {
+    const pending = starting;
+    const pendingDartCommand = startingDartCommand;
+    const current = await pending;
+    if (pendingDartCommand !== requestedDartCommand) {
+      // A concurrent preview request for another Flutter SDK must not inherit
+      // the DTD process started for the first project's SDK.
+      return ensureSharedWidgetPreviewDtd(client, cwd, dartCommand, documentUri);
+    }
+    await connectLspToDtd(current.uri, documentUri);
+    startLspLifecycleMonitor(current.uri, documentUri);
+    return current.uri;
+  }
   if (session) {
     stopLspLifecycleMonitor();
     const stale = session;
@@ -341,12 +355,14 @@ export async function ensureSharedWidgetPreviewDtd(
     try { stale.socket.close(); } catch { /* already closed */ }
     await stale.client.terminateTerminal(stale.pid).catch(() => undefined);
   }
-  if (!starting) {
-    starting = startDtd(client, cwd, requestedDartCommand).then(value => {
-      session = value;
-      return value;
-    }).finally(() => { starting = null; });
-  }
+  startingDartCommand = requestedDartCommand;
+  starting = startDtd(client, cwd, requestedDartCommand).then(value => {
+    session = value;
+    return value;
+  }).finally(() => {
+    starting = null;
+    startingDartCommand = undefined;
+  });
   const current = await starting;
   await connectLspToDtd(current.uri, documentUri);
   startLspLifecycleMonitor(current.uri, documentUri);
