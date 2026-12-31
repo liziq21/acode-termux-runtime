@@ -167,6 +167,8 @@ export class FlutterWidgetPreview {
   private outputRenderFrame = 0;
   private themeObserver: MutationObserver | undefined;
   private stopDtdMonitor: (() => void) | undefined;
+  /** Serialize teardown with subsequent retries so old process groups cannot overlap a new session. */
+  private cleanupPromise: Promise<void> | null = null;
 
   constructor(private readonly apps: SidebarAppsApi, private readonly logger: Logger, private readonly integrationOptions: IntegrationOptionsProvider = () => ({})) {
     if (typeof this.apps?.add !== "function" || typeof this.apps?.remove !== "function") {
@@ -352,6 +354,12 @@ export class FlutterWidgetPreview {
 
     const generation = ++this.generation;
     this.starting = true;
+    // A failed or manually stopped session may still be terminating its
+    // process group. Do not create a replacement until that ownership cleanup
+    // has completed; a newer stop/dispose invalidates this pending start.
+    const pendingCleanup = this.cleanupPromise;
+    if (pendingCleanup) await pendingCleanup;
+    if (this.disposed || generation !== this.generation) return;
     if (this.startButton) this.startButton.textContent = "启动中…";
     this.lastEventSeq = 0;
     this.flutterDebugWaitLogged = false;
@@ -708,7 +716,17 @@ export class FlutterWidgetPreview {
     await this.cleanupSession();
   }
 
-  private async cleanupSession(): Promise<void> {
+  private cleanupSession(): Promise<void> {
+    if (this.cleanupPromise) return this.cleanupPromise;
+    const task = this.cleanupSessionImpl();
+    this.cleanupPromise = task;
+    void task.finally(() => {
+      if (this.cleanupPromise === task) this.cleanupPromise = null;
+    }).catch(() => undefined);
+    return task;
+  }
+
+  private async cleanupSessionImpl(): Promise<void> {
     this.stopDtdMonitor?.();
     this.stopDtdMonitor = undefined;
     const socket = this.socket;
