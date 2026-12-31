@@ -1,6 +1,6 @@
 {
   "name": "acode-termux-runtime",
-  "version": "0.1.232",
+  "version": "0.1.233",
   "description": "Acode integration with Termux runtime and Flutter/Dart tooling",
   "main": "dist/main.js",
   "repository": "https://github.com/liziq21/acode-termux-runtime.git",
