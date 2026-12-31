@@ -79,7 +79,8 @@ function applyTextEdits(view: EditorView, edits: TextEdit[]): void {
   }).sort((a, b) => a.from - b.from || a.to - b.to);
 
   for (let index = 1; index < changes.length; index++) {
-    if (changes[index].from < changes[index - 1].to) {
+    if (changes[index].from < changes[index - 1].to ||
+        changes[index].from === changes[index - 1].from) {
       throw new Error("Dart formatter returned overlapping TextEdits.");
     }
   }
@@ -146,7 +147,9 @@ async function formatActiveDartFile(lsp: LspApi, logs: DebugConsole): Promise<vo
   // Analysis progress is advisory; some clients consume it before extensions
   // see it, and the server can format documents before a progress end event.
 
-  const originalDocument = view.state.doc.toString();
+  // CodeMirror documents are immutable. Keep the snapshot object instead of
+  // serializing the entire file on every save merely to detect stale results.
+  const originalDoc = view.state.doc;
   const requestParams = {
     textDocument: { uri },
     options: { tabSize: 2, insertSpaces: true },
@@ -233,7 +236,7 @@ async function formatActiveDartFile(lsp: LspApi, logs: DebugConsole): Promise<vo
       showSkipNotice("editor-switched", "格式化期间切换了文件，已丢弃旧格式化结果；文件仍会正常保存。");
       return;
     }
-    if (view.state.doc.toString() !== originalDocument) {
+    if (view.state.doc !== originalDoc) {
       logs.debug("dart-formatter", "Discarded formatting response because the document changed");
       showSkipNotice("stale-result", "格式化结果对应的是旧文本，已丢弃以保护新编辑内容。");
       return;
