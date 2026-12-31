@@ -162,8 +162,18 @@ export async function ensureSharedWidgetPreviewDtd(
   dartCommand: string | undefined,
 ): Promise<string> {
   const requestedDartCommand = dartCommand?.trim() || null;
-  if (session && !session.exited && session.socket.readyState === WebSocket.OPEN &&
-      session.dartCommand === requestedDartCommand) {
+  // Dart-Code owns one DTD for the extension/workspace lifecycle and
+  // reuses it when the Analysis Server restarts. Do the same here: changing
+  // projects or Flutter SDKs must not replace a DTD that the active Analysis
+  // Server may already be connected to. A transient output-stream disconnect
+  // also does not imply that the DTD process itself has exited.
+  if (session && !session.exited) {
+    if (session.dartCommand !== requestedDartCommand) {
+      console.info("[Termux Runtime] Reusing the active shared DTD across Flutter SDKs", {
+        activeDartCommand: session.dartCommand,
+        requestedDartCommand,
+      });
+    }
     return session.uri;
   }
 
@@ -171,15 +181,20 @@ export async function ensureSharedWidgetPreviewDtd(
     const pending = starting;
     const pendingDartCommand = startingDartCommand;
     const current = await pending;
-    if (pendingDartCommand === requestedDartCommand) return current.uri;
-    return ensureSharedWidgetPreviewDtd(client, cwd, dartCommand);
+    if (pendingDartCommand !== requestedDartCommand) {
+      console.info("[Termux Runtime] Reusing the in-flight shared DTD startup across Flutter SDKs", {
+        startingDartCommand: pendingDartCommand,
+        requestedDartCommand,
+      });
+    }
+    return current.uri;
   }
 
   if (session) {
-    const stale = session;
+    const exited = session;
     session = null;
-    try { stale.socket.close(1000, "replace-dtd-process"); } catch { /* already closed */ }
-    await stale.client.killManagedProcess(stale.processId).catch(() => undefined);
+    try { exited.socket.close(1000, "replace-exited-dtd-process"); } catch { /* already closed */ }
+    await exited.client.killManagedProcess(exited.processId).catch(() => undefined);
   }
 
   startingDartCommand = requestedDartCommand;
