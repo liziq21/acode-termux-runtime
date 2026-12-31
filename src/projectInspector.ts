@@ -173,21 +173,16 @@ export function startProjectInspector(logs: DebugConsole): () => void {
     const activeProject = selectActiveProject(activePath, classified);
     const workspaceRoot = activeProject ? resolvePubWorkspaceRoot(activeProject, classified) : null;
     const workspaceKinds = classifyWorkspace(classified);
-    const specialKinds: string[] = [];
-    const rootsToScan = rootRefs.filter(root => {
-      const cached = specialKindsCache.get(root.path);
-      if (cached && cached.expiresAt > now) {
-        specialKinds.push(...cached.kinds);
-        return false;
-      }
-      return true;
-    });
-    if (rootsToScan.length) {
-      const detected = await detectSpecialWorkspace(fs, rootsToScan);
-      rootsToScan.forEach(root => specialKindsCache.set(root.path, {
-        expiresAt: now + metadataCacheTtlMs, kinds: detected,
-      }));
-      specialKinds.push(...detected);
+    const specialKindsKey = rootRefs.map(root => root.path).sort().join("|");
+    const cachedSpecialKinds = specialKindsCache.get(specialKindsKey);
+    let specialKinds: string[];
+    if (cachedSpecialKinds && cachedSpecialKinds.expiresAt > now) {
+      specialKinds = [...cachedSpecialKinds.kinds];
+    } else {
+      specialKinds = await detectSpecialWorkspace(fs, rootRefs);
+      specialKindsCache.set(specialKindsKey, {
+        expiresAt: now + metadataCacheTtlMs, kinds: specialKinds,
+      });
       trimCache(specialKindsCache);
     }
     if (stopped || run!==generation) return;
