@@ -45,7 +45,7 @@ function safeDtdEndpoint(raw: string): string {
 }
 
 function redactDtdUrisInText(value: string): string {
-  return value.replace(/\\b(?:wss?):\\/\\/[^\\s"'<>]+/gi, candidate => {
+  return value.replace(/\b(?:wss?):\/\/[^\s"'<>]+/gi, candidate => {
     const punctuation = candidate.match(/[),.;]+$/)?.[0] ?? "";
     const endpoint = candidate.slice(0, candidate.length - punctuation.length);
     try {
