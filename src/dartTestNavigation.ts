@@ -242,35 +242,74 @@ async function getProjectRoot(filePath: string, fsFactory: (uri: string) => Prom
   }
   return dirname(filePath);
 }
+function normalizeAbsolutePath(path: string): string | null {
+  if (!path.startsWith("/") || path.includes("\\0") || path.includes("\\\\")) return null;
+  const segments: string[] = [];
+  for (const segment of path.split("/")) {
+    if (!segment || segment === ".") continue;
+    if (segment === "..") {
+      if (!segments.length) return null;
+      segments.pop();
+    } else {
+      segments.push(segment);
+    }
+  }
+  return "/" + segments.join("/");
+}
+
 async function collectMatchingFiles(
   roots: string[], targetNames: Set<string>, fsFactory: (uri: string) => Promise<AcodeFs>,
 ): Promise<string[]> {
-  const queue = roots.map(path => ({ path, depth: 0 }));
+  // Directory entries may expose a canonical file:// URL (including links).
+  // Never let an entry redirect this bounded package scan outside its root.
+  const queue = roots.flatMap(root => {
+    const path = normalizeAbsolutePath(root);
+    return path ? [{ path, root: path, depth: 0 }] : [];
+  });
   const visited = new Set<string>();
-  const matches: string[] = [];
+  const matches = new Set<string>();
+  let head = 0;
   let scanned = 0;
-  while (queue.length && scanned < MAX_SCAN_ENTRIES) {
-    const current = queue.shift()!;
+
+  while (head < queue.length && scanned < MAX_SCAN_ENTRIES) {
+    const current = queue[head++];
     if (current.depth > MAX_SCAN_DEPTH || visited.has(current.path)) continue;
     visited.add(current.path);
+
     let entries: FsEntry[];
-    try { entries = await (await fsFactory(fileUri(current.path))).lsDir?.() ?? []; }
-    catch { continue; }
+    try {
+      entries = await (await fsFactory(fileUri(current.path))).lsDir?.() ?? [];
+    } catch {
+      continue;
+    }
+
     scanned += entries.length;
     for (const entry of entries) {
       const name = typeof entry.name === "string" ? entry.name : "";
-      const childPath = entry.url?.startsWith("file://")
-        ? getTermuxPathForUri(entry.url) ?? current.path + "/" + name
-        : current.path + "/" + name;
+      if (!name || name === "." || name === ".." || name.includes("/") || name.includes("\\\\")) continue;
+
+      const fallbackPath = current.path.replace(/\\/$/, "") + "/" + name;
+      const reportedPath = entry.url?.startsWith("file://")
+        ? getTermuxPathForUri(entry.url) ?? fallbackPath
+        : fallbackPath;
+      const childPath = normalizeAbsolutePath(reportedPath);
+
+      // A SAF provider can report a URL that differs from the directory being
+      // listed. Treat it as untrusted and keep traversal within the package.
+      if (!childPath || !isInside(current.root, childPath)) continue;
+
       if (entry.isDirectory) {
         if (![".dart_tool", "build", ".git", ".idea", ".vscode"].includes(name)) {
-          queue.push({ path: childPath, depth: current.depth + 1 });
+          queue.push({ path: childPath, root: current.root, depth: current.depth + 1 });
         }
-      } else if (entry.isFile && targetNames.has(name)) matches.push(childPath);
+      } else if (entry.isFile && targetNames.has(name)) {
+        matches.add(childPath);
+      }
       if (scanned >= MAX_SCAN_ENTRIES) break;
     }
   }
-  return [...new Set(matches)];
+
+  return [...matches];
 }
 async function selectTarget(paths: string[]): Promise<string | null> {
   if (paths.length === 1) return paths[0];
