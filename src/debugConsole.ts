@@ -9,15 +9,6 @@ const MAX_ENTRIES = 500;
 const MAX_STORAGE_CHARS = 180_000;
 const LEVEL_WEIGHT: Record<DebugLevel, number> = { debug: 0, info: 1, warn: 2, error: 3 };
 
-function isDebugEntry(value: unknown): value is DebugEntry {
-  if (!value || typeof value !== "object") return false;
-  const entry = value as Partial<DebugEntry>;
-  return typeof entry.time === "string" &&
-    typeof entry.scope === "string" &&
-    typeof entry.message === "string" &&
-    (entry.level === "debug" || entry.level === "info" || entry.level === "warn" || entry.level === "error");
-}
-
 function safeString(value: unknown): string {
   if (typeof value === "string") return value;
   const seen = new WeakSet<object>();
