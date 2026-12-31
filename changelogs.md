@@ -1,3 +1,8 @@
+## 0.1.205
+
+- Resolve the Analysis Server's bundled Dart SDK from `package_config.json` when available, but also search the active document's ancestor directories for `.fvm/flutter_sdk`, `.flutter`, and `vendor/flutter` when package configuration has not been generated.
+- Validate both the selected Flutter executable and its bundled Dart executable through DSTerm before selecting the project SDK for Analysis Server.
+
 ## 0.1.204
 
 - Redact DTD WebSocket paths and authentication query parameters from Widget Preview diagnostics and handshake errors.
