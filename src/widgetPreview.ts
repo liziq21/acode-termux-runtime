@@ -525,7 +525,7 @@ export class FlutterWidgetPreview {
             } else if (level === "warning") {
               this.logger.warn("widget-preview", "Flutter CLI: " + message, details);
             } else if (level === "status" &&
-                /launching the widget preview scaffold|found \\d+ previews|done loading previews|debug service listening|available at:/i.test(message)) {
+                /launching the widget preview scaffold|found \d+ previews|done loading previews|debug service listening|available at:/i.test(message)) {
               this.logger.info("widget-preview", "Flutter CLI: " + message, details);
             }
           }
