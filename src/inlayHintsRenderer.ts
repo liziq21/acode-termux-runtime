@@ -102,6 +102,8 @@ export function createTermuxInlayHintsExtension(options: InlayRendererOptions): 
       decorations = Decoration.none;
       timer: ReturnType<typeof setTimeout> | null = null;
       requestId = 0;
+      requestInFlight = false;
+      refreshAfterRequest = false;
       revision = 0;
       historyFloor = 0;
       history: HintChange[] = [];
@@ -143,6 +145,10 @@ export function createTermuxInlayHintsExtension(options: InlayRendererOptions): 
       }
 
       schedule(): void {
+        if (this.requestInFlight) {
+          this.refreshAfterRequest = true;
+          return;
+        }
         if (this.timer) clearTimeout(this.timer);
         this.timer = setTimeout(() => {
           this.timer = null;
@@ -184,7 +190,13 @@ export function createTermuxInlayHintsExtension(options: InlayRendererOptions): 
         if (!uri) return;
         const client = this.findClient(uri);
         if (!client) return;
+        if (this.requestInFlight) {
+          this.refreshAfterRequest = true;
+          return;
+        }
 
+        this.requestInFlight = true;
+        this.refreshAfterRequest = false;
         const requestId = ++this.requestId;
         const snapshotDoc = this.editor.state.doc;
         const snapshotRevision = this.revision;
@@ -253,6 +265,12 @@ export function createTermuxInlayHintsExtension(options: InlayRendererOptions): 
           this.editor.dispatch({ effects: setHints.of(processed) });
         } catch {
           // A transient LSP request failure must not break editor input.
+        } finally {
+          this.requestInFlight = false;
+          if (!this.destroyed && this.refreshAfterRequest) {
+            this.refreshAfterRequest = false;
+            this.schedule();
+          }
         }
       }
 
