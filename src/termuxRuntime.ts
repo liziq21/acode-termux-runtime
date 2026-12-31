@@ -2,6 +2,7 @@ import { DstermClient, getDstermRuntimeOptions } from "./dstermClient";
 import { createDstermLspTransport } from "./dstermLspTransport";
 import { getUriForPathFromRoot } from "./projectDiscovery";
 import { resolveFlutterSdkRootFromPackageConfig } from "./flutterSdkPaths";
+import { readWorkspacePackageConfig } from "./packageConfig";
 import { createTermuxInlayHintsExtension } from "./inlayHintsRenderer";
 import { DartOutlineTracker } from "./dartOutlineTracker";
 import { createTermuxCodeLensExtension } from "./codeLensRenderer";
@@ -708,37 +709,45 @@ async function resolveFlutterDartCommand(
   documentPath: string | null,
 ): Promise<string | null> {
   const fsFactory = (globalThis as any).acode?.require?.("fs");
-  const packageConfigPath = rootPath.replace(/\/$/, "") + "/.dart_tool/package_config.json";
-  const packageConfigUri = originalRoot && typeof fsFactory === "function"
-    ? getUriForPathFromRoot(originalRoot, rootPath, packageConfigPath)
-    : null;
+  const workspaceRoot = rootPath.replace(/\\/$/, "") || "/";
   let sdkRoot: string | null = null;
   let packageConfigFlutterEntry: { rootUri?: unknown; packageUri?: unknown } | null = null;
   let packageConfigRead = false;
-  let packageConfigResolveFailed = false;
+  let packageConfigUri: string | null = null;
 
-  // package_config.json is the strongest SDK identity signal, but it is not
-  // guaranteed to exist before the first pub get. Do not let its absence hide
-  // an SDK that the project inspector can already find in .fvm/.flutter.
-  if (packageConfigUri) {
+  // Read package_config through the exact child document URL returned by
+  // Acode's SAF directory listing. Synthesized content:// document URIs can
+  // report exists() === false even when the listed document is readable.
+  if (originalRoot && typeof fsFactory === "function") {
     try {
-      const file = await fsFactory(packageConfigUri);
-      if (await file.exists()) {
-        const raw = await file.readFile("utf-8");
-        const config = JSON.parse(
-          typeof raw === "string" ? raw : new TextDecoder().decode(raw),
-        ) as Record<string, unknown>;
+      const packageConfig = await readWorkspacePackageConfig(
+        fsFactory as (uri: string) => Promise<{
+          readFile(encoding?: string): Promise<string | ArrayBuffer>;
+          lsDir?(): Promise<Array<{
+            name?: string;
+            url?: string;
+            isDirectory?: boolean;
+            isFile?: boolean;
+            stat?: { name?: string; url?: string; isDirectory?: boolean; isFile?: boolean };
+          }>>;
+        }>,
+        { uri: originalRoot, path: workspaceRoot },
+      );
+      if (packageConfig) {
         packageConfigRead = true;
-        const packages = Array.isArray(config.packages) ? config.packages as Array<Record<string, unknown>> : [];
+        packageConfigUri = packageConfig.uri;
+        const packages = Array.isArray(packageConfig.config.packages)
+          ? packageConfig.config.packages as Array<Record<string, unknown>>
+          : [];
         const flutterPackage = packages.find(item => item?.name === "flutter");
         packageConfigFlutterEntry = flutterPackage
           ? { rootUri: flutterPackage.rootUri, packageUri: flutterPackage.packageUri }
           : null;
-        sdkRoot = resolveFlutterSdkRootFromPackageConfig(config, pathToFileUri(packageConfigPath));
-        packageConfigResolveFailed = !sdkRoot;
+        sdkRoot = resolveFlutterSdkRootFromPackageConfig(packageConfig.config, packageConfig.uri);
       }
     } catch (error) {
-      console.warn("[Termux Runtime] Could not read Flutter SDK metadata from package_config.json; checking project-local SDK candidates", {
+      console.warn("[Termux Runtime] Could not read Flutter SDK metadata from the listed package_config.json; checking project-local SDK candidates", {
+        rootPath: workspaceRoot,
         packageConfigUri,
         error,
       });
@@ -748,15 +757,22 @@ async function resolveFlutterDartCommand(
   if (sdkRoot) {
     console.info("[Termux Runtime] Resolved Flutter SDK root from package_config.json", {
       sdkRoot,
+      packageConfigUri,
       packageRootUri: packageConfigFlutterEntry?.rootUri ?? null,
       packageUri: packageConfigFlutterEntry?.packageUri ?? null,
     });
   } else if (packageConfigRead) {
     console.warn("[Termux Runtime] package_config.json was readable but its Flutter SDK URI could not be resolved", {
-      packageConfigPath,
+      rootPath: workspaceRoot,
+      packageConfigUri,
       packageRootUri: packageConfigFlutterEntry?.rootUri ?? null,
       packageUri: packageConfigFlutterEntry?.packageUri ?? null,
-      packageConfigResolveFailed,
+    });
+  } else {
+    console.info("[Termux Runtime] Flutter package_config.json was not found through the granted workspace tree", {
+      rootPath: workspaceRoot,
+      hasWorkspaceSafUri: !!originalRoot,
+      hasAcodeFilesystem: typeof fsFactory === "function",
     });
   }
 
