@@ -115,7 +115,7 @@ export class FlutterWidgetPreview {
 
     // The sidebar entry is the feature's primary UI. It must not depend on
     // optional command registration or any other Acode command API.
-    this.apps.add("icon remove_red_eyevisibility", SIDEBAR_ID, "Widget Preview",
+    this.apps.add("remove_red_eyevisibility", SIDEBAR_ID, "Widget Preview",
       container => this.initializeView(container), false,
       container => {
         if (!this.previewStarted && !this.starting && !this.startupFailed) {
