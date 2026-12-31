@@ -1,3 +1,6 @@
+## 0.1.239
+- Serialize Widget Preview session teardown with retries and manual restarts. A replacement Flutter process now waits for the previous managed process group and announced child processes to finish cleanup; teardown failures are contained and logged instead of causing unhandled rejections.
+
 ## 0.1.238
 - Match Dart-Code's Widget Preview process lifecycle during DSTerm outages: keep Flutter and DTD managed processes alive while their output WebSocket reconnects, and only treat a positively observed process exit as termination.
 - Replace finite output-stream reconnect attempts with bounded exponential backoff, periodic managed-process status checks, and rate-limited diagnostics; user stop and plugin disposal still cancel retries immediately.
