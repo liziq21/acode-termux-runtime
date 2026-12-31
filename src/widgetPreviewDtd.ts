@@ -67,7 +67,7 @@ async function startDtd(client: DstermClient, cwd: string): Promise<DtdSession> 
           try { control = JSON.parse(event.data) as Record<string, unknown>; } catch { /* terminal text */ }
           if (control?.type === "command_exit" && !commandSent) {
             commandSent = true;
-            socket!.send(new TextEncoder().encode("dart tooling-daemon --machine\\r"));
+            socket!.send(new TextEncoder().encode("dart tooling-daemon --machine\r"));
             return;
           }
           if (control?.type === "exit") {
@@ -88,7 +88,7 @@ async function startDtd(client: DstermClient, cwd: string): Promise<DtdSession> 
       };
       const parseDtdOutput = () => {
         if (buffer.length > 32_768) buffer = buffer.slice(-16_384);
-        const match = buffer.match(/\\{[^\\r\\n]*"tooling_daemon_details"[^\\r\\n]*\\}/);
+        const match = buffer.match(/\{[^\r\n]*"tooling_daemon_details"[^\r\n]*\}/);
         if (!match) return;
         try {
           const payload = JSON.parse(match[0]) as { tooling_daemon_details?: { uri?: unknown } };
@@ -101,7 +101,7 @@ async function startDtd(client: DstermClient, cwd: string): Promise<DtdSession> 
       socket!.addEventListener("error", onError);
       socket!.addEventListener("close", onClose);
       socket!.addEventListener("open", () => {
-        socket!.send(new TextEncoder().encode("\\x1b[?1;2c"));
+        socket!.send(new TextEncoder().encode("\x1b[?1;2c"));
       }, { once: true });
     });
 
