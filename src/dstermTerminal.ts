@@ -198,11 +198,6 @@ export async function openDstermTerminal(
   // Do not inject a command as soon as the WebSocket opens: the shell may
   // still be printing its login/welcome output. DSTerm emits command_exit when
   // its shell-integration script reaches the first ready prompt.
-  let initialCommandPending = typeof initialCommand === "string" && initialCommand.length > 0;
-  if (initialCommandPending) {
-    const initialBytes = new TextEncoder().encode(initialCommand + "\r").byteLength;
-    if (initialBytes > 64 * 1024) throw new Error("Initial terminal command exceeds the input limit.");
-  }
   const pendingInput: string[] = [];
   let pendingBytes = 0;
   const flushPendingInput = (): void => {
