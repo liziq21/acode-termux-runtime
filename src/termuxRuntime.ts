@@ -1569,11 +1569,13 @@ export function monitorTermuxDartLspDtd(
 
   const getActiveDartState = (): any | undefined => {
     const states = manager.getActiveClients();
+    const lifecycle = filePath ? DartAnalysisLifecycle.forFile(filePath) : null;
     return Array.isArray(states) ? states.find((state: any) =>
       String(state?.server?.id ?? "").toLowerCase() === DART_SERVER_ID &&
       state?.client?.connected === true &&
       typeof state?.client?.request === "function" &&
-      state.client.serverCapabilities !== undefined
+      state.client.serverCapabilities !== undefined &&
+      (!lifecycle || (state?.transport?.getDstermSessionId?.() ?? state?.transport?.dstermSessionId) === lifecycle.id)
     ) : undefined;
   };
 
