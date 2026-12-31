@@ -490,33 +490,91 @@ export class FlutterWidgetPreview {
     if (this.reconnectingSocket) return this.reconnectingSocket;
     const task = (async () => {
       const id = this.managedProcessId, client = this.client;
-      if (!id || !client) { this.fail(new Error("Managed Process 输出连接已关闭，且没有可恢复的进程会话。"), generation); return; }
-      const delays = [500, 1000, 2000, 3000, 5000, 5000, 5000, 5000];
+      if (!id || !client) {
+        this.fail(new Error("Managed Process 输出连接已关闭，且没有可恢复的进程会话。"), generation);
+        return;
+      }
+
+      // A lost output WebSocket is not evidence that Flutter exited. In
+      // particular, DSTerm may temporarily be unreachable while the managed
+      // process keeps running. Keep the session alive until the process
+      // status endpoint positively reports exit or the user stops preview.
+      let attempt = 0;
       let lastError = new Error("Managed Process WebSocket closed.");
-      for (const delay of delays) {
-        if (this.disposed || generation !== this.generation || this.socket !== closedSocket) return;
+      let lastWarningAt = 0;
+      this.setStatus("Flutter Widget Preview 仍在运行；正在恢复输出连接…");
+      while (!this.disposed && generation === this.generation && this.socket === closedSocket) {
+        const delay = Math.min(500 * (2 ** Math.min(attempt, 5)), 15000);
         await new Promise(resolve => setTimeout(resolve, delay));
         if (this.disposed || generation !== this.generation || this.socket !== closedSocket) return;
+
         let candidate: WebSocket | undefined;
         try {
           candidate = await client.createManagedProcessSocket(id, this.lastEventSeq);
           await new Promise<void>((resolve, reject) => {
             let settled = false;
-            const finish = (error?: Error) => { if (settled) return; settled = true; clearTimeout(timer); candidate?.removeEventListener("open", onOpen); candidate?.removeEventListener("error", onError); candidate?.removeEventListener("close", onClose); if (error) reject(error); else resolve(); };
+            const finish = (error?: Error) => {
+              if (settled) return;
+              settled = true;
+              clearTimeout(timer);
+              candidate?.removeEventListener("open", onOpen);
+              candidate?.removeEventListener("error", onError);
+              candidate?.removeEventListener("close", onClose);
+              if (error) reject(error); else resolve();
+            };
             const timer = setTimeout(() => finish(new Error("Managed Process WebSocket 重连超时。")), 8000);
-            const onOpen = () => finish(), onError = () => finish(new Error("Managed Process WebSocket 重连失败。")), onClose = () => finish(new Error("Managed Process 输出流重连期间已关闭。"));
-            candidate!.addEventListener("open", onOpen, { once: true }); candidate!.addEventListener("error", onError, { once: true }); candidate!.addEventListener("close", onClose, { once: true });
+            const onOpen = () => finish();
+            const onError = () => finish(new Error("Managed Process WebSocket 重连失败。"));
+            const onClose = () => finish(new Error("Managed Process 输出流重连期间已关闭。"));
+            candidate!.addEventListener("open", onOpen, { once: true });
+            candidate!.addEventListener("error", onError, { once: true });
+            candidate!.addEventListener("close", onClose, { once: true });
           });
-          if (this.disposed || generation !== this.generation || this.socket !== closedSocket) { candidate.close(1000, "stale-process-reconnect"); return; }
-          this.socket = candidate; this.attachSocketListeners(candidate, generation);
-          this.setStatus(this.previewStarted ? "预览服务仍在运行，输出连接已恢复。" : "输出连接已恢复，Flutter Widget Preview 继续启动。");
+          if (this.disposed || generation !== this.generation || this.socket !== closedSocket) {
+            candidate.close(1000, "stale-process-reconnect");
+            return;
+          }
+          this.socket = candidate;
+          this.attachSocketListeners(candidate, generation);
+          this.setStatus(this.previewStarted
+            ? "预览服务仍在运行，输出连接已恢复。"
+            : "输出连接已恢复，Flutter Widget Preview 继续启动。");
+          this.logger.info("widget-preview", "Flutter managed-process output stream reconnected", {
+            processId: id,
+            lastEventSeq: this.lastEventSeq,
+            attempts: attempt + 1,
+          });
           return;
-        } catch (error) { lastError = error instanceof Error ? error : new Error(String(error)); try { candidate?.close(); } catch {} }
-      }
-      if (!this.disposed && generation === this.generation && this.socket === closedSocket) {
-        try { const status = await client.getManagedProcessStatus(id); if (status.state === "exited") { this.fail(new Error("Flutter Widget Preview 进程已退出（exit=" + (status.exit?.exit_code ?? "unknown") + "）。"), generation); return; } }
-        catch (error) { lastError = error instanceof Error ? error : new Error(String(error)); }
-        this.fail(new Error("无法恢复 Managed Process 输出连接：" + lastError.message), generation);
+        } catch (error) {
+          lastError = error instanceof Error ? error : new Error(String(error));
+          try { candidate?.close(); } catch { /* already closed */ }
+          attempt++;
+
+          // Do not flood the debug console during a prolonged local-daemon
+          // outage. The first failure and subsequent 30-second intervals are
+          // sufficient to diagnose the transport without hiding process state.
+          if (!lastWarningAt || Date.now() - lastWarningAt >= 30000) {
+            this.logger.warn("widget-preview", "Managed Process output reconnect is still unavailable; retaining Flutter process", {
+              processId: id,
+              attempts: attempt,
+              error: lastError.message,
+            });
+            lastWarningAt = Date.now();
+          }
+
+          if (attempt % 3 === 0) {
+            try {
+              const status = await client.getManagedProcessStatus(id);
+              if (status.state === "exited") {
+                this.fail(new Error("Flutter Widget Preview 进程已退出（exit=" + (status.exit?.exit_code ?? "unknown") + "）。"), generation);
+                return;
+              }
+            } catch {
+              // Status lookup can fail for the same transient reason as ticket
+              // creation. Unknown is not equivalent to exited.
+            }
+          }
+        }
       }
     })();
     this.reconnectingSocket = task;
