@@ -73,7 +73,7 @@ export function resolveFlutterSdkRootFromPackageConfig(
       const root = rootValue.startsWith("/")
         ? normalizePath(rootValue)
         : uriToFilePath(new URL(rootValue, configBase), configBase);
-      if (root && root.startsWith("/")) return root.replace(/\\/$/, "");
+      if (root && root.startsWith("/")) return root.replace(/\/$/, "");
     }
 
     const packages = Array.isArray(value.packages)
@@ -86,7 +86,7 @@ export function resolveFlutterSdkRootFromPackageConfig(
     const packageRootPath = uriToFilePath(packageRoot, configBase);
     if (!packageRootPath) return null;
     const packageUri = typeof flutter.packageUri === "string" ? flutter.packageUri : "lib/";
-    const packageLib = new URL(packageUri, pathToFileUri(packageRootPath.replace(/\\/$/, "") + "/"));
+    const packageLib = new URL(packageUri, pathToFileUri(packageRootPath.replace(/\/$/, "") + "/"));
     const packageLibPath = uriToFilePath(packageLib, configBase);
     if (!packageLibPath) return null;
 
