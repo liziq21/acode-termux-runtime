@@ -735,6 +735,7 @@ export class FlutterWidgetPreview {
       this.frame.src = themedPreviewUrl(url);
       this.frame.hidden = false;
     }
+    this.besideView.update(themedPreviewUrl(url));
     if (this.startButton) this.startButton.disabled = false;
     if (this.stopButton) this.stopButton.disabled = false;
     this.setStatus("预览服务已启动：" + url);
