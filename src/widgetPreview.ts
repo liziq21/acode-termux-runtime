@@ -235,9 +235,9 @@ export class FlutterWidgetPreview {
   private renderOutput(): void {
     if (!this.outputView) return;
     const clean = this.outputTail
-      .replace(/\x1b\\]8;;[^\x07]*(?:\x07|\x1b\\\\)/g, "")
-      .replace(/\x1b\\][^\x07]*(?:\x07|\x1b\\\\)/g, "")
-      .replace(/\x1b\\[[0-?]*[ -/]*[@-~]/g, "")
+      .replace(/\x1b\]8;;[^\x07]*(?:\x07|\x1b\\)/g, "")
+      .replace(/\x1b\][^\x07]*(?:\x07|\x1b\\)/g, "")
+      .replace(/\x1b\[[0-?]*[ -/]*[@-~]/g, "")
       .replace(/\x1b[\x40-\x5f]/g, "")
       .replace(/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/g, "");
     const output = this.outputView;
