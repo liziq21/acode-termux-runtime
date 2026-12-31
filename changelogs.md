@@ -1,3 +1,6 @@
+## 0.1.218
+- Remove redundant state resets from the one-shot TestOutlineVisitor; each Outline traversal creates a fresh visitor, so these resets did no work.
+
 ## 0.1.217
 - Reuse the Test Outline CodeLens result across the early test render and final combined render, avoiding a second full Outline traversal and duplicate lens construction per refresh.
 
