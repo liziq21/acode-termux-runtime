@@ -10,31 +10,15 @@ type DtdSession = {
   exited: boolean;
 };
 
-const DART_SERVER_ID = "dart-termux";
 const DTD_START_TIMEOUT_MS = 20_000;
-
-type ActiveDartClient = {
-  connected?: boolean;
-  serverCapabilities?: {
-    experimental?: Record<string, unknown>;
-  };
-  request?: (method: string, params: unknown) => Promise<unknown>;
-};
 
 let session: DtdSession | null = null;
 let starting: Promise<DtdSession> | null = null;
 let startingDartCommand: string | null | undefined;
+let dtdStreamReconnect: Promise<void> | null = null;
+let lifecycleGeneration = 0;
 function sleep(ms: number): Promise<void> {
   return new Promise(resolve => setTimeout(resolve, ms));
-}
-
-function safeDtdEndpoint(raw: string): string {
-  try {
-    const uri = new URL(raw);
-    return uri.protocol + "//" + uri.host;
-  } catch {
-    return "<invalid-dtd-uri>";
-  }
 }
 
 function redactDtdUrisInText(value: string): string {
@@ -212,6 +196,7 @@ export async function ensureSharedWidgetPreviewDtd(
 }
 
 export async function disposeSharedWidgetPreviewDtd(): Promise<void> {
+  lifecycleGeneration++;
   if (starting) {
     try { await starting; } catch { /* failed startup already cleans up its process */ }
   }
