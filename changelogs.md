@@ -1,3 +1,6 @@
+## 0.1.222
+- Use fish-compatible quoting for Flutter Widget Preview and Dart Tooling Daemon startup commands sent through the interactive Termux PTY; avoid POSIX quote escapes that fish parses differently.
+
 ## 0.1.221
 - Keep DSTerm request deadlines active until response bodies are fully consumed and cap control-plane response bodies at 16 MiB.
 - Reject HTTP redirects on DSTerm requests so the long-lived loopback token cannot be forwarded to another origin.
