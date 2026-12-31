@@ -372,8 +372,12 @@ export class FlutterWidgetPreview {
 
   private attachSocketListeners(socket: WebSocket, generation: number): void {
     socket.addEventListener("message", event => this.handleSocketMessage(event, socket, generation));
-    socket.addEventListener("close", () => {
+    socket.addEventListener("close", event => {
       if (this.disposed || generation !== this.generation || this.socket !== socket) return;
+      this.logger.warn("widget-preview", "DSTerm preview PTY WebSocket closed", {
+        code: event.code, reason: event.reason, wasClean: event.wasClean,
+        previewStarted: this.previewStarted, pid: this.terminalPid,
+      });
       void this.reconnectTerminalSocket(socket, generation);
     });
   }
@@ -414,11 +418,13 @@ export class FlutterWidgetPreview {
         this.fail(new Error("DSTerm 预览连接已关闭，且没有可恢复的 PTY 会话。"), generation);
         return;
       }
-      const delays = [500, 1500, 3000];
+      // DSTerm may be briefly unavailable while Android restarts its service.
+      // Keep trying for ~30 seconds before declaring the PTY unrecoverable.
+      const delays = [500, 1000, 2000, 3000, 5000, 5000, 5000, 5000];
       let lastError: Error = new Error("DSTerm terminal WebSocket closed.");
       for (let attempt = 0; attempt < delays.length; attempt++) {
         if (this.disposed || generation !== this.generation || this.socket !== closedSocket) return;
-        this.setStatus("DSTerm 预览连接中断，正在恢复终端连接（" + (attempt + 1) + "/3）…");
+        this.setStatus("DSTerm 预览连接中断，正在恢复终端连接（" + (attempt + 1) + "/" + delays.length + "）…");
         await new Promise(resolve => setTimeout(resolve, delays[attempt]));
         if (this.disposed || generation !== this.generation || this.socket !== closedSocket) return;
         let candidate: WebSocket | undefined;
@@ -474,7 +480,17 @@ export class FlutterWidgetPreview {
       if (!this.disposed && generation === this.generation && this.socket === closedSocket) {
         const terminalOutput = this.outputTail.replace(/\x1b\[[0-?]*[ -/]*[@-~]/g, "").trim().slice(-4000);
         const details = terminalOutput ? "\n最近 Flutter/Termux 输出：\n" + terminalOutput : "";
-        this.fail(new Error("Termux 预览连接意外关闭，无法恢复现有 PTY 会话：" + lastError.message + details), generation);
+        if (this.previewStarted && this.previewUrl) {
+          // The preview web server may outlive its terminal control socket.
+          // Do not blank a working iframe or kill the preview merely because
+          // DSTerm's PTY session can no longer be reattached.
+          this.logger.error("widget-preview", "DSTerm PTY connection was lost after preview became ready; keeping the preview iframe alive", {
+            pid, previewUrl: this.previewUrl, error: lastError.message, terminalOutput,
+          });
+          this.setStatus("预览服务已启动，但 DSTerm 终端连接无法恢复；当前预览保持显示。停止后可重新启动。");
+        } else {
+          this.fail(new Error("Termux 预览连接意外关闭，无法恢复现有 PTY 会话：" + lastError.message + details), generation);
+        }
       }
     })();
     this.reconnectingSocket = task;
