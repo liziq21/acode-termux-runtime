@@ -976,7 +976,7 @@ export function createTermuxRuntime(lsp: LspApi): Acode.LspRuntimeProvider {
                   enableSnippets: true,
                   completeFunctionCalls: true,
                   documentation: "full",
-                  maxCompletionItems: 1000,
+                  maxCompletionItems: 200,
                   includeDependenciesInWorkspaceSymbols: true,
                   inlayHints: true,
                   renameFilesWithClasses: "never",

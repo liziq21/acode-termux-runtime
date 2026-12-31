@@ -119,6 +119,8 @@ export class FlutterWidgetPreview {
   private terminalPid: number | undefined;
   private previewProcessPid: number | undefined;
   private socket: WebSocket | undefined;
+  private reconnectingSocket: Promise<void> | null = null;
+  private currentStartCommand = "";
   private startupTimer: ReturnType<typeof setTimeout> | undefined;
   private disposed = false;
   private starting = false;
@@ -183,18 +185,30 @@ export class FlutterWidgetPreview {
     status.setAttribute("role", "status");
     status.style.cssText = "font-size:12px;opacity:.8;overflow-wrap:anywhere;flex:0 0 auto;";
     status.textContent = "打开 Flutter 项目后，点击“启动预览”。";
+    const outputDetails = document.createElement("details");
+    outputDetails.style.cssText = "flex:0 0 auto;min-width:0;max-height:34%;overflow:hidden;";
+    const outputSummary = document.createElement("summary");
+    outputSummary.textContent = "启动日志";
+    outputSummary.style.cssText = "font-size:11px;opacity:.65;cursor:pointer;user-select:none;padding:2px 0;";
     const output = document.createElement("pre");
     output.setAttribute("aria-label", "Widget Preview 启动日志");
-    output.style.cssText = "display:none;flex:0 1 32%;min-height:72px;max-height:38%;overflow:auto;overscroll-behavior:contain;white-space:pre-wrap;overflow-wrap:anywhere;word-break:break-word;margin:0;padding:8px;border:1px solid var(--border-color, #8885);border-radius:4px;font:11px/1.45 monospace;user-select:text;-webkit-user-select:text;";
+    output.style.cssText = "display:none;max-height:180px;overflow:auto;overscroll-behavior:contain;white-space:pre-wrap;overflow-wrap:anywhere;word-break:break-word;margin:4px 0 0;padding:8px;border:1px solid var(--border-color, #8885);border-radius:4px;font:11px/1.45 monospace;user-select:text;-webkit-user-select:text;";
+    outputDetails.append(outputSummary, output);
     const frame = document.createElement("iframe");
     frame.title = "Flutter Widget Preview";
-    frame.style.cssText = "border:0;flex:1;min-height:180px;width:100%;background:var(--background-color,transparent);";
+    frame.tabIndex = 0;
+    frame.style.cssText = "display:block;border:0;flex:1 1 auto;min-height:180px;width:100%;background:var(--background-color,transparent);pointer-events:auto;touch-action:auto;";
     frame.referrerPolicy = "no-referrer";
-    frame.setAttribute("sandbox", "allow-scripts allow-same-origin allow-forms allow-pointer-lock");
-    frame.allow = "clipboard-read; clipboard-write; cross-origin-isolated";
+    frame.setAttribute("sandbox", "allow-scripts allow-same-origin allow-forms allow-pointer-lock allow-modals");
+    frame.allow = "clipboard-read; clipboard-write; fullscreen; cross-origin-isolated";
     frame.hidden = true;
+    // Keep pointer and wheel gestures inside the preview instead of allowing
+    // the surrounding Acode sidebar to interpret them as panel gestures.
+    for (const eventName of ["pointerdown", "pointerup", "wheel", "touchstart", "touchmove"]) {
+      frame.addEventListener(eventName, event => event.stopPropagation(), { passive: true });
+    }
     toolbar.append(start, stop);
-    root.append(toolbar, status, output, frame);
+    root.append(toolbar, status, outputDetails, frame);
     container.append(root);
     this.startButton = start;
     this.stopButton = stop;
@@ -317,6 +331,7 @@ export class FlutterWidgetPreview {
         ? project.flutterSdk.replace(/\/$/, "") + "/bin/flutter"
         : integrationOptions.flutterCommand;
       const startCommand = buildStartCommand({ ...integrationOptions, dtdUrl, flutterCommand });
+      this.currentStartCommand = startCommand;
       const status = await client.getStatus();
       if (status.status !== "OK") throw new Error("DSTerm 当前不可用。");
       const pid = await client.createTerminal(120, 40, cwd);
@@ -349,37 +364,7 @@ export class FlutterWidgetPreview {
         }, { once: true });
       });
 
-      socket.addEventListener("message", event => {
-        if (this.disposed || generation !== this.generation) return;
-        if (typeof event.data === "string") {
-          let control: Record<string, unknown> | undefined;
-          try { control = JSON.parse(event.data) as Record<string, unknown>; } catch { /* PTY text */ }
-          if (control?.type === "command_exit") {
-            if (!this.commandSent) {
-              this.commandSent = true;
-              socket.send(new TextEncoder().encode(startCommand + "\r"));
-              this.setStatus("Flutter Widget Preview 正在编译并启动…");
-            } else {
-              this.fail(new Error(this.outputTail.trim() || "Flutter Widget Preview 进程已退出。"), generation);
-            }
-            return;
-          }
-          if (control?.type === "exit") {
-            this.fail(new Error("Termux 预览终端已退出。"), generation);
-            return;
-          }
-          this.consumeOutput(event.data, generation);
-        } else if (event.data instanceof ArrayBuffer) {
-          this.consumeOutput(new TextDecoder().decode(event.data), generation);
-        } else if (event.data instanceof Blob) {
-          void event.data.text().then(text => this.consumeOutput(text, generation));
-        }
-      });
-      socket.addEventListener("close", () => {
-        if (!this.disposed && generation === this.generation) {
-          this.fail(new Error(this.previewStarted ? "Flutter Widget Preview 连接已关闭。" : "Termux 预览连接意外关闭。"), generation);
-        }
-      });
+      this.attachSocketListeners(socket, generation);
       this.startupTimer = setTimeout(() => {
         if (this.previewStarted) return;
         const phase = this.commandSent
@@ -397,6 +382,134 @@ export class FlutterWidgetPreview {
     }
   }
 
+  private attachSocketListeners(socket: WebSocket, generation: number): void {
+    socket.addEventListener("message", event => this.handleSocketMessage(event, socket, generation));
+    socket.addEventListener("close", event => {
+      if (this.disposed || generation !== this.generation || this.socket !== socket) return;
+      this.logger.warn("widget-preview", "DSTerm preview PTY WebSocket closed", {
+        code: event.code, reason: event.reason, wasClean: event.wasClean,
+        previewStarted: this.previewStarted, pid: this.terminalPid,
+      });
+      void this.reconnectTerminalSocket(socket, generation);
+    });
+  }
+
+  private handleSocketMessage(event: MessageEvent, socket: WebSocket, generation: number): void {
+    if (this.disposed || generation !== this.generation || this.socket !== socket) return;
+    if (typeof event.data === "string") {
+      let control: Record<string, unknown> | undefined;
+      try { control = JSON.parse(event.data) as Record<string, unknown>; } catch { /* PTY text */ }
+      if (control?.type === "command_exit") {
+        if (!this.commandSent) {
+          this.commandSent = true;
+          socket.send(new TextEncoder().encode(this.currentStartCommand + "\r"));
+          this.setStatus("Flutter Widget Preview 正在编译并启动…");
+        } else {
+          this.fail(new Error(this.outputTail.trim() || "Flutter Widget Preview 进程已退出。"), generation);
+        }
+        return;
+      }
+      if (control?.type === "exit") {
+        this.fail(new Error("Termux 预览终端已退出。"), generation);
+        return;
+      }
+      this.consumeOutput(event.data, generation);
+    } else if (event.data instanceof ArrayBuffer) {
+      this.consumeOutput(new TextDecoder().decode(event.data), generation);
+    } else if (event.data instanceof Blob) {
+      void event.data.text().then(text => this.consumeOutput(text, generation));
+    }
+  }
+
+  private async reconnectTerminalSocket(closedSocket: WebSocket, generation: number): Promise<void> {
+    if (this.reconnectingSocket) return this.reconnectingSocket;
+    const task = (async () => {
+      const pid = this.terminalPid;
+      const client = this.client;
+      if (pid === undefined || !client) {
+        this.fail(new Error("DSTerm 预览连接已关闭，且没有可恢复的 PTY 会话。"), generation);
+        return;
+      }
+      // DSTerm may be briefly unavailable while Android restarts its service.
+      // Keep trying for ~30 seconds before declaring the PTY unrecoverable.
+      const delays = [500, 1000, 2000, 3000, 5000, 5000, 5000, 5000];
+      let lastError: Error = new Error("DSTerm terminal WebSocket closed.");
+      for (let attempt = 0; attempt < delays.length; attempt++) {
+        if (this.disposed || generation !== this.generation || this.socket !== closedSocket) return;
+        this.setStatus("DSTerm 预览连接中断，正在恢复终端连接（" + (attempt + 1) + "/" + delays.length + "）…");
+        await new Promise(resolve => setTimeout(resolve, delays[attempt]));
+        if (this.disposed || generation !== this.generation || this.socket !== closedSocket) return;
+        let candidate: WebSocket | undefined;
+        try {
+          const ticket = await client.createTerminalTicket(pid);
+          const endpoint = new URL(client.baseUrl);
+          endpoint.protocol = "ws:";
+          endpoint.pathname = "/terminals/" + pid;
+          endpoint.search = "?ticket=" + encodeURIComponent(ticket);
+          candidate = new WebSocket(endpoint.toString());
+          candidate.binaryType = "arraybuffer";
+          await new Promise<void>((resolve, reject) => {
+            let settled = false;
+            const timer = setTimeout(() => finish(new Error("重连 DSTerm 预览 WebSocket 超时。")), 8000);
+            const finish = (error?: Error) => {
+              if (settled) return;
+              settled = true;
+              clearTimeout(timer);
+              candidate?.removeEventListener("open", onOpen);
+              candidate?.removeEventListener("error", onError);
+              candidate?.removeEventListener("close", onClose);
+              if (error) reject(error);
+              else resolve();
+            };
+            const onOpen = () => finish();
+            const onError = () => finish(new Error("DSTerm 预览 WebSocket 重连失败。"));
+            const onClose = () => finish(new Error("DSTerm PTY 在 WebSocket 重连期间已关闭。"));
+            candidate!.addEventListener("open", onOpen, { once: true });
+            candidate!.addEventListener("error", onError, { once: true });
+            candidate!.addEventListener("close", onClose, { once: true });
+          });
+          if (this.disposed || generation !== this.generation || this.socket !== closedSocket) {
+            candidate.close(1000, "stale-preview-reconnect");
+            return;
+          }
+          this.socket = candidate;
+          this.attachSocketListeners(candidate, generation);
+          this.logger.warn("widget-preview", "reconnected to existing DSTerm preview PTY", {
+            pid, attempt: attempt + 1, previewStarted: this.previewStarted,
+          });
+          this.setStatus(this.previewStarted
+            ? "预览服务仍在运行，DSTerm 终端连接已恢复。"
+            : "DSTerm 终端连接已恢复，Flutter Widget Preview 继续启动…");
+          return;
+        } catch (error) {
+          lastError = error instanceof Error ? error : new Error(String(error));
+          try { candidate?.close(1000, "preview-reconnect-failed"); } catch { /* already closed */ }
+          this.logger.warn("widget-preview", "DSTerm preview PTY reconnect attempt failed", {
+            pid, attempt: attempt + 1, error: lastError.message,
+          });
+        }
+      }
+      if (!this.disposed && generation === this.generation && this.socket === closedSocket) {
+        const terminalOutput = this.outputTail.replace(/\x1b\[[0-?]*[ -/]*[@-~]/g, "").trim().slice(-4000);
+        const details = terminalOutput ? "\n最近 Flutter/Termux 输出：\n" + terminalOutput : "";
+        if (this.previewStarted && this.previewUrl) {
+          // The preview web server may outlive its terminal control socket.
+          // Do not blank a working iframe or kill the preview merely because
+          // DSTerm's PTY session can no longer be reattached.
+          this.logger.error("widget-preview", "DSTerm PTY connection was lost after preview became ready; keeping the preview iframe alive", {
+            pid, previewUrl: this.previewUrl, error: lastError.message, terminalOutput,
+          });
+          this.setStatus("预览服务已启动，但 DSTerm 终端连接无法恢复；当前预览保持显示。停止后可重新启动。");
+        } else {
+          this.fail(new Error("Termux 预览连接意外关闭，无法恢复现有 PTY 会话：" + lastError.message + details), generation);
+        }
+      }
+    })();
+    this.reconnectingSocket = task;
+    try { await task; }
+    finally { if (this.reconnectingSocket === task) this.reconnectingSocket = null; }
+  }
+
   private consumeOutput(chunk: string, generation: number): void {
     if (!this.flutterDebugWaitLogged && /Waiting for connection from debug service on Web Server/i.test(chunk)) {
       this.flutterDebugWaitLogged = true;
@@ -409,10 +522,17 @@ export class FlutterWidgetPreview {
     this.renderOutput();
     this.outputBuffer += chunk;
     if (this.outputBuffer.length > 128 * 1024) this.outputBuffer = this.outputBuffer.slice(-64 * 1024);
-    const lines = this.outputBuffer.split(/\r?\n/);
+    const lines = this.outputBuffer.split(/\r\n|\n|\r/);
     this.outputBuffer = lines.pop() ?? "";
     for (const line of lines) {
-      const candidate = line.trim();
+      // PTY output may include terminal styling/control sequences around
+      // Flutter's otherwise plain JSON machine-protocol lines.
+      const candidate = line
+        .replace(/\x1b\]8;;[^\x07]*(?:\x07|\x1b\\)/g, "")
+        .replace(/\x1b\][^\x07]*(?:\x07|\x1b\\)/g, "")
+        .replace(/\x1b\[[0-?]*[\x20-\x2f]*[@-~]/g, "")
+        .replace(/\x1b[@-_]/g, "")
+        .trim();
       if (!candidate.startsWith("[{") || !candidate.endsWith("}]")) continue;
       try {
         const notifications = JSON.parse(candidate) as PreviewNotification[];
@@ -427,6 +547,22 @@ export class FlutterWidgetPreview {
           } else if (notification?.event === "widget_preview.started") {
             const url = validatePreviewUrl(notification.params?.url);
             this.showPreview(url, generation);
+          } else if (notification?.event === "widget_preview.logMessage") {
+            const level = notification.params?.level;
+            const message = notification.params?.message;
+            if (typeof message !== "string" || !message.trim()) continue;
+            const details = { level: typeof level === "string" ? level : "unknown" };
+            if (level === "error") {
+              // Flutter may report non-fatal errors during preview discovery.
+              // Record them for diagnosis, but let widget_preview.started remain
+              // the authoritative signal that the preview server is ready.
+              this.logger.error("widget-preview", "Flutter CLI: " + message, details);
+            } else if (level === "warning") {
+              this.logger.warn("widget-preview", "Flutter CLI: " + message, details);
+            } else if (level === "status" &&
+                /launching the widget preview scaffold|found \d+ previews|done loading previews|debug service listening|available at:/i.test(message)) {
+              this.logger.info("widget-preview", "Flutter CLI: " + message, details);
+            }
           }
         }
       } catch (error) {

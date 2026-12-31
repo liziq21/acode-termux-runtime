@@ -1,3 +1,25 @@
+## 0.1.209
+
+- Reduce Acode WebView work during normal Dart editing by removing per-response success logging from the hot LSP path; only failed or slow responses are reported.
+- Remove cancelled LSP requests from transport diagnostics instead of letting abandoned requests inflate pending-request counts.
+- Wait through DSTerm's full 30-second reconnect grace before treating repeated HTTP 409 responses as a stale LSP session and restarting Analysis Server.
+- Lower the Dart completion result ceiling from 1000 to 200 to reduce large completion payloads on constrained Termux devices.
+- Cache project analysis exclusions and special workspace marker scans for 60 seconds, invalidating metadata when relevant project files or workspace roots change.
+- Keep Widget Preview startup logs collapsed by default so the preview gets more vertical space; make the iframe explicitly focusable and interactive inside the Acode sidebar.
+
+## 0.1.208
+
+- Wait up to ~2.5 minutes for Analysis Server initial analysis on large Termux workspaces instead of failing after three short request timeouts.
+- Keep an already-ready preview iframe alive if the DSTerm PTY control socket cannot be restored; log WebSocket close code/reason and retry service recovery for ~30 seconds.
+- Treat DSTerm `404 not_found` during terminal cleanup as an already-terminated PTY, avoiding noisy cleanup failures after natural exit or service restart.
+
+## 0.1.207
+
+- Retry the Flutter-required Analysis Server initial-analysis barrier when a slow Termux workspace causes a transient LSP request timeout; do not require users to restart Widget Preview manually.
+- Reconnect the existing authenticated DSTerm PTY WebSocket after transient transport closure using a fresh PID-bound one-time ticket, preserving the running Flutter CLI instead of immediately tearing down the preview session.
+- Strip PTY ANSI/OSC control sequences and support CR-only line endings before parsing Flutter machine events, so initialization/started notifications are not silently skipped.
+- Capture Flutter's machine-protocol warning/error messages and key startup milestones in the plugin log, and include recent Flutter/Termux output when PTY recovery ultimately fails.
+
 ## 0.1.206
 
 - Add per-stage Widget Preview DTD/LSP handshake diagnostics, including method names and elapsed times without logging document URIs or DTD credentials.

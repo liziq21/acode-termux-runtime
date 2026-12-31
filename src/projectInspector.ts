@@ -86,6 +86,19 @@ export function startProjectInspector(logs: DebugConsole): () => void {
   let debounce: ReturnType<typeof setTimeout> | null = null;
   let lastClassificationKey = "";
   const listeners: Array<{event:string;listener:Listener}> = [];
+  // SAF-backed metadata reads are expensive on Termux. Cache project exclusions
+  // and workspace marker scans across ordinary file switches; invalidate them
+  // only when project metadata or workspace roots change.
+  const metadataCacheTtlMs = 60_000;
+  const exclusionsCache = new Map<string, { expiresAt: number; paths: string[] }>();
+  const specialKindsCache = new Map<string, { expiresAt: number; kinds: string[] }>();
+  const trimCache = <T>(cache: Map<string, T>, limit = 256): void => {
+    while (cache.size > limit) {
+      const first = cache.keys().next().value;
+      if (first === undefined) break;
+      cache.delete(first);
+    }
+  };
 
   const inspect = async (reason: string) => {
     const run = ++generation;
@@ -128,10 +141,17 @@ export function startProjectInspector(logs: DebugConsole): () => void {
     }
     const classifiedAll = discovered.map(classifyProject);
     const analysisExclusions: string[] = [];
-    // SAF metadata reads are relatively expensive. Keep bounded concurrency
-    // instead of serially reading every package on each editor file switch.
-    for (let index = 0; index < classifiedAll.length; index += 8) {
-      const batch = classifiedAll.slice(index, index + 8);
+    const now = Date.now();
+    const missingExclusions: ClassifiedProject[] = [];
+    for (const project of classifiedAll) {
+      const cached = exclusionsCache.get(project.path);
+      if (cached && cached.expiresAt > now) analysisExclusions.push(...cached.paths);
+      else missingExclusions.push(project);
+    }
+    // Only read changed/expired analysis_options.yaml files. Keep concurrency
+    // bounded because Acode's SAF provider can serialize filesystem requests.
+    for (let index = 0; index < missingExclusions.length; index += 4) {
+      const batch = missingExclusions.slice(index, index + 4);
       const exclusions = await Promise.all(batch.map(async project => {
         try {
           const optionsUri = getUriForPathFromRoot(project.uri, project.path, project.path + "/analysis_options.yaml");
@@ -140,7 +160,12 @@ export function startProjectInspector(logs: DebugConsole): () => void {
             exclusion.startsWith("/") ? exclusion : project.path.replace(/\/$/,"") + "/" + exclusion.replace(/^\//,""));
         } catch { return []; } // analysis_options.yaml is optional
       }));
-      analysisExclusions.push(...exclusions.flat());
+      batch.forEach((project, offset) => {
+        const paths = exclusions[offset];
+        exclusionsCache.set(project.path, { expiresAt: now + metadataCacheTtlMs, paths });
+        analysisExclusions.push(...paths);
+      });
+      trimCache(exclusionsCache);
       if (stopped || run !== generation) return;
     }
     const classified = classifiedAll.filter(project =>
@@ -148,7 +173,18 @@ export function startProjectInspector(logs: DebugConsole): () => void {
     const activeProject = selectActiveProject(activePath, classified);
     const workspaceRoot = activeProject ? resolvePubWorkspaceRoot(activeProject, classified) : null;
     const workspaceKinds = classifyWorkspace(classified);
-    const specialKinds = await detectSpecialWorkspace(fs, rootRefs);
+    const specialKindsKey = rootRefs.map(root => root.path).sort().join("|");
+    const cachedSpecialKinds = specialKindsCache.get(specialKindsKey);
+    let specialKinds: string[];
+    if (cachedSpecialKinds && cachedSpecialKinds.expiresAt > now) {
+      specialKinds = [...cachedSpecialKinds.kinds];
+    } else {
+      specialKinds = await detectSpecialWorkspace(fs, rootRefs);
+      specialKindsCache.set(specialKindsKey, {
+        expiresAt: now + metadataCacheTtlMs, kinds: specialKinds,
+      });
+      trimCache(specialKindsCache);
+    }
     if (stopped || run!==generation) return;
 
     if (!activeProject) {
@@ -253,12 +289,20 @@ export function startProjectInspector(logs: DebugConsole): () => void {
   };
   for (const event of ["switch-file","file-loaded","init-open-file-list","add-folder","remove-folder","update-folder","save-file","new-file"]) {
     const listener:Listener=()=>{
-      if (["add-folder","remove-folder","update-folder"].includes(event)) clearProjectDiscoveryCache();
+      if (["add-folder","remove-folder","update-folder"].includes(event)) {
+        clearProjectDiscoveryCache();
+        exclusionsCache.clear();
+        specialKindsCache.clear();
+      }
       if (event === "save-file" || event === "new-file") {
         const currentUri = manager.activeFile?.uri;
         const currentPath = typeof currentUri === "string" ? getTermuxPathForUri(currentUri) : null;
         if (currentPath && /\/(pubspec\.yaml|analysis_options\.yaml|package_config\.json)$/.test(currentPath)) {
           clearProjectDiscoveryCache();
+          if (/\/(analysis_options\.yaml|pubspec\.yaml)$/.test(currentPath)) exclusionsCache.delete(
+            currentPath.slice(0, currentPath.lastIndexOf("/")),
+          );
+          if (/\/pubspec\.yaml$/.test(currentPath)) specialKindsCache.clear();
         }
       }
       schedule(event);
