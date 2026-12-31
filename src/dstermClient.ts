@@ -465,6 +465,34 @@ export class DstermClient {
     }
   }
 
+  /** Verify an absolute Termux executable path without invoking a shell supplied by the user. */
+  async isExecutable(path: string): Promise<boolean> {
+    if (!path.startsWith("/") || path.includes("\0") || path.includes("\n") || path.includes("\r")) {
+      throw new Error("Executable path must be an absolute Termux path.");
+    }
+    const quoted = "'" + path.replace(/'/g, "'\\''") + "'";
+    const id = "acode-executable-check-" + Date.now().toString(36);
+    const command = "if [ -f " + quoted + " ] && [ -x " + quoted + " ]; then printf '__TR_EXECUTABLE__yes\\n'; else printf '__TR_EXECUTABLE__no\\n'; fi";
+    const response = await this.request("/silent-exec", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ type: "silent_exec", id, command, timeout_ms: 5000 }),
+    }, 7000);
+    const body = await response.text();
+    if (!response.ok) throw new Error("DSTerm executable check returned HTTP " + response.status + ": " + body.slice(0, 200));
+    let parsed: unknown;
+    try { parsed = JSON.parse(body); } catch { throw new Error("DSTerm executable check returned invalid JSON."); }
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) throw new Error("Invalid DSTerm executable check response.");
+    const result = parsed as Record<string, unknown>;
+    if (result.id !== id || result.type !== "silent_exec_result" ||
+        typeof result.success !== "boolean" || typeof result.stdout !== "string" ||
+        typeof result.timed_out !== "boolean") {
+      throw new Error("DSTerm executable check response is missing required fields.");
+    }
+    if (!result.success || result.timed_out) throw new Error("DSTerm could not verify executable path " + path + ".");
+    return result.stdout.trim() === "__TR_EXECUTABLE__yes";
+  }
+
   async executeSdkDiscoveryProbe(): Promise<SilentExecResult> {
     const id = `acode-sdk-discovery-${Date.now().toString(36)}`;
     // Fixed script: inspect the real Termux PATH and execute version checks.
