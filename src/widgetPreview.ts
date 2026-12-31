@@ -353,10 +353,8 @@ export class FlutterWidgetPreview {
         elapsedMs: Date.now() - prerequisitesStartedAt,
         dtdSource: configuredDtdUrl ? "configured" : "managed-process",
       });
-      if (!configuredDtdUrl) {
-        if (!integrationOptions.connectToDtd) throw new Error("Acode Dart LSP to DTD connector is unavailable; refusing to launch Flutter before Lsp service registration.");
-        await integrationOptions.connectToDtd(dtdUrl);
-      }
+      if (!integrationOptions.connectToDtd) throw new Error("Acode Dart LSP to DTD connector is unavailable; refusing to launch Flutter before Lsp service registration.");
+      await integrationOptions.connectToDtd(dtdUrl);
       if (this.disposed || generation !== this.generation) return;
       const flutterCommand = project.flutterSdk
         ? project.flutterSdk.replace(/\/$/, "") + "/bin/flutter"
