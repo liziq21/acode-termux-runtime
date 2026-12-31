@@ -1,3 +1,7 @@
+## 0.1.212
+
+- Reduce idle Widget Preview DTD lifecycle polling from 750 ms to 2 seconds while retaining automatic reconnection when Acode replaces the active Dart Analysis Server client.
+
 ## 0.1.211
 
 - Coalesce Widget Preview PTY log DOM updates to one animation frame and skip log rendering while the collapsible output panel is closed; cancel pending renders on stop, failure, and disposal.
