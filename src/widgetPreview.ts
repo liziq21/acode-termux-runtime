@@ -45,28 +45,14 @@ function validateDtdUrl(value: string | undefined): string | null {
   return url.toString();
 }
 
-function shellQuote(value: string): string {
-  // Widget Preview commands are typed into DSTerm's interactive Termux shell
-  // (fish), not executed by POSIX sh. Escape fish single-quoted strings.
-  return "'" + value.replace(/\\/g, "\\\\").replace(/'/g, "\\'") + "'";
-}
-
-// Dedicated automation PTYs keep commands out of persistent fish history and
-// suppress terminal echo before any command can contain a DTD authentication URI.
-const PRIVATE_SHELL_SETUP = "set -g fish_private_mode 1; and stty -echo";
-
-function buildStartCommand(options: WidgetPreviewIntegrationOptions): string {
-  const flutterCommand = options.flutterCommand?.trim();
-  if (flutterCommand && (!flutterCommand.startsWith("/") || flutterCommand.includes("\0") ||
-      flutterCommand.includes("\n") || flutterCommand.includes("\r"))) {
-    throw new Error("Flutter SDK executable must be an absolute Termux path.");
-  }
-  const args = [(flutterCommand ? shellQuote(flutterCommand) : "flutter") + " widget-preview start --machine --web-server"];
-  const dtdUrl = validateDtdUrl(options.dtdUrl);
-  const devToolsUrl = validateIntegrationUrl(options.devToolsServerUri, "DevTools");
-  if (dtdUrl) args.push("--dtd-url", shellQuote(dtdUrl));
-  if (devToolsUrl) args.push("--devtools-server-address", shellQuote(devToolsUrl));
-  return args.join(" ");
+function buildStartCommand(options: WidgetPreviewIntegrationOptions): { command: string; args: string[] } {
+  const command = options.flutterCommand?.trim() || "flutter";
+  if (command.includes("\0") || command.includes("\n") || command.includes("\r")) throw new Error("Flutter SDK executable 路径无效。");
+  const args = ["widget-preview", "start", "--machine", "--web-server"];
+  const dtdUrl = validateDtdUrl(options.dtdUrl), devToolsUrl = validateIntegrationUrl(options.devToolsServerUri, "DevTools");
+  if (dtdUrl) args.push("--dtd-url", dtdUrl);
+  if (devToolsUrl) args.push("--devtools-server-address", devToolsUrl);
+  return { command, args };
 }
 
 function activeEditorTermuxPath(): string | null {
@@ -122,18 +108,15 @@ export class FlutterWidgetPreview {
   private startButton: HTMLButtonElement | undefined;
   private stopButton: HTMLButtonElement | undefined;
   private client: DstermClient | undefined;
-  private terminalPid: number | undefined;
-  private previewProcessPid: number | undefined;
+  private managedProcessId: string | undefined;
+  private lastEventSeq = 0;
   private socket: WebSocket | undefined;
   private reconnectingSocket: Promise<void> | null = null;
-  private currentStartCommand = "";
   private startupTimer: ReturnType<typeof setTimeout> | undefined;
   private disposed = false;
   private starting = false;
   private startupFailed = false;
   private generation = 0;
-  private commandSent = false;
-  private shellPrivacyConfigured = false;
   private previewStarted = false;
   private flutterDebugWaitLogged = false;
   private previewUrl: string | null = null;
@@ -325,8 +308,7 @@ export class FlutterWidgetPreview {
     this.startupFailed = false;
     this.starting = true;
     if (this.startButton) this.startButton.textContent = "启动中…";
-    this.commandSent = false;
-    this.shellPrivacyConfigured = false;
+    this.lastEventSeq = 0;
     this.flutterDebugWaitLogged = false;
     this.outputBuffer = "";
     this.outputTail = "";
@@ -364,209 +346,91 @@ export class FlutterWidgetPreview {
       const flutterCommand = project.flutterSdk
         ? project.flutterSdk.replace(/\/$/, "") + "/bin/flutter"
         : integrationOptions.flutterCommand;
-      const startCommand = buildStartCommand({ ...integrationOptions, dtdUrl, flutterCommand });
-      this.currentStartCommand = startCommand;
-      const status = await client.getStatus();
-      if (status.status !== "OK") throw new Error("DSTerm 当前不可用。");
-      const pid = await client.createTerminal(120, 40, cwd);
-      if (this.disposed || generation !== this.generation) {
-        await client.terminateTerminal(pid).catch(() => undefined);
-        return;
-      }
-      this.terminalPid = pid;
-      const ticket = await client.createTerminalTicket(pid);
-      // stop()/dispose() may have run while the one-time ticket request was
-      // pending. Do not create a socket for a PTY whose ownership has already
-      // been transferred to cleanupSession().
-      if (this.disposed || generation !== this.generation) {
-        await client.terminateTerminal(pid).catch(() => undefined);
-        return;
-      }
-      const base = new URL(client.baseUrl);
-      base.protocol = "ws:";
-      base.pathname = "/terminals/" + pid;
-      base.search = "?ticket=" + encodeURIComponent(ticket);
-      const socket = new WebSocket(base.toString());
+      const spec = buildStartCommand({ ...integrationOptions, dtdUrl, flutterCommand });
+      await client.assertCompatible(["managed-process"]);
+      const processId = "acode-widget-preview-" + Date.now().toString(36) + "-" + Math.random().toString(36).slice(2, 8);
+      const process = await client.startManagedProcess(processId, spec.command, spec.args, cwd, { TERM: "dumb" });
+      this.managedProcessId = process.id;
+      if (this.disposed || generation !== this.generation) { await client.killManagedProcess(process.id).catch(() => undefined); return; }
+      const socket = await client.createManagedProcessSocket(process.id, 0);
       this.socket = socket;
-      socket.binaryType = "arraybuffer";
-
       await new Promise<void>((resolve, reject) => {
-        const timer = setTimeout(() => reject(new Error("连接 Termux 预览终端超时。")), 15_000);
-        socket.addEventListener("open", () => {
-          clearTimeout(timer);
-          // Fish may wait for the terminal's primary device-attributes response
-          // before emitting its first prompt marker.
-          socket.send(new TextEncoder().encode("\x1b[?1;2c"));
-          resolve();
-        }, { once: true });
-        socket.addEventListener("error", () => {
-          clearTimeout(timer);
-          reject(new Error("无法建立 DSTerm 预览 WebSocket。"));
-        }, { once: true });
-        socket.addEventListener("close", () => {
-          clearTimeout(timer);
-          reject(new Error("DSTerm 预览 WebSocket 在连接完成前已关闭。"));
-        }, { once: true });
+        let settled = false;
+        const finish = (error?: Error) => { if (settled) return; settled = true; clearTimeout(timer); socket.removeEventListener("open", onOpen); socket.removeEventListener("error", onError); socket.removeEventListener("close", onClose); if (error) reject(error); else resolve(); };
+        const timer = setTimeout(() => finish(new Error("连接 DSTerm Managed Process 输出流超时。")), 10000);
+        const onOpen = () => finish(), onError = () => finish(new Error("无法建立 DSTerm Managed Process WebSocket。")), onClose = () => finish(new Error("Managed Process 输出流在连接完成前已关闭。"));
+        socket.addEventListener("open", onOpen, { once: true }); socket.addEventListener("error", onError, { once: true }); socket.addEventListener("close", onClose, { once: true });
       });
-
-      if (this.disposed || generation !== this.generation) {
-        try { socket.close(1000, "stale-preview-start"); } catch { /* already closed */ }
-        await client.terminateTerminal(pid).catch(() => undefined);
-        return;
-      }
+      if (this.disposed || generation !== this.generation) { try { socket.close(1000, "stale-preview-start"); } catch {} await client.killManagedProcess(process.id).catch(() => undefined); return; }
       this.attachSocketListeners(socket, generation);
       this.startupTimer = setTimeout(() => {
         if (this.previewStarted) return;
-        const phase = this.commandSent
-          ? "Flutter 命令已发送，但 Flutter CLI 未报告 widget_preview.started。"
-          : "Termux Shell 尚未报告首个 command_exit，Flutter 启动命令可能尚未执行。";
-        const terminalOutput = this.outputTail.replace(/\x1b\[[0-?]*[ -/]*[@-~]/g, "").trim().slice(-4000);
-        const details = terminalOutput
-          ? "\n最近终端输出：\n" + terminalOutput
-          : "\nTermux 没有返回可读取的终端输出。";
-        this.fail(new Error("等待 Flutter Widget Preview 启动超过 90 秒。\n" + phase + details), generation);
+        const details = this.outputTail.trim().slice(-4000);
+        this.fail(new Error("等待 Flutter Widget Preview 启动超过 90 秒。" + (details ? "\n最近 Flutter 输出：\n" + details : "\nFlutter CLI 尚未报告预览服务已启动。")), generation);
       }, START_TIMEOUT_MS);
-      this.logger.info("widget-preview", "started preview PTY", { cwd, projectPath: project.projectPath, activePath, pid });
-    } catch (error) {
+      this.logger.info("widget-preview", "started managed Flutter Widget Preview process", { cwd, projectPath: project.projectPath, activePath, pid: process.pid, processId });    } catch (error) {
       this.fail(error instanceof Error ? error : new Error(String(error)), generation);
     }
   }
 
   private attachSocketListeners(socket: WebSocket, generation: number): void {
     socket.addEventListener("message", event => this.handleSocketMessage(event, socket, generation));
-    socket.addEventListener("close", event => {
+    socket.addEventListener("close", () => {
       if (this.disposed || generation !== this.generation || this.socket !== socket) return;
-      this.logger.warn("widget-preview", "DSTerm preview PTY WebSocket closed", {
-        code: event.code, reason: event.reason, wasClean: event.wasClean,
-        previewStarted: this.previewStarted, pid: this.terminalPid,
-      });
-      void this.reconnectTerminalSocket(socket, generation);
+      void this.reconnectProcessSocket(socket, generation);
     });
   }
-
   private handleSocketMessage(event: MessageEvent, socket: WebSocket, generation: number): void {
-    if (this.disposed || generation !== this.generation || this.socket !== socket) return;
-    if (typeof event.data === "string") {
-      let control: Record<string, unknown> | undefined;
-      try { control = JSON.parse(event.data) as Record<string, unknown>; } catch { /* PTY text */ }
-      if (control?.type === "command_exit") {
-        if (!this.shellPrivacyConfigured) {
-          this.shellPrivacyConfigured = true;
-          socket.send(new TextEncoder().encode(PRIVATE_SHELL_SETUP + "\r"));
-          return;
-        }
-        if (!this.commandSent) {
-          this.commandSent = true;
-          socket.send(new TextEncoder().encode(this.currentStartCommand + "\r"));
-          this.currentStartCommand = "";
-          this.setStatus("Flutter Widget Preview 正在编译并启动…");
-        } else {
-          this.fail(new Error(this.outputTail.trim() || "Flutter Widget Preview 进程已退出。"), generation);
-        }
-        return;
-      }
-      if (control?.type === "exit") {
-        this.fail(new Error("Termux 预览终端已退出。"), generation);
-        return;
-      }
-      this.consumeOutput(event.data, generation);
-    } else if (event.data instanceof ArrayBuffer) {
-      this.consumeOutput(new TextDecoder().decode(event.data), generation);
-    } else if (event.data instanceof Blob) {
-      void event.data.text().then(text => this.consumeOutput(text, generation));
+    if (this.disposed || generation !== this.generation || this.socket !== socket || typeof event.data !== "string") return;
+    let message: Record<string, unknown>;
+    try { message = JSON.parse(event.data) as Record<string, unknown>; } catch { return; }
+    if (message.id !== this.managedProcessId || !Number.isSafeInteger(message.seq) || (message.seq as number) <= this.lastEventSeq) return;
+    this.lastEventSeq = message.seq as number;
+    if (message.type === "output" && (message.stream === "stdout" || message.stream === "stderr") && typeof message.data === "string") {
+      this.consumeOutput(message.data, generation, message.stream);
+    } else if (message.type === "exit") {
+      const exit = message.exit as Record<string, unknown> | null;
+      this.fail(new Error("Flutter Widget Preview 进程已退出（exit=" + (exit?.exit_code ?? "unknown") + "）。"), generation);
     }
   }
-
-  private async reconnectTerminalSocket(closedSocket: WebSocket, generation: number): Promise<void> {
+  private async reconnectProcessSocket(closedSocket: WebSocket, generation: number): Promise<void> {
     if (this.reconnectingSocket) return this.reconnectingSocket;
     const task = (async () => {
-      const pid = this.terminalPid;
-      const client = this.client;
-      if (pid === undefined || !client) {
-        this.fail(new Error("DSTerm 预览连接已关闭，且没有可恢复的 PTY 会话。"), generation);
-        return;
-      }
-      // DSTerm may be briefly unavailable while Android restarts its service.
-      // Keep trying for ~30 seconds before declaring the PTY unrecoverable.
+      const id = this.managedProcessId, client = this.client;
+      if (!id || !client) { this.fail(new Error("Managed Process 输出连接已关闭，且没有可恢复的进程会话。"), generation); return; }
       const delays = [500, 1000, 2000, 3000, 5000, 5000, 5000, 5000];
-      let lastError: Error = new Error("DSTerm terminal WebSocket closed.");
-      for (let attempt = 0; attempt < delays.length; attempt++) {
+      let lastError = new Error("Managed Process WebSocket closed.");
+      for (const delay of delays) {
         if (this.disposed || generation !== this.generation || this.socket !== closedSocket) return;
-        this.setStatus("DSTerm 预览连接中断，正在恢复终端连接（" + (attempt + 1) + "/" + delays.length + "）…");
-        await new Promise(resolve => setTimeout(resolve, delays[attempt]));
+        await new Promise(resolve => setTimeout(resolve, delay));
         if (this.disposed || generation !== this.generation || this.socket !== closedSocket) return;
         let candidate: WebSocket | undefined;
         try {
-          const ticket = await client.createTerminalTicket(pid);
-          const endpoint = new URL(client.baseUrl);
-          endpoint.protocol = "ws:";
-          endpoint.pathname = "/terminals/" + pid;
-          endpoint.search = "?ticket=" + encodeURIComponent(ticket);
-          candidate = new WebSocket(endpoint.toString());
-          candidate.binaryType = "arraybuffer";
+          candidate = await client.createManagedProcessSocket(id, this.lastEventSeq);
           await new Promise<void>((resolve, reject) => {
             let settled = false;
-            const timer = setTimeout(() => finish(new Error("重连 DSTerm 预览 WebSocket 超时。")), 8000);
-            const finish = (error?: Error) => {
-              if (settled) return;
-              settled = true;
-              clearTimeout(timer);
-              candidate?.removeEventListener("open", onOpen);
-              candidate?.removeEventListener("error", onError);
-              candidate?.removeEventListener("close", onClose);
-              if (error) reject(error);
-              else resolve();
-            };
-            const onOpen = () => finish();
-            const onError = () => finish(new Error("DSTerm 预览 WebSocket 重连失败。"));
-            const onClose = () => finish(new Error("DSTerm PTY 在 WebSocket 重连期间已关闭。"));
-            candidate!.addEventListener("open", onOpen, { once: true });
-            candidate!.addEventListener("error", onError, { once: true });
-            candidate!.addEventListener("close", onClose, { once: true });
+            const finish = (error?: Error) => { if (settled) return; settled = true; clearTimeout(timer); candidate?.removeEventListener("open", onOpen); candidate?.removeEventListener("error", onError); candidate?.removeEventListener("close", onClose); if (error) reject(error); else resolve(); };
+            const timer = setTimeout(() => finish(new Error("Managed Process WebSocket 重连超时。")), 8000);
+            const onOpen = () => finish(), onError = () => finish(new Error("Managed Process WebSocket 重连失败。")), onClose = () => finish(new Error("Managed Process 输出流重连期间已关闭。"));
+            candidate!.addEventListener("open", onOpen, { once: true }); candidate!.addEventListener("error", onError, { once: true }); candidate!.addEventListener("close", onClose, { once: true });
           });
-          if (this.disposed || generation !== this.generation || this.socket !== closedSocket) {
-            candidate.close(1000, "stale-preview-reconnect");
-            return;
-          }
-          this.socket = candidate;
-          this.attachSocketListeners(candidate, generation);
-          this.logger.warn("widget-preview", "reconnected to existing DSTerm preview PTY", {
-            pid, attempt: attempt + 1, previewStarted: this.previewStarted,
-          });
-          this.setStatus(this.previewStarted
-            ? "预览服务仍在运行，DSTerm 终端连接已恢复。"
-            : "DSTerm 终端连接已恢复，Flutter Widget Preview 继续启动…");
+          if (this.disposed || generation !== this.generation || this.socket !== closedSocket) { candidate.close(1000, "stale-process-reconnect"); return; }
+          this.socket = candidate; this.attachSocketListeners(candidate, generation);
+          this.setStatus(this.previewStarted ? "预览服务仍在运行，输出连接已恢复。" : "输出连接已恢复，Flutter Widget Preview 继续启动。");
           return;
-        } catch (error) {
-          lastError = error instanceof Error ? error : new Error(String(error));
-          try { candidate?.close(1000, "preview-reconnect-failed"); } catch { /* already closed */ }
-          this.logger.warn("widget-preview", "DSTerm preview PTY reconnect attempt failed", {
-            pid, attempt: attempt + 1, error: lastError.message,
-          });
-        }
+        } catch (error) { lastError = error instanceof Error ? error : new Error(String(error)); try { candidate?.close(); } catch {} }
       }
       if (!this.disposed && generation === this.generation && this.socket === closedSocket) {
-        const terminalOutput = this.outputTail.replace(/\x1b\[[0-?]*[ -/]*[@-~]/g, "").trim().slice(-4000);
-        const details = terminalOutput ? "\n最近 Flutter/Termux 输出：\n" + terminalOutput : "";
-        if (this.previewStarted && this.previewUrl) {
-          // The preview web server may outlive its terminal control socket.
-          // Do not blank a working iframe or kill the preview merely because
-          // DSTerm's PTY session can no longer be reattached.
-          this.logger.error("widget-preview", "DSTerm PTY connection was lost after preview became ready; keeping the preview iframe alive", {
-            pid, previewUrl: this.previewUrl, error: lastError.message, terminalOutput,
-          });
-          this.setStatus("预览服务已启动，但 DSTerm 终端连接无法恢复；当前预览保持显示。停止后可重新启动。");
-        } else {
-          this.fail(new Error("Termux 预览连接意外关闭，无法恢复现有 PTY 会话：" + lastError.message + details), generation);
-        }
+        try { const status = await client.getManagedProcessStatus(id); if (status.state === "exited") { this.fail(new Error("Flutter Widget Preview 进程已退出（exit=" + (status.exit?.exit_code ?? "unknown") + "）。"), generation); return; } }
+        catch (error) { lastError = error instanceof Error ? error : new Error(String(error)); }
+        this.fail(new Error("无法恢复 Managed Process 输出连接：" + lastError.message), generation);
       }
     })();
     this.reconnectingSocket = task;
-    try { await task; }
-    finally { if (this.reconnectingSocket === task) this.reconnectingSocket = null; }
+    try { await task; } finally { if (this.reconnectingSocket === task) this.reconnectingSocket = null; }
   }
 
-  private consumeOutput(chunk: string, generation: number): void {
+  private consumeOutput(chunk: string, generation: number, stream: "stdout" | "stderr" = "stdout"): void {
     // CLI diagnostics may contain the authenticated DTD WebSocket URI.
     chunk = chunk.replace(/\b(?:wss?):\/\/[^\s"'<>]+/gi, candidate => {
       const punctuation = candidate.match(/[),.;]+$/)?.[0] ?? "";
@@ -582,24 +446,18 @@ export class FlutterWidgetPreview {
       this.flutterDebugWaitLogged = true;
       this.logger.info("widget-preview", "Flutter Web Server is waiting for the debug service connection", {
         generation,
-        previewInitializingSeen: this.previewProcessPid !== undefined,
+        previewInitializingSeen: false,
       });
     }
     this.outputTail = (this.outputTail + chunk).slice(-16_000);
     this.scheduleOutputRender();
+    if (stream === "stderr") return;
     this.outputBuffer += chunk;
     if (this.outputBuffer.length > 128 * 1024) this.outputBuffer = this.outputBuffer.slice(-64 * 1024);
     const lines = this.outputBuffer.split(/\r\n|\n|\r/);
     this.outputBuffer = lines.pop() ?? "";
     for (const line of lines) {
-      // PTY output may include terminal styling/control sequences around
-      // Flutter's otherwise plain JSON machine-protocol lines.
-      const candidate = line
-        .replace(/\x1b\]8;;[^\x07]*(?:\x07|\x1b\\)/g, "")
-        .replace(/\x1b\][^\x07]*(?:\x07|\x1b\\)/g, "")
-        .replace(/\x1b\[[0-?]*[\x20-\x2f]*[@-~]/g, "")
-        .replace(/\x1b[@-_]/g, "")
-        .trim();
+      const candidate = line.trim();
       if (!candidate.startsWith("[{") || !candidate.endsWith("}]")) continue;
       try {
         const notifications = JSON.parse(candidate) as PreviewNotification[];
@@ -608,7 +466,6 @@ export class FlutterWidgetPreview {
           if (notification?.event === "widget_preview.initializing") {
             const pid = notification.params?.pid;
             if (typeof pid === "number" && Number.isSafeInteger(pid) && pid > 1 && pid <= 0x7fffffff) {
-              this.previewProcessPid = pid;
               this.logger.info("widget-preview", "Flutter announced preview child process", { pid });
             }
           } else if (notification?.event === "widget_preview.started") {
@@ -694,30 +551,15 @@ export class FlutterWidgetPreview {
   private async cleanupSession(): Promise<void> {
     const socket = this.socket;
     this.socket = undefined;
-    const childPid = this.previewProcessPid;
-    this.previewProcessPid = undefined;
-    const terminalPid = this.terminalPid;
-    this.terminalPid = undefined;
+    const processId = this.managedProcessId;
+    this.managedProcessId = undefined;
+    this.lastEventSeq = 0;
     const client = this.client;
     this.client = undefined;
-
-    // Interrupt the foreground Flutter command before disconnecting the PTY.
-    // Dart-Code also tracks the child PID announced by widget_preview.initializing;
-    // terminate that exact process after verifying its command line.
-    if (socket?.readyState === WebSocket.OPEN) {
-      try {
-        socket.send(new Uint8Array([3]));
-        await new Promise(resolve => setTimeout(resolve, 180));
-      } catch { /* the PTY may already have exited */ }
-    }
-    if (childPid !== undefined && client) {
-      try { await client.terminateWidgetPreviewProcess(childPid); }
-      catch (error) { this.logger.warn("widget-preview", "could not terminate preview child process", error); }
-    }
     try { socket?.close(1000, "widget-preview-stop"); } catch { /* already closed */ }
-    if (terminalPid !== undefined && client) {
-      try { await client.terminateTerminal(terminalPid); }
-      catch (error) { this.logger.warn("widget-preview", "could not terminate preview PTY", error); }
+    if (processId && client) {
+      try { await client.killManagedProcess(processId); }
+      catch (error) { this.logger.warn("widget-preview", "could not terminate managed Flutter process group", error); }
     }
   }
 
