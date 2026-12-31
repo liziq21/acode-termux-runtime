@@ -108,6 +108,7 @@ async function startDtd(client: DstermClient, cwd: string, dartCommand: string |
     socket.binaryType = "arraybuffer";
 
     const uri = await new Promise<string>((resolve, reject) => {
+      let shellPrivacyConfigured = false;
       let commandSent = false;
       let buffer = "";
       let settled = false;
@@ -128,10 +129,17 @@ async function startDtd(client: DstermClient, cwd: string, dartCommand: string |
         if (typeof event.data === "string") {
           let control: Record<string, unknown> | undefined;
           try { control = JSON.parse(event.data) as Record<string, unknown>; } catch { /* terminal text */ }
-          if (control?.type === "command_exit" && !commandSent) {
-            commandSent = true;
-            socket!.send(new TextEncoder().encode(dtdCommand + "\r"));
-            return;
+          if (control?.type === "command_exit") {
+            if (!shellPrivacyConfigured) {
+              shellPrivacyConfigured = true;
+              socket!.send(new TextEncoder().encode("set -g fish_private_mode 1; and stty -echo\r"));
+              return;
+            }
+            if (!commandSent) {
+              commandSent = true;
+              socket!.send(new TextEncoder().encode(dtdCommand + "\r"));
+              return;
+            }
           }
           if (control?.type === "exit") {
             finish(new Error("Termux DTD 终端已退出。"));
@@ -282,7 +290,7 @@ async function connectClientToDtd(
     documentUriProvided: !!documentUri,
     documentUriScheme: documentUri.split(":")[0] || "unknown",
     dtdConnected: true,
-    previewHandlersVerifiedByFlutterCli: true,
+    lspServiceRegistration: "delegated-to-flutter-cli",
     dtdEndpoint: safeDtdEndpoint(uri),
   });
 }
