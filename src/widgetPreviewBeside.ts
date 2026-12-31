@@ -33,6 +33,9 @@ export class WidgetPreviewBesideView {
   private observer: MutationObserver | null = null;
   private manager: EditorManagerApi | null = null;
   private disposed = false;
+  private originalTabListHidden = false;
+  private originalEditorHidden = false;
+  private originalContentStyle = "";
 
   async show(url: string): Promise<void> {
     if (this.disposed) return;
@@ -65,6 +68,9 @@ export class WidgetPreviewBesideView {
     this.manager = manager;
     this.pane = pane;
     pane.element.classList.add("widget-preview-beside-pane");
+    this.originalTabListHidden = pane.tabList.hidden;
+    this.originalEditorHidden = pane.editorContainer.hidden;
+    this.originalContentStyle = pane.content.style.cssText;
     pane.tabList.hidden = true;
     pane.editorContainer.hidden = true;
     pane.content.style.cssText += ";display:flex;flex:1 1 auto;min-width:0;min-height:0;overflow:hidden;";
@@ -176,12 +182,21 @@ export class WidgetPreviewBesideView {
     this.observer?.disconnect();
     this.observer = null;
     const pane = this.pane;
+    if (pane?.element.isConnected) {
+      this.host?.remove();
+      pane.tabList.hidden = this.originalTabListHidden;
+      pane.editorContainer.hidden = this.originalEditorHidden;
+      pane.content.style.cssText = this.originalContentStyle;
+    }
     pane?.element.classList.remove("widget-preview-beside-pane");
     pane?.element.closest(".editor-pane-root")?.classList.remove("widget-preview-beside-active");
     this.frame = null;
     this.host = null;
     this.pane = null;
     this.manager = null;
+    this.originalTabListHidden = false;
+    this.originalEditorHidden = false;
+    this.originalContentStyle = "";
   }
 
   dispose(): void {
