@@ -225,8 +225,7 @@ async function loadFont(family: string, path: string): Promise<boolean> {
     return true;
   } catch { return false; }
 }
-async function loadMapsInternal(): Promise<void> {
-  const activeUri = manager?.activeFile?.uri;
+async function loadMapsInternal(activeUri: string | null): Promise<void> {
   const activePath = typeof activeUri === "string" ? getTermuxPathForUri(activeUri) : null;
   if (!activePath) return;
   // Icon references are Dart syntax. Avoid probing the workspace filesystem
@@ -236,6 +235,13 @@ async function loadMapsInternal(): Promise<void> {
   if (!config) { logs.warn("flutter-icons", "Could not locate .dart_tool/package_config.json from active Dart file", { activePath }); return; }
   const key = config.path + ":" + config.packages.map(p => p.name + "=" + p.rootUri).join("|");
   if (key === lookupKey) return;
+  // Fonts are registered in document.fonts, not owned by the editor state.
+  // Release the previous project's faces before loading replacements so
+  // repeated project switches cannot accumulate duplicate Material fonts.
+  for (const face of fontFaces) {
+    try { document.fonts.delete(face); } catch { /* WebView may be unloading. */ }
+  }
+  fontFaces = [];
   builtins = new Map(); symbols = new Map(); packageFonts.clear(); resolvedUris.clear();
   logs.info("flutter-icons", "Resolving icon metadata", { activePath, packageConfigPath: config.path, packageCount: config.packages.length, hasFlutterPackage: config.packages.some(p => p.name === "flutter"), hasMaterialSymbolsPackage: config.packages.some(p => p.name === "material_symbols_icons") });
   const flutter = config.packages.find(p => p.name === "flutter");
@@ -284,12 +290,30 @@ async function loadMapsInternal(): Promise<void> {
 }
 /** Multiple editor refreshes may arrive while SAF/Termux metadata is loading. */
 let mapsLoad: Promise<void> | null = null;
+let mapsLoadUri: string | null = null;
 function loadMaps(): Promise<void> {
-  if (mapsLoad) return mapsLoad;
-  const request = loadMapsInternal().finally(() => {
-    if (mapsLoad === request) mapsLoad = null;
+  const activeUri = typeof manager?.activeFile?.uri === "string"
+    ? manager.activeFile.uri as string
+    : null;
+  if (mapsLoad) {
+    if (mapsLoadUri === activeUri) return mapsLoad;
+    // A project switch can happen while the previous package's SAF/font reads
+    // are pending. Serialize the replacement load, but never let the new
+    // editor reuse metadata selected for the previous active document.
+    const pending = mapsLoad;
+    return pending.catch(() => undefined).then(() => {
+      if (stopped || manager?.activeFile?.uri !== activeUri) return;
+      return loadMaps();
+    });
+  }
+  const request = loadMapsInternal(activeUri).finally(() => {
+    if (mapsLoad === request) {
+      mapsLoad = null;
+      mapsLoadUri = null;
+    }
   });
   mapsLoad = request;
+  mapsLoadUri = activeUri;
   return request;
 }
 
@@ -708,6 +732,7 @@ export function startFlutterIcons(l: DebugConsole): () => void {
       catch { /* Ignore sessions disposed while the plugin unloaded. */ }
     }
     installedViews.clear();
+    for (const face of fontFaces) { try { document.fonts.delete(face); } catch { /* ignore */ } }
     for (const face of fontFaces) { try { document.fonts.delete(face); } catch { /* ignore */ } }
     fontFaces = []; packageFonts.clear(); builtins.clear(); symbols.clear(); resolvedUris.clear(); resolvingUris.clear(); packageConfigCache.clear();
     compartment = null; extension = null;
