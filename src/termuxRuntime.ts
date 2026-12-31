@@ -713,6 +713,9 @@ async function resolveFlutterDartCommand(
     ? getUriForPathFromRoot(originalRoot, rootPath, packageConfigPath)
     : null;
   let sdkRoot: string | null = null;
+  let packageConfigFlutterEntry: { rootUri?: unknown; packageUri?: unknown } | null = null;
+  let packageConfigRead = false;
+  let packageConfigResolveFailed = false;
 
   // package_config.json is the strongest SDK identity signal, but it is not
   // guaranteed to exist before the first pub get. Do not let its absence hide
@@ -725,15 +728,36 @@ async function resolveFlutterDartCommand(
         const config = JSON.parse(
           typeof raw === "string" ? raw : new TextDecoder().decode(raw),
         ) as Record<string, unknown>;
+        packageConfigRead = true;
+        const packages = Array.isArray(config.packages) ? config.packages as Array<Record<string, unknown>> : [];
+        const flutterPackage = packages.find(item => item?.name === "flutter");
+        packageConfigFlutterEntry = flutterPackage
+          ? { rootUri: flutterPackage.rootUri, packageUri: flutterPackage.packageUri }
+          : null;
         sdkRoot = resolveFlutterSdkRootFromPackageConfig(config, pathToFileUri(packageConfigPath));
+        packageConfigResolveFailed = !sdkRoot;
       }
     } catch (error) {
-      console.warn("[Termux Runtime] Could not read Flutter SDK metadata from package_config.json; checking project-local SDK candidates", error);
+      console.warn("[Termux Runtime] Could not read Flutter SDK metadata from package_config.json; checking project-local SDK candidates", {
+        packageConfigUri,
+        error,
+      });
     }
   }
 
   if (sdkRoot) {
-    console.info("[Termux Runtime] Resolved Flutter SDK root from package_config.json", { sdkRoot });
+    console.info("[Termux Runtime] Resolved Flutter SDK root from package_config.json", {
+      sdkRoot,
+      packageRootUri: packageConfigFlutterEntry?.rootUri ?? null,
+      packageUri: packageConfigFlutterEntry?.packageUri ?? null,
+    });
+  } else if (packageConfigRead) {
+    console.warn("[Termux Runtime] package_config.json was readable but its Flutter SDK URI could not be resolved", {
+      packageConfigPath,
+      packageRootUri: packageConfigFlutterEntry?.rootUri ?? null,
+      packageUri: packageConfigFlutterEntry?.packageUri ?? null,
+      packageConfigResolveFailed,
+    });
   }
 
   const searchRoots = new Set<string>();
