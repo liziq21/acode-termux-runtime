@@ -20,6 +20,7 @@ type SidebarAppsApi = {
 
 const SIDEBAR_APP_ID = "termux-runtime";
 const DEFAULT_DSTERM_URL = "http://127.0.0.1:8767";
+const PLUGIN_CLEANUP_PROMISE_KEY = "__acodeTermuxRuntimeCleanupPromise";
 type PluginSettingsApi = { value?: Record<string, any>; update(values: any, showToast: boolean, save: boolean): Promise<void> };
 type DstermPluginSettings = {
   baseUrl: string; allowUnauthenticated: boolean; allowTokenLoggingRisk: boolean;
@@ -265,6 +266,19 @@ class AcodePlugin {
   widgetPreview: FlutterWidgetPreview | null = null;
 
   async init(_page: Acode.WCPage, _cacheFile: Acode.FileSystem, _cacheFileUrl: string): Promise<void> {
+    // Acode's unmountPlugin() invokes the callback but does not await a returned
+    // Promise. Carry teardown across plugin script reloads on globalThis so a
+    // replacement instance cannot reconnect the persistent Analysis Server
+    // before the previous DTD and LSP sessions have actually stopped.
+    const previousCleanup = (globalThis as any)[PLUGIN_CLEANUP_PROMISE_KEY] as Promise<void> | undefined;
+    if (previousCleanup && typeof (previousCleanup as any).then === "function") {
+      await previousCleanup.catch(error => {
+        console.warn("[Termux Runtime] Previous plugin cleanup failed before reinitialization", error);
+      });
+      if ((globalThis as any)[PLUGIN_CLEANUP_PROMISE_KEY] === previousCleanup) {
+        delete (globalThis as any)[PLUGIN_CLEANUP_PROMISE_KEY];
+      }
+    }
     const lsp = acode.require("lsp");
     const toast = acode.require("toast") as (message: string, duration?: number) => void;
     const alert = acode.require("alert") as (title: string, message: string, onhide?: () => void) => void;
@@ -404,5 +418,11 @@ if (window.acode) {
     acodePlugin.baseUrl = baseUrl.endsWith("/") ? baseUrl : `${baseUrl}/`;
     await acodePlugin.init($page, cacheFile, cacheFileUrl);
   }, pluginSettings);
-  acode.setPluginUnmount(plugin.id, async () => { await acodePlugin.destroy(); });
+  acode.setPluginUnmount(plugin.id, () => {
+    const cleanup = acodePlugin.destroy();
+    (globalThis as any)[PLUGIN_CLEANUP_PROMISE_KEY] = cleanup;
+    void cleanup.catch(error => {
+      console.error("[Termux Runtime] Plugin teardown failed", error);
+    });
+  });
 }
