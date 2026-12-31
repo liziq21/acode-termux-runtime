@@ -130,8 +130,7 @@ async function connectLspToDtd(uri: string): Promise<void> {
   while (Date.now() < deadline) {
     const states = lsp?.clientManager?.getActiveClients?.() ?? [];
     const state = states.find((candidate: any) =>
-      candidate?.server?.id === DART_SERVER_ID &&
-      candidate?.client?.connected === true
+      candidate?.server?.id === DART_SERVER_ID
     );
     const client = state?.client as {
       connected?: boolean;
