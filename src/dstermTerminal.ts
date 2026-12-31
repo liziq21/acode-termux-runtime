@@ -116,6 +116,9 @@ export async function openDstermTerminal(
   settings: DstermTerminalSettings = DEFAULT_TERMINAL_SETTINGS,
   initialCommand?: string,
 ): Promise<void> {
+  // Validate before allocating an Acode terminal or registering a theme. An
+  // invalid command must not leave UI resources behind.
+
   const options = getDstermRuntimeOptions();
   if (!options) throw new Error("DSTerm 尚未配置。请先在插件设置中配置 DSTerm 地址和认证方式。");
   const client = new DstermClient(options);
@@ -157,17 +160,29 @@ export async function openDstermTerminal(
   // Acode's createLocal() writes a local-only banner before returning. Clear
   // the actual xterm instance owned by this terminal (rather than relying on
   // terminalApi.clear(id), whose manager lookup can race tab registration).
+  const releaseUnattachedTerminal = (): void => {
+    try { terminalApi.close(ui.id); } catch { /* already closed */ }
+    if (registeredThemeName) {
+      terminalApi.themes?.unregister?.(registeredThemeName, "liziq.termux-runtime");
+      registeredThemeName = null;
+    }
+  };
   const xterm = ui.component?.terminal;
   if (!xterm || typeof xterm.onData !== "function" || typeof xterm.onResize !== "function" || typeof xterm.write !== "function") {
-    terminalApi.close(ui.id);
+    releaseUnattachedTerminal();
     throw new Error("Acode TerminalComponent 未公开可用的 xterm 实例；为避免连接错误的 Alpine 后端，已停止创建会话。");
   }
 
   // Clear both the visible viewport and scrollback after Acode's local-mode
   // initialization has completed. The escape sequence is queued on the same
   // xterm instance before any DSTerm PTY output is attached.
-  (xterm as any).clear?.();
-  xterm.write("\x1b[H\x1b[2J\x1b[3J");
+  try {
+    (xterm as any).clear?.();
+    xterm.write("\x1b[H\x1b[2J\x1b[3J");
+  } catch (error) {
+    releaseUnattachedTerminal();
+    throw error;
+  }
 
   let pid: number | null = null;
   let socket: WebSocket | null = null;
@@ -296,7 +311,15 @@ export async function openDstermTerminal(
           void bridge.stop().finally(() => activeBridges.delete(bridge));
         }
       });
-      observer.observe(document.documentElement, { childList: true, subtree: true });
+      // Observe only the ancestor nodes' direct child lists. Watching the
+      // entire document subtree makes every editor/plugin DOM update wake
+      // every open terminal bridge, even when its own tab is untouched.
+      for (let ancestor = ui.container.parentElement; ancestor; ancestor = ancestor.parentElement) {
+        observer.observe(ancestor, { childList: true });
+      }
+      if (!ui.container.isConnected) {
+        void bridge.stop().finally(() => activeBridges.delete(bridge));
+      }
     }
     logger.info("terminal", "created Termux PTY", { pid, cwd: initialCwd ?? "(DSTerm default)" });
   } catch (error) {
