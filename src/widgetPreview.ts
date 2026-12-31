@@ -11,13 +11,7 @@ type SidebarAppsApi = {
   add(icon: string, id: string, title: string, init: (container: HTMLElement) => void, prepend: boolean, onSelected: (container: HTMLElement) => void): void;
   remove(id: string): void;
 };
-type CommandsApi = {
-  addCommand(descriptor: { name: string; description: string; exec: () => boolean | void }): void;
-  removeCommand(name: string): void;
-};
-
 const SIDEBAR_ID = "termux-widget-preview";
-const COMMAND_ID = "termuxRuntime.showWidgetPreview";
 const START_TIMEOUT_MS = 90_000;
 
 type PreviewNotification = { event?: unknown; params?: Record<string, unknown> };
@@ -115,43 +109,29 @@ export class FlutterWidgetPreview {
   private themeObserver: MutationObserver | undefined;
 
   constructor(private readonly apps: SidebarAppsApi, private readonly logger: Logger, private readonly integrationOptions: IntegrationOptionsProvider = () => ({})) {
-    // Resolve and register the command before exposing the sidebar entry. If
-    // either registration fails, roll back the part that already succeeded.
-    const commands = acode.require("commands") as CommandsApi;
-    if (!commands || typeof commands.addCommand !== "function" ||
-        typeof commands.removeCommand !== "function") {
-      throw new Error('Acode "commands" API is unavailable or incomplete.');
-    }
     if (typeof this.apps?.add !== "function" || typeof this.apps?.remove !== "function") {
       throw new Error('Acode "sidebarApps" API is unavailable or incomplete.');
     }
 
-    commands.addCommand({
-      name: COMMAND_ID,
-      description: "Flutter: Show Widget Preview",
-      exec: () => { void this.start(); return true; },
-    });
-    try {
-      this.apps.add("icon visibility", SIDEBAR_ID, "Widget Preview",
-        container => this.initializeView(container), false,
-        container => {
-          if (!this.previewStarted && !this.starting && !this.startupFailed) {
-            if (isActiveDartEditorDocument()) void this.start();
-            else this.setStatus("打开 Flutter 项目中的 Dart 文件后，Widget Preview 将自动启动。");
-          }
-        });
-      this.logger.info("widget-preview", "registered Acode sidebar app", { id: SIDEBAR_ID, command: COMMAND_ID });
-    } catch (error) {
-      try { this.apps.remove(SIDEBAR_ID); }
-      catch (rollbackError) {
-        this.logger.warn("widget-preview", "could not roll back a partial sidebar registration", rollbackError);
-      }
-      try { commands.removeCommand(COMMAND_ID); }
-      catch (rollbackError) {
-        this.logger.warn("widget-preview", "could not roll back the preview command after sidebar registration failed", rollbackError);
-      }
-      throw error;
+    // The sidebar entry is the feature's primary UI. It must not depend on
+    // optional command registration or any other Acode command API.
+    this.apps.add("icon visibility", SIDEBAR_ID, "Widget Preview",
+      container => this.initializeView(container), false,
+      container => {
+        if (!this.previewStarted && !this.starting && !this.startupFailed) {
+          if (isActiveDartEditorDocument()) void this.start();
+          else this.setStatus("打开 Flutter 项目中的 Dart 文件后，Widget Preview 将自动启动。");
+        }
+      });
+
+    // Acode's Sidebar Apps implementation installs a [data-action="sidebar-app"]
+    // icon into #sidebar .app-icons-container. Verify the actual DOM result.
+    const selector = '#sidebar .app-icons-container [data-action="sidebar-app"][data-id="' + SIDEBAR_ID + '"]';
+    const icon = document.querySelector(selector);
+    if (!icon) {
+      throw new Error("Acode sidebarApps.add() returned, but the Widget Preview sidebar icon was not installed in the sidebar DOM.");
     }
+    this.logger.info("widget-preview", "verified sidebar icon in Acode DOM", { id: SIDEBAR_ID });
   }
 
   private initializeView(container: HTMLElement): void {
@@ -458,7 +438,6 @@ export class FlutterWidgetPreview {
     this.themeObserver?.disconnect();
     this.themeObserver = undefined;
     void this.stop();
-    try { (acode.require("commands") as CommandsApi).removeCommand(COMMAND_ID); } catch { /* unloading */ }
     try { this.apps.remove(SIDEBAR_ID); } catch { /* unloading */ }
   }
 }
