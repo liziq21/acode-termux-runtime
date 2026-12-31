@@ -148,6 +148,8 @@ export class FlutterWidgetPreview {
   /** Child processes announced by Flutter's machine protocol, like Dart-Code's additionalPidsToTerminate. */
   private readonly additionalPidsToTerminate = new Set<number>();
   private previewUrl: string | null = null;
+  private statusMessage = "打开 Flutter 项目后，点击“启动预览”。";
+  private lastStartupError = false;
   private outputBuffer = "";
   private outputTail = "";
   private outputRenderFrame = 0;
@@ -280,7 +282,7 @@ export class FlutterWidgetPreview {
     toolbar.style.cssText = "display:flex;gap:8px;align-items:center;flex-wrap:wrap;";
     const start = document.createElement("button");
     start.type = "button";
-    start.textContent = "启动预览";
+    start.textContent = this.lastStartupError ? "重试启动" : "启动预览";
     start.className = "btn";
     start.addEventListener("click", () => {
       if (this.previewStarted) void this.restart();
@@ -295,7 +297,7 @@ export class FlutterWidgetPreview {
     const status = document.createElement("div");
     status.setAttribute("role", "status");
     status.style.cssText = "font-size:12px;opacity:.8;overflow-wrap:anywhere;flex:0 0 auto;";
-    status.textContent = "打开 Flutter 项目后，点击“启动预览”。";
+    status.textContent = this.statusMessage;
     const outputDetails = document.createElement("details");
     outputDetails.style.cssText = "flex:0 0 auto;min-width:0;max-height:34%;overflow:hidden;";
     const outputSummary = document.createElement("summary");
@@ -352,6 +354,7 @@ export class FlutterWidgetPreview {
   }
 
   private setStatus(message: string): void {
+    this.statusMessage = message;
     if (this.status) this.status.textContent = message;
   }
 
@@ -407,6 +410,7 @@ export class FlutterWidgetPreview {
     }
 
     const generation = ++this.generation;
+    this.lastStartupError = false;
     this.starting = true;
     this.previewReadyPromise = new Promise(resolve => { this.resolvePreviewReady = resolve; });
     // A failed or manually stopped session may still be terminating its
@@ -495,8 +499,13 @@ export class FlutterWidgetPreview {
         throw new Error("Flutter executable 不存在或不在允许的 Termux 路径中：" + spec.command);
       }
       startupStage = "start Flutter Widget Preview managed process";
-      this.logger.info("widget-preview", "launching Flutter Widget Preview CLI", { command: spec.command, args: spec.args, cwd, generation });
-      const process = await client.startManagedProcess(processId, spec.command, spec.args, cwd, { TERM: "dumb" });
+      // Mirror Dart-Code's tool environment without leaking VS Code identity:
+      // Flutter receives the exact SDK root selected for this package and an
+      // Acode host marker. DSTerm launches argv directly, never through a shell.
+      const processEnv = { TERM: "dumb", FLUTTER_ROOT: flutterSdk, FLUTTER_HOST: "Acode" };
+      const safeArgs = spec.args.map((arg, index) => spec.args[index - 1] === "--dtd-url" ? "<redacted-dtd-uri>" : arg);
+      this.logger.info("widget-preview", "launching Flutter Widget Preview CLI", { command: spec.command, args: safeArgs, cwd, generation });
+      const process = await client.startManagedProcess(processId, spec.command, spec.args, cwd, processEnv);
       this.managedProcessId = process.id;
       if (this.disposed || generation !== this.generation) { await client.killManagedProcess(process.id).catch(() => undefined); return; }
       startupStage = "connect Flutter process output stream";
@@ -716,6 +725,7 @@ export class FlutterWidgetPreview {
   private showPreview(url: string, generation: number): void {
     if (this.disposed || generation !== this.generation) return;
     this.previewStarted = true;
+    this.lastStartupError = false;
     this.resolvePreviewReady?.(url);
     this.resolvePreviewReady = undefined;
     if (this.startButton) this.startButton.textContent = "重新启动";
@@ -744,6 +754,7 @@ export class FlutterWidgetPreview {
     this.starting = false;
     if (this.startButton) this.startButton.textContent = "重试启动";
     this.previewStarted = false;
+    this.lastStartupError = true;
     this.previewUrl = null;
     this.resolvePreviewReady?.(null);
     this.resolvePreviewReady = undefined;
@@ -773,6 +784,7 @@ export class FlutterWidgetPreview {
     this.starting = false;
     if (this.startButton) this.startButton.textContent = "启动预览";
     this.previewStarted = false;
+    this.lastStartupError = false;
     this.previewUrl = null;
     this.resolvePreviewReady?.(null);
     this.resolvePreviewReady = undefined;
