@@ -1,3 +1,6 @@
+## 0.1.216
+- Remove the unused CodeLens client reference; it retained no state used by rendering or request scheduling.
+
 ## 0.1.215
 - Reduce Inlay Hints decoration rebuild allocations by constructing CodeMirror ranges directly instead of creating a temporary one-element array for each hint.
 
