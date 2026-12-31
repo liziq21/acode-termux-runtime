@@ -153,7 +153,45 @@ export class DstermClient {
         signal: controller.signal,
         cache: "no-store",
       });
-      return response;
+
+      // fetch() resolves when response headers arrive, not when the body has
+      // been consumed. Keep the same deadline active while reading the body
+      // so a stalled or unbounded local daemon response cannot pin the plugin.
+      const maxResponseBytes = 16 * 1024 * 1024;
+      const declaredLength = Number(response.headers.get("content-length"));
+      if (Number.isFinite(declaredLength) && declaredLength > maxResponseBytes) {
+        controller.abort();
+        throw new Error("DSTerm 响应体超过 16 MiB 限制。");
+      }
+
+      let body = "";
+      if (response.body) {
+        const reader = response.body.getReader();
+        const decoder = new TextDecoder();
+        let totalBytes = 0;
+        try {
+          while (true) {
+            const { done, value } = await reader.read();
+            if (done) break;
+            totalBytes += value.byteLength;
+            if (totalBytes > maxResponseBytes) {
+              await reader.cancel().catch(() => undefined);
+              controller.abort();
+              throw new Error("DSTerm 响应体超过 16 MiB 限制。");
+            }
+            body += decoder.decode(value, { stream: true });
+          }
+          body += decoder.decode();
+        } finally {
+          reader.releaseLock();
+        }
+      }
+
+      return new Response(body, {
+        status: response.status,
+        statusText: response.statusText,
+        headers: response.headers,
+      });
     } catch (error) {
       if (controller.signal.aborted) throw new Error(`DSTerm 请求超时（${timeoutMs} ms）。`);
       throw new Error(error instanceof Error ? error.message : String(error));
