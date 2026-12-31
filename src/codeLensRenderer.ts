@@ -395,7 +395,7 @@ export function createTermuxCodeLensExtension(options: CodeLensOptions): any {
             console.warn("[Termux Runtime] Could not load launch.json CodeLens templates", error);
             return [];
           });
-          let latestTestOutline: any = null;
+          let latestTestItems: LspCodeLens[] = [];
           const testOutlinePromise = this.testOutlineWait
             ? this.waitForOutline(uri, snapshotDoc, requestId, snapshotRevision, true, this.testOutlineWait.signal)
             : Promise.resolve(null);
@@ -403,8 +403,13 @@ export function createTermuxCodeLensExtension(options: CodeLensOptions): any {
             if (!testOutline || this.destroyed || requestId !== this.requestId ||
                 snapshotRevision !== this.revision ||
                 options.getDocumentUri(this.editor) !== uri) return;
-            latestTestOutline = testOutline;
-            applyDecorations(items.concat(buildDartOutlineCodeLenses(uri, testOutline, true, await launchTemplatesPromise)));
+            latestTestItems = buildDartOutlineCodeLenses(
+              uri, testOutline, true, await launchTemplatesPromise,
+            ).filter(item =>
+              item.command?.command === "termuxRuntime.runTest" ||
+              (item.command?.command === "termuxRuntime.runLaunchConfig" &&
+                !!(item.command.arguments as any[] | undefined)?.[0]?.test));
+            applyDecorations(items.concat(latestTestItems));
           });
 
           // Server-provided CodeLens does not depend on Dart Outline. Render it
@@ -420,13 +425,7 @@ export function createTermuxCodeLensExtension(options: CodeLensOptions): any {
               options.getDocumentUri(this.editor) !== uri) return;
           const launchTemplates = await launchTemplatesPromise;
           const mainItems = buildDartOutlineCodeLenses(uri, outline, false, launchTemplates);
-          const testItems = latestTestOutline
-            ? buildDartOutlineCodeLenses(uri, latestTestOutline, true, launchTemplates).filter(item =>
-                (item.command?.command === "termuxRuntime.runTest" ||
-                (item.command?.command === "termuxRuntime.runLaunchConfig" &&
-                  !!(item.command.arguments as any[] | undefined)?.[0]?.test)))
-            : [];
-          applyDecorations(items.concat(mainItems, testItems));
+          applyDecorations(items.concat(mainItems, latestTestItems));
           // Test Outline is independent of the main Outline. Let its
           // result apply when available without holding the CodeLens request
           // lock (and delaying subsequent edits) for the full wait timeout.
