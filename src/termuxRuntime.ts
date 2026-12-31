@@ -511,7 +511,13 @@ async function applyActiveDartWorkspaceEdit(
   const mapping = typeof state.client.workspaceMapping === "function"
     ? state.client.workspaceMapping()
     : null;
-  const prepared: Array<{ uri: string; view: any; changes: Array<{ from: number; to: number; insert: string }> }> = [];
+  const prepared: Array<{
+    uri: string;
+    view: any;
+    doc: any;
+    version: number | null;
+    changes: Array<{ from: number; to: number; insert: string }>;
+  }> = [];
   const seenUris = new Set<string>();
 
   try {
@@ -555,6 +561,11 @@ async function applyActiveDartWorkspaceEdit(
 
       const baseFile = originalFile ?? currentFile;
       const baseDoc = baseFile?.doc ?? view.state.doc;
+      // Capture the actual editor document used for offset calculation. Other
+      // documents may still be opened asynchronously below; if this editor is
+      // edited meanwhile, its precomputed offsets must not be applied to newer
+      // text.
+      const viewDoc = view.state.doc;
       const hasMapping = !!mapping?.getMapping?.(mappedUri);
       const changes: Array<{ from: number; to: number; insert: string }> = [];
 
@@ -596,14 +607,35 @@ async function applyActiveDartWorkspaceEdit(
           return { applied: false, failureReason: "WorkspaceEdit contains overlapping text ranges." };
         }
       }
-      if (changes.length) prepared.push({ uri: mappedUri, view, changes });
+      if (changes.length) prepared.push({
+        uri: mappedUri,
+        view,
+        doc: viewDoc,
+        version: document.version,
+        changes,
+      });
     }
 
     if (!prepared.length) {
       return { applied: false, failureReason: "WorkspaceEdit contains no text changes." };
     }
 
-    // Validate every document, version and range before dispatching any edit.
+    // Revalidate every editor after all asynchronous displayFile() calls.
+    // A user may have edited an earlier document while a later document was
+    // being opened; applying the earlier offsets to that newer text is unsafe.
+    for (const item of prepared) {
+      if (item.view?.state?.doc !== item.doc || typeof item.view?.dispatch !== "function") {
+        return { applied: false, failureReason: "A target document changed or became unavailable while preparing the WorkspaceEdit." };
+      }
+      if (item.version !== null) {
+        const currentFile = workspace.getFile?.(item.uri);
+        if (!currentFile || currentFile.version !== item.version) {
+          return { applied: false, failureReason: "A versioned target document changed while preparing the WorkspaceEdit." };
+        }
+      }
+    }
+
+    // All target documents are still at the exact states used for validation.
     for (const item of prepared) {
       item.view.dispatch({ changes: item.changes, userEvent: "codeAction" });
     }
