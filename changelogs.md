@@ -1,3 +1,8 @@
+## 0.1.241
+- Add the Dart-Code `flutter.flutterWidgetPreviewLocation` equivalent: Widget Preview can open in an Acode-native Beside editor pane or remain in the sidebar.
+- Reuse the existing DSTerm-managed Flutter process, DTD connection, and preview URL; Beside creates only an iframe host, and closing the pane never stops the preview server.
+- Restore empty-pane editor state on close/unload, detect panes closed externally, keep preview interaction isolated from Acode gestures, and adapt narrow/touch layouts to a vertical split.
+
 ## 0.1.240
 - Add the Dart-Code-compatible `flutter.showWidgetPreview` command using Acode's native command registry; it reveals the existing Widget Preview sidebar instead of creating a duplicate preview surface.
 
