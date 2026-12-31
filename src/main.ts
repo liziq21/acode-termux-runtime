@@ -314,7 +314,8 @@ class AcodePlugin {
       logs.error("ui", "Flutter Widget Preview was not registered because Acode sidebarApps is unavailable.");
     }
 
-    setRuntimeUi({ toast, alert, select });    applyDstermSettings();
+    setRuntimeUi({ toast, alert, select });
+    applyDstermSettings();
     registerTermuxDartServer(lsp);
     this.stopDartNavigationCommands = registerDartNavigationCommands(lsp);
     this.stopDartTestNavigationCommands = registerDartTestNavigationCommands(lsp, () => dartTestFileMappings);
