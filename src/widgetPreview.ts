@@ -472,7 +472,9 @@ export class FlutterWidgetPreview {
         }
       }
       if (!this.disposed && generation === this.generation && this.socket === closedSocket) {
-        this.fail(new Error("Termux 预览连接意外关闭，无法恢复现有 PTY 会话：" + lastError.message), generation);
+        const terminalOutput = this.outputTail.replace(/\\x1b\\[[0-?]*[ -/]*[@-~]/g, "").trim().slice(-4000);
+        const details = terminalOutput ? "\\n最近 Flutter/Termux 输出：\\n" + terminalOutput : "";
+        this.fail(new Error("Termux 预览连接意外关闭，无法恢复现有 PTY 会话：" + lastError.message + details), generation);
       }
     })();
     this.reconnectingSocket = task;
@@ -492,7 +494,7 @@ export class FlutterWidgetPreview {
     this.renderOutput();
     this.outputBuffer += chunk;
     if (this.outputBuffer.length > 128 * 1024) this.outputBuffer = this.outputBuffer.slice(-64 * 1024);
-    const lines = this.outputBuffer.split(/\r?\n/);
+    const lines = this.outputBuffer.split(/\r\n|\n|\r/);
     this.outputBuffer = lines.pop() ?? "";
     for (const line of lines) {
       const candidate = line.trim();
@@ -510,6 +512,22 @@ export class FlutterWidgetPreview {
           } else if (notification?.event === "widget_preview.started") {
             const url = validatePreviewUrl(notification.params?.url);
             this.showPreview(url, generation);
+          } else if (notification?.event === "widget_preview.logMessage") {
+            const level = notification.params?.level;
+            const message = notification.params?.message;
+            if (typeof message !== "string" || !message.trim()) continue;
+            const details = { level: typeof level === "string" ? level : "unknown" };
+            if (level === "error") {
+              // Flutter may report non-fatal errors during preview discovery.
+              // Record them for diagnosis, but let widget_preview.started remain
+              // the authoritative signal that the preview server is ready.
+              this.logger.error("widget-preview", "Flutter CLI: " + message, details);
+            } else if (level === "warning") {
+              this.logger.warn("widget-preview", "Flutter CLI: " + message, details);
+            } else if (level === "status" &&
+                /launching the widget preview scaffold|found \\d+ previews|done loading previews|debug service listening|available at:/i.test(message)) {
+              this.logger.info("widget-preview", "Flutter CLI: " + message, details);
+            }
           }
         }
       } catch (error) {
