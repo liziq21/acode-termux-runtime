@@ -1376,7 +1376,7 @@ export function isActiveDartEditorDocument(): boolean {
   if (mode === "dart") return true;
   const names = [activeFile.name, activeFile.filename, activeFile.uri, activeFile.file?.uri]
     .filter((value): value is string => typeof value === "string");
-  return names.some(value => /\\.dart(?:$|[?#])/i.test(value));
+  return names.some(value => /\.dart(?:$|[?#])/i.test(value));
 }
 
 let startupRestartGeneration = 0;
