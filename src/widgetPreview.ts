@@ -1,6 +1,7 @@
 import { DstermClient, getDstermRuntimeOptions } from "./dstermClient";
 import { getTermuxPathForUri, isActiveDartEditorDocument } from "./termuxRuntime";
 import { getActiveWidgetPreviewProject } from "./projectInspector";
+import { waitForActiveDartAnalysisComplete } from "./dartAnalysisReadiness";
 import { disposeSharedWidgetPreviewDtd, ensureSharedWidgetPreviewDtd } from "./widgetPreviewDtd";
 
 type Logger = {
@@ -336,9 +337,25 @@ export class FlutterWidgetPreview {
       const projectDartCommand = project.flutterSdk
         ? project.flutterSdk.replace(/\/$/, "") + "/bin/cache/dart-sdk/bin/dart"
         : undefined;
-      const dtdUrl = configuredDtdUrl ??
-        await ensureSharedWidgetPreviewDtd(client, cwd, projectDartCommand);
+      // Match Dart-Code's lifecycle: DTD starts independently, and Flutter is
+      // launched only after its URI is available. On Termux, also wait for the
+      // existing Acode Analysis Server to finish its initial workspace scan;
+      // Flutter CLI otherwise times out after 30 seconds waiting for DTD's LSP
+      // service registration while a large workspace is still being analyzed.
+      // Flutter CLI remains the sole owner of dart/connectToDtd.
+      const prerequisitesStartedAt = Date.now();
+      this.setStatus("正在等待 Dart Analysis Server 完成首次分析；DTD 正在并行启动…");
+      const [dtdUrl] = await Promise.all([
+        configuredDtdUrl
+          ? Promise.resolve(configuredDtdUrl)
+          : ensureSharedWidgetPreviewDtd(client, cwd, projectDartCommand),
+        waitForActiveDartAnalysisComplete("Widget Preview"),
+      ]);
       if (this.disposed || generation !== this.generation) return;
+      this.logger.info("widget-preview", "DTD and Analysis Server readiness prerequisites completed", {
+        elapsedMs: Date.now() - prerequisitesStartedAt,
+        dtdSource: configuredDtdUrl ? "configured" : "managed-process",
+      });
       const flutterCommand = project.flutterSdk
         ? project.flutterSdk.replace(/\/$/, "") + "/bin/flutter"
         : integrationOptions.flutterCommand;
