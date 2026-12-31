@@ -1,3 +1,6 @@
+## 0.1.219
+- Index Outline waiters by document URI, so publishing or clearing one file only visits that file's waiters instead of scanning all pending waiters.
+
 ## 0.1.218
 - Remove redundant state resets from the one-shot TestOutlineVisitor; each Outline traversal creates a fresh visitor, so these resets did no work.
 
