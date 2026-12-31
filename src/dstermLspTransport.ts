@@ -72,29 +72,37 @@ export function createDstermLspTransport(
   let rejectReady!: (error: Error) => void;
   let sendInternalMessage: ((message: string) => void) | null = null;
 
-  // Observe outstanding Acode -> Analysis Server requests without logging params,
-  // document contents, file paths, DTD credentials, or request IDs.
-  const pendingRequestDiagnosticTimer = setInterval(() => {
-    const now = performance.now();
-    const pending = Array.from(pendingClientRequests.values());
-    const overdue = pending.filter(request => !request.slowLogged && now - request.startedAt >= 15_000);
-    for (const request of overdue) request.slowLogged = true;
-    if (overdue.length) {
-      console.warn("[DSTerm LSP] Analysis Server has overdue client requests", {
-        sessionId: activeSession.id,
-        pendingRequestCount: pending.length,
-        overdueRequestCount: overdue.length,
-        oldestPendingMs: Math.round(Math.max(...pending.map(request => now - request.startedAt))),
-        overdueMethods: overdue.slice(0, 8).map(request => ({
-          method: request.method, elapsedMs: Math.round(now - request.startedAt),
-        })),
-        websocketReadyState: socket?.readyState ?? null,
-        initializeCompleted,
-        queuedMessages: outbound.length,
-        queuedMessageBytes: outboundBytes,
-      });
-    }
-  }, 5000);
+  // Keep slow-request diagnostics dormant when the transport is idle. A permanent
+  // interval per LSP session wakes the WebView every five seconds even when no
+  // requests are pending; schedule the next check only while work is outstanding.
+  let pendingRequestDiagnosticTimer: ReturnType<typeof setTimeout> | undefined;
+  const schedulePendingRequestDiagnostic = (): void => {
+    if (disposed || pendingRequestDiagnosticTimer !== undefined || pendingClientRequests.size === 0) return;
+    pendingRequestDiagnosticTimer = setTimeout(() => {
+      pendingRequestDiagnosticTimer = undefined;
+      if (disposed || pendingClientRequests.size === 0) return;
+      const now = performance.now();
+      const pending = Array.from(pendingClientRequests.values());
+      const overdue = pending.filter(request => !request.slowLogged && now - request.startedAt >= 15_000);
+      for (const request of overdue) request.slowLogged = true;
+      if (overdue.length) {
+        console.warn("[DSTerm LSP] Analysis Server has overdue client requests", {
+          sessionId: activeSession.id,
+          pendingRequestCount: pending.length,
+          overdueRequestCount: overdue.length,
+          oldestPendingMs: Math.round(Math.max(...pending.map(request => now - request.startedAt))),
+          overdueMethods: overdue.slice(0, 8).map(request => ({
+            method: request.method, elapsedMs: Math.round(now - request.startedAt),
+          })),
+          websocketReadyState: socket?.readyState ?? null,
+          initializeCompleted,
+          queuedMessages: outbound.length,
+          queuedMessageBytes: outboundBytes,
+        });
+      }
+      schedulePendingRequestDiagnostic();
+    }, 5000);
+  };
 
   const ready = new Promise<void>((resolve, reject) => {
     resolveReady = resolve;
@@ -623,6 +631,7 @@ export function createDstermLspTransport(
           if (oldest !== undefined) pendingClientRequests.delete(oldest);
         }
         pendingClientRequests.set(JSON.stringify(rpc.id), { method: rpc.method, startedAt: performance.now() });
+        schedulePendingRequestDiagnostic();
       }
       if (rpc?.method === "workspace/executeCommand" &&
           (typeof rpc.id === "string" || typeof rpc.id === "number") &&
@@ -749,7 +758,8 @@ export function createDstermLspTransport(
       }
       outbound.length = 0;
       outboundBytes = 0;
-      clearInterval(pendingRequestDiagnosticTimer);
+      if (pendingRequestDiagnosticTimer !== undefined) clearTimeout(pendingRequestDiagnosticTimer);
+      pendingRequestDiagnosticTimer = undefined;
       pendingClientRequests.clear();
       listeners.clear();
       if (!readySettled) {
