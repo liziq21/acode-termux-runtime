@@ -500,10 +500,10 @@ export class FlutterWidgetPreview {
       // PTY output may include terminal styling/control sequences around
       // Flutter's otherwise plain JSON machine-protocol lines.
       const candidate = line
-        .replace(/\\x1b\\]8;;[^\\x07]*(?:\\x07|\\x1b\\\\)/g, "")
-        .replace(/\\x1b\\][^\\x07]*(?:\\x07|\\x1b\\\\)/g, "")
-        .replace(/\\x1b\\[[0-?]*[\\x20-\\x2f]*[@-~]/g, "")
-        .replace(/\\x1b[@-_]/g, "")
+        .replace(/\x1b\]8;;[^\x07]*(?:\x07|\x1b\\)/g, "")
+        .replace(/\x1b\][^\x07]*(?:\x07|\x1b\\)/g, "")
+        .replace(/\x1b\[[0-?]*[\x20-\x2f]*[@-~]/g, "")
+        .replace(/\x1b[@-_]/g, "")
         .trim();
       if (!candidate.startsWith("[{") || !candidate.endsWith("}]")) continue;
       try {
