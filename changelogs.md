@@ -1,3 +1,6 @@
+## 0.1.220
+- Keep pending Outline waiters independent from LRU cache eviction; eviction now removes only the cached snapshot and does not emit a clear event or resolve waiters.
+
 ## 0.1.219
 - Index Outline waiters by document URI, so publishing or clearing one file only visits that file's waiters instead of scanning all pending waiters.
 
