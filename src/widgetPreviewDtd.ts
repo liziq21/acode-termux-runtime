@@ -197,6 +197,29 @@ function findReadyDartState(states: any[]): { state: any; client: ActiveDartClie
  * so an older/mismatched Analysis Server fails here with a useful error
  * instead of leaving Flutter waiting 30 seconds for a missing DTD service.
  */
+async function runDtdPreflightRequest(
+  client: ActiveDartClient,
+  stage: string,
+  method: string,
+  params: unknown,
+): Promise<unknown> {
+  const startedAt = Date.now();
+  console.info("[Widget Preview DTD] LSP request started", { stage, method });
+  try {
+    const result = await client.request!(method, params);
+    console.info("[Widget Preview DTD] LSP request completed", {
+      stage, method, elapsedMs: Date.now() - startedAt,
+    });
+    return result;
+  } catch (error) {
+    const detail = redactDtdUrisInText(error instanceof Error ? error.message : String(error));
+    console.warn("[Widget Preview DTD] LSP request failed", {
+      stage, method, elapsedMs: Date.now() - startedAt, error: detail,
+    });
+    throw new Error(stage + " [" + method + "]: " + detail);
+  }
+}
+
 async function connectClientToDtd(
   client: ActiveDartClient,
   uri: string,
@@ -222,18 +245,18 @@ async function connectClientToDtd(
     // This request is the protocol-level equivalent of Dart-Code waiting for
     // LanguageClient State.Running. It cannot complete until the server has
     // processed LSP initialize/initialized and finished its initial analysis.
-    await client.request!("dart/workspace/analysis/complete", null);
+    await runDtdPreflightRequest(client, "等待 Analysis Server 初始分析完成", "dart/workspace/analysis/complete", null);
 
     // Flutter's WidgetPreviewDtdServices checks that this workspace method,
     // the per-document method, and workspace/analysis/complete are all
     // registered under DTD's Lsp service. This request verifies that the
     // current Analysis Server actually implements the preview handler.
-    await client.request!("dart/workspace/getFlutterWidgetPreviews", null);
+    await runDtdPreflightRequest(client, "检查工作区 Widget Preview handler", "dart/workspace/getFlutterWidgetPreviews", null);
 
     // Flutter's DTD client requires all three methods in the Lsp service.
     // Probe the document-scoped handler too; this was previously mentioned in
     // the comment but never actually requested by the integration.
-    await client.request!("dart/textDocument/getFlutterWidgetPreviews", {
+    await runDtdPreflightRequest(client, "检查当前文档 Widget Preview handler", "dart/textDocument/getFlutterWidgetPreviews", {
       uri: documentUri,
     });
 
@@ -244,7 +267,7 @@ async function connectClientToDtd(
     // server.lspInitialized and posts Lsp/initialized only after registration.
     // Flutter CLI remains the authority that waits for that DTD event; do not
     // interpret this request's response as proof that DTD registration finished.
-    await client.request!("dart/connectToDtd", {
+    await runDtdPreflightRequest(client, "连接 Analysis Server 到 DTD", "dart/connectToDtd", {
       uri,
       registerExperimentalHandlers: false,
     });
@@ -260,6 +283,8 @@ async function connectClientToDtd(
   connectedUri = uri;
   console.info("[Termux Runtime] Dart Analysis Server passed Widget Preview LSP preflight and connected to DTD", {
     matchingClients,
+    documentUriProvided: !!documentUri,
+    documentUriScheme: documentUri.split(":")[0] || "unknown",
     workspaceAnalysisComplete: true,
     workspaceWidgetPreviewHandler: true,
     documentWidgetPreviewHandler: true,
