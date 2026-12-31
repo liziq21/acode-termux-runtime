@@ -193,11 +193,11 @@ export function getTermuxDocumentUri(uri: string | null | undefined): string | n
   const legacySharedRoot = "/sdcard";
   const termuxSharedRoot = "/data/data/com.termux/files/home/storage/shared";
   if (isInsidePath(path, sharedStorageRoot)) {
-    const relative = path.slice(sharedStorageRoot.length).replace(/^\\//, "");
+    const relative = path.slice(sharedStorageRoot.length).replace(/^\//, "");
     return pathToFileUri(relative ? termuxSharedRoot + "/" + relative : termuxSharedRoot);
   }
   if (isInsidePath(path, legacySharedRoot)) {
-    const relative = path.slice(legacySharedRoot.length).replace(/^\\//, "");
+    const relative = path.slice(legacySharedRoot.length).replace(/^\//, "");
     return pathToFileUri(relative ? termuxSharedRoot + "/" + relative : termuxSharedRoot);
   }
 
