@@ -1,3 +1,7 @@
+## 0.1.213
+
+- Coalesce concurrent Flutter icon metadata loads and SAF document-URI directory walks, preventing duplicate filesystem traversal and font/metadata loading during overlapping editor refreshes.
+
 ## 0.1.212
 
 - Reduce idle Widget Preview DTD lifecycle polling from 750 ms to 2 seconds while retaining automatic reconnection when Acode replaces the active Dart Analysis Server client.
