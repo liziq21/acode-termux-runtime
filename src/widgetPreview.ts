@@ -472,8 +472,8 @@ export class FlutterWidgetPreview {
         }
       }
       if (!this.disposed && generation === this.generation && this.socket === closedSocket) {
-        const terminalOutput = this.outputTail.replace(/\\x1b\\[[0-?]*[ -/]*[@-~]/g, "").trim().slice(-4000);
-        const details = terminalOutput ? "\\n最近 Flutter/Termux 输出：\\n" + terminalOutput : "";
+        const terminalOutput = this.outputTail.replace(/\x1b\[[0-?]*[ -/]*[@-~]/g, "").trim().slice(-4000);
+        const details = terminalOutput ? "\n最近 Flutter/Termux 输出：\n" + terminalOutput : "";
         this.fail(new Error("Termux 预览连接意外关闭，无法恢复现有 PTY 会话：" + lastError.message + details), generation);
       }
     })();
