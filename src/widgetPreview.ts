@@ -46,7 +46,9 @@ function validateDtdUrl(value: string | undefined): string | null {
 }
 
 function shellQuote(value: string): string {
-  return "'" + value.replace(/'/g, "'\\''") + "'";
+  // Widget Preview commands are typed into DSTerm's interactive Termux shell
+  // (fish), not executed by POSIX sh. Escape fish single-quoted strings.
+  return "'" + value.replace(/\\/g, "\\\\").replace(/'/g, "\\'") + "'";
 }
 
 function buildStartCommand(options: WidgetPreviewIntegrationOptions): string {
