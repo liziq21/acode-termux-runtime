@@ -1541,6 +1541,7 @@ export function monitorTermuxDartLspDtd(
   lsp: LspApi,
   dtdUri: string,
   onError?: (error: unknown) => void,
+  filePath?: string,
 ): () => void {
   const manager = (lsp as any)?.clientManager;
   if (typeof manager?.getActiveClients !== "function") {
@@ -1568,7 +1569,7 @@ export function monitorTermuxDartLspDtd(
 
     connecting = true;
     try {
-      await waitForDartAnalysisComplete(state.client, "Widget Preview DTD reconnect");
+      await waitForDartAnalysisComplete(state.client, "Widget Preview DTD reconnect", filePath ?? null);
       if (disposed || getActiveDartState()?.client !== state.client) return;
       await connectTermuxDartLspToDtd(lsp, dtdUri);
       currentClient = state.client;

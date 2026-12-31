@@ -59,7 +59,7 @@ function describeStartupError(error: unknown): { message: string; details: strin
 
 type PreviewNotification = { event?: unknown; params?: Record<string, unknown> };
 
-export type WidgetPreviewIntegrationOptions = { dtdUrl?: string; devToolsServerUri?: string; flutterCommand?: string; startStrategy?: "startLazily" | "startEagerly"; connectToDtd?: (uri: string) => Promise<void>; monitorDtdConnection?: (uri: string) => () => void };
+export type WidgetPreviewIntegrationOptions = { dtdUrl?: string; devToolsServerUri?: string; flutterCommand?: string; startStrategy?: "startLazily" | "startEagerly"; connectToDtd?: (uri: string) => Promise<void>; monitorDtdConnection?: (uri: string, filePath: string) => () => void };
 type IntegrationOptionsProvider = () => WidgetPreviewIntegrationOptions;
 
 function validateIntegrationUrl(value: string | undefined, label: string): string | null {
@@ -405,7 +405,7 @@ export class FlutterWidgetPreview {
       if (this.disposed || generation !== this.generation) return;
       try {
         this.stopDtdMonitor?.();
-        this.stopDtdMonitor = integrationOptions.monitorDtdConnection?.(dtdUrl);
+        this.stopDtdMonitor = integrationOptions.monitorDtdConnection?.(dtdUrl, activePath);
       } catch (error) {
         this.logger.warn("widget-preview", "could not monitor Dart Analysis Server DTD reconnects", error);
       }
