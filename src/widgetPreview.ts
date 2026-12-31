@@ -115,20 +115,39 @@ export class FlutterWidgetPreview {
   private themeObserver: MutationObserver | undefined;
 
   constructor(private readonly apps: SidebarAppsApi, private readonly logger: Logger, private readonly integrationOptions: IntegrationOptionsProvider = () => ({})) {
-    this.apps.add("icon visibility", SIDEBAR_ID, "Widget Preview",
-      container => this.initializeView(container), false,
-      container => {
-        if (!this.previewStarted && !this.starting && !this.startupFailed) {
-          if (isActiveDartEditorDocument()) void this.start();
-          else this.setStatus("打开 Flutter 项目中的 Dart 文件后，Widget Preview 将自动启动。");
-        }
-      });
+    // Resolve and register the command before exposing the sidebar entry. If
+    // either registration fails, roll back the part that already succeeded.
     const commands = acode.require("commands") as CommandsApi;
+    if (!commands || typeof commands.addCommand !== "function" ||
+        typeof commands.removeCommand !== "function") {
+      throw new Error('Acode "commands" API is unavailable or incomplete.');
+    }
+    if (typeof this.apps?.add !== "function" || typeof this.apps?.remove !== "function") {
+      throw new Error('Acode "sidebarApps" API is unavailable or incomplete.');
+    }
+
     commands.addCommand({
       name: COMMAND_ID,
       description: "Flutter: Show Widget Preview",
       exec: () => { void this.start(); return true; },
     });
+    try {
+      this.apps.add("icon visibility", SIDEBAR_ID, "Widget Preview",
+        container => this.initializeView(container), false,
+        container => {
+          if (!this.previewStarted && !this.starting && !this.startupFailed) {
+            if (isActiveDartEditorDocument()) void this.start();
+            else this.setStatus("打开 Flutter 项目中的 Dart 文件后，Widget Preview 将自动启动。");
+          }
+        });
+      this.logger.info("widget-preview", "registered Acode sidebar app", { id: SIDEBAR_ID, command: COMMAND_ID });
+    } catch (error) {
+      try { commands.removeCommand(COMMAND_ID); }
+      catch (rollbackError) {
+        this.logger.warn("widget-preview", "could not roll back the preview command after sidebar registration failed", rollbackError);
+      }
+      throw error;
+    }
   }
 
   private initializeView(container: HTMLElement): void {
