@@ -446,6 +446,22 @@ function makeExtension(): any {
   const refreshEffect = cm.StateEffect.define();
   const legacyKeysByState = new WeakMap<object, Set<string>>();
   let pendingLegacyKeys = new Set<string>();
+  const scheduleDecorationRefresh = (): void => {
+    if (decorationRefreshTimer) clearTimeout(decorationRefreshTimer);
+    decorationRefreshTimer = setTimeout(() => {
+      decorationRefreshTimer = null;
+      if (stopped || !extension) return;
+      for (const editor of installedViews) {
+        try {
+          if (compartment && compartment.get(editor.state) !== undefined) {
+            editor.dispatch({ effects: extension.refreshEffect.of(null) });
+          }
+        } catch (error) {
+          logs.warn("flutter-icons", "Could not refresh icon decorations after an edit", describeError(error));
+        }
+      }
+    }, DEBOUNCE_MS);
+  };
   const field = cm.StateField.define({
     create: (state: any) => {
       const keys = pendingLegacyKeys;
@@ -457,8 +473,17 @@ function makeExtension(): any {
       let keys = legacyKeysByState.get(transaction.startState) ?? new Set<string>();
       if (transaction.docChanged) keys = mapLegacyKeys(keys, transaction.changes);
       legacyKeysByState.set(transaction.state, keys);
-      return transaction.docChanged || transaction.effects.some((effect: any) => effect.is(refreshEffect))
-        ? buildDecorations(transaction.state, keys) : decorations;
+      if (transaction.effects.some((effect: any) => effect.is(refreshEffect))) {
+        return buildDecorations(transaction.state, keys);
+      }
+      if (transaction.docChanged) {
+        // Keep existing widgets mapped during typing, then scan the latest
+        // immutable document once after the edit burst instead of rebuilding
+        // the full-file lexical index for every keystroke.
+        scheduleDecorationRefresh();
+        return decorations.map(transaction.changes);
+      }
+      return decorations;
     },
     provide: (f: any) => cm.EditorView.decorations.from(f),
   });
@@ -617,6 +642,7 @@ let compartment: any = null;
 let extension: any = null;
 const installedViews = new Set<any>();
 let timer: ReturnType<typeof setTimeout> | null = null;
+let decorationRefreshTimer: ReturnType<typeof setTimeout> | null = null;
 
 function getVisibleEditors(): any[] {
   const panes = Array.isArray(manager?.panes) ? manager.panes : [];
@@ -665,6 +691,8 @@ async function refresh(): Promise<void> {
     schedule();
     return;
   }
+  if (decorationRefreshTimer) clearTimeout(decorationRefreshTimer);
+  decorationRefreshTimer = null;
   const views = getVisibleEditors();
   let activeMatches = 0;
   for (const view of views) {
@@ -736,6 +764,8 @@ export function startFlutterIcons(l: DebugConsole): () => void {
     stopped = true; refreshGeneration++;
     runtimeClient = null; runtimeClientKey = "";
     if (timer) clearTimeout(timer);
+    if (decorationRefreshTimer) clearTimeout(decorationRefreshTimer);
+    decorationRefreshTimer = null;
     for (const event of ["switch-file", "file-loaded", "new-file", "save-file"]) manager?.off?.(event, listener);
     const views = new Set([...installedViews, ...getVisibleEditors()]);
     for (const view of views) {
