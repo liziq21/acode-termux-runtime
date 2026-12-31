@@ -1412,7 +1412,10 @@ export function registerTermuxDartServer(lsp: LspApi): void {
         } as any,
       ],
     },
-    startupTimeout: 30000,
+    // Large Termux workspaces can take over two minutes to finish initial
+    // analysis. Acode passes this value to LSPClient as its request timeout;
+    // dartAnalysisReadiness restores the normal 30-second timeout afterwards.
+    startupTimeout: 180000,
   }));
 
   // Snapshot the complete Dart server/runtime registry. This reveals whether
