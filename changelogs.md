@@ -1,7 +1,14 @@
-## Unreleased
+## 0.1.197
+
+- Fix Flutter Widget Preview's DTD handshake by using Acode's actual LSP `client.request()` API instead of the VS Code-only `sendRequest()` API.
+- Wait for the active Dart Analysis Server's `serverCapabilities` (the completed initialize response) before sending `dart/connectToDtd`, matching Dart-Code's lifecycle and preserving the existing Analysis Server process.
+- Stop swallowing DTD request failures; report the actual Analysis Server response/error instead of misdiagnosing every failure as an uninitialized LSP.
+- Retain the shared authenticated DTD PTY and pass its complete WebSocket URI to Flutter's official `--dtd-url` argument.
+
+## 0.1.196
 
 - Start and own a single Dart Tooling Daemon for Widget Preview through an authenticated DSTerm PTY.
-- Connect Acode's existing `dart-termux` LanguageClient to DTD with `dart/connectToDtd`, then pass the same authenticated DTD WebSocket URI to Flutter's `--dtd-url`; do not launch a second Analysis Server or LSP client.
+- Connect Acode's existing Dart Analysis Server to DTD with `dart/connectToDtd`, then pass the same authenticated DTD WebSocket URI to Flutter's `--dtd-url`; do not launch a second Analysis Server or LSP client.
 - Preserve complete loopback DTD WebSocket paths and auth query parameters; terminate the managed DTD PTY when the plugin unloads.
 
 ## 0.1.195
