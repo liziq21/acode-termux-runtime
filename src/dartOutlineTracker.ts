@@ -9,7 +9,7 @@ type Waiter<T> = { uri: string; options: OutlineWaitOptions<T>; resolve: (value:
 export class DartOutlineTracker<T = unknown> {
   private readonly entries = new Map<string, T>();
   private readonly listeners = new Set<(change: OutlineChange<T>) => void>();
-  private readonly waiters = new Set<Waiter<T>>();
+  private readonly waiters = new Map<string, Set<Waiter<T>>>();
   constructor(private readonly maxEntries = 200) {}
 
   get(uri: string): T | null {
@@ -51,7 +51,8 @@ export class DartOutlineTracker<T = unknown> {
       this.resolve(uri, null);
       return;
     }
-    const uris = new Set([...this.entries.keys(), ...[...this.waiters].map(waiter => waiter.uri)]);
+    const uris = new Set(this.entries.keys());
+    for (const key of this.waiters.keys()) uris.add(key);
     this.entries.clear();
     for (const key of uris) {
       this.emit({ uri: key, outline: null, kind: "cleared" });
@@ -76,22 +77,27 @@ export class DartOutlineTracker<T = unknown> {
         waiter.abort = () => this.finish(waiter, null);
         options.signal.addEventListener("abort", waiter.abort, { once: true });
       }
-      this.waiters.add(waiter);
+      let uriWaiters = this.waiters.get(uri);
+      if (!uriWaiters) this.waiters.set(uri, uriWaiters = new Set());
+      uriWaiters.add(waiter);
       const latest = this.get(uri);
       if (latest != null && (!options.isMatch || options.isMatch(latest))) this.finish(waiter, latest);
     });
   }
 
   private resolve(uri: string, outline: T | null): void {
-    for (const waiter of [...this.waiters]) {
-      if (waiter.uri !== uri) continue;
+    const uriWaiters = this.waiters.get(uri);
+    if (!uriWaiters) return;
+    for (const waiter of uriWaiters) {
       if (outline == null) this.finish(waiter, null);
       else if (!waiter.options.isMatch || waiter.options.isMatch(outline)) this.finish(waiter, outline);
     }
   }
 
   private finish(waiter: Waiter<T>, value: T | null): void {
-    if (!this.waiters.delete(waiter)) return;
+    const uriWaiters = this.waiters.get(waiter.uri);
+    if (!uriWaiters?.delete(waiter)) return;
+    if (uriWaiters.size === 0) this.waiters.delete(waiter.uri);
     clearTimeout(waiter.timer);
     if (waiter.abort) waiter.options.signal?.removeEventListener("abort", waiter.abort);
     waiter.resolve(value);
