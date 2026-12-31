@@ -304,9 +304,12 @@ export class FlutterWidgetPreview {
       const projectDartCommand = project.flutterSdk
         ? project.flutterSdk.replace(/\/$/, "") + "/bin/cache/dart-sdk/bin/dart"
         : undefined;
+      const documentUri = "file://" + project.activePath.split("/").map((part, index) =>
+        index === 0 ? "" : encodeURIComponent(part)
+      ).join("/");
       const dtdUrl = configuredDtdUrl ??
-        await ensureSharedWidgetPreviewDtd(client, cwd, projectDartCommand);
-      if (configuredDtdUrl) await connectExistingDartLspToDtd(configuredDtdUrl);
+        await ensureSharedWidgetPreviewDtd(client, cwd, projectDartCommand, documentUri);
+      if (configuredDtdUrl) await connectExistingDartLspToDtd(configuredDtdUrl, documentUri);
       if (this.disposed || generation !== this.generation) return;
       const flutterCommand = project.flutterSdk
         ? project.flutterSdk.replace(/\/$/, "") + "/bin/flutter"
