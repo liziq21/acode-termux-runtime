@@ -332,18 +332,14 @@ export class FlutterWidgetPreview {
     this.outputView = output;
     this.frame = frame;
     const themeObserver = new MutationObserver(() => {
-      if (!this.previewUrl || !this.frame?.contentWindow) return;
+      if (!this.previewUrl) return;
       try {
         const target = new URL(this.previewUrl);
         const theme = readPreviewTheme();
         this.besideView.updateTheme(theme);
-        this.frame.contentWindow.postMessage({
+        this.frame?.contentWindow?.postMessage({
           method: "editor.themeChanged",
-          params: { kind: "themeChanged", theme: {
-            isDarkMode: theme.isDarkMode,
-            backgroundColor: theme.backgroundColor,
-            foregroundColor: theme.foregroundColor,
-          } },
+          params: { kind: "themeChanged", theme },
         }, target.origin);
       } catch { /* The preview may be navigating or unavailable. */ }
     });
@@ -757,6 +753,7 @@ export class FlutterWidgetPreview {
     this.resolvePreviewReady = undefined;
     this.previewReadyPromise = null;
     if (this.frame) { this.frame.src = "about:blank"; this.frame.hidden = true; }
+    this.besideView.clear();
     this.setBusy(false);
     this.setStatus("预览启动失败：" + error.message);
     this.logger.error("widget-preview", "Flutter Widget Preview startup failed", error);
@@ -788,6 +785,7 @@ export class FlutterWidgetPreview {
       this.frame.src = "about:blank";
       this.frame.hidden = true;
     }
+    this.besideView.clear();
     this.setBusy(false);
     this.setStatus("预览已停止。");
     await this.cleanupSession();
