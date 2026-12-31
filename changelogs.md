@@ -1,3 +1,8 @@
+## 0.1.210
+
+- Make outstanding-request diagnostics event-driven: the five-second watchdog is scheduled only while Acode-to-Analysis-Server requests remain pending, eliminating periodic idle WebView wakeups for every LSP session.
+- Preserve slow-request reporting and clear the pending diagnostic timer when the transport is disposed.
+
 ## 0.1.209
 
 - Reduce Acode WebView work during normal Dart editing by removing per-response success logging from the hot LSP path; only failed or slow responses are reported.
