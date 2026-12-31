@@ -170,8 +170,8 @@ export async function ensureSharedWidgetPreviewDtd(
   if (session && !session.exited) {
     if (session.dartCommand !== requestedDartCommand) {
       console.info("[Termux Runtime] Reusing the active shared DTD across Flutter SDKs", {
-        activeDartCommand: session.dartCommand,
-        requestedDartCommand,
+        usingProjectSpecificDart: session.dartCommand !== null,
+        requestedProjectSpecificDart: requestedDartCommand !== null,
       });
     }
     return session.uri;
