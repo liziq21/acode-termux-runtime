@@ -75,6 +75,7 @@ export function createDstermLspTransport(
   let sessionLost = false;
   let initializeRequestId: string | number | null = null;
   let initializeCompleted = false;
+  let initializedNotificationForwarded = false;
   let connectionCount = 0;
   let activeSession = initialSession;
   let readySettled = false;
@@ -265,6 +266,12 @@ export function createDstermLspTransport(
       const message = outbound.shift()!;
       try {
         activeSocket.send(message);
+        if (nextRpc?.method === "initialized" && !initializedNotificationForwarded) {
+          initializedNotificationForwarded = true;
+          console.info("[DSTerm LSP] Forwarded initialized notification to Dart Analysis Server", {
+            sessionId: activeSession.id,
+          });
+        }
         outboundBytes -= message.length * 2;
         if (!initializeCompleted && nextRpc?.method === "initialize") return;
       } catch (error) {
@@ -826,6 +833,12 @@ export function createDstermLspTransport(
       if (socket?.readyState === WebSocket.OPEN) {
         try {
           socket.send(message);
+          if (rpc?.method === "initialized" && !initializedNotificationForwarded) {
+            initializedNotificationForwarded = true;
+            console.info("[DSTerm LSP] Forwarded initialized notification to Dart Analysis Server", {
+              sessionId: activeSession.id,
+            });
+          }
           return;
         } catch (error) {
           console.warn("[DSTerm LSP] Send failed; queuing message for reconnect", error);
