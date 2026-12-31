@@ -1,3 +1,7 @@
+## 0.1.242
+- Complete Widget Preview theme synchronization against Acode's actual theme model: read the active `--secondary-color` / `--secondary-text-color` palette and resolved `body[theme-type]`, rather than unrelated CSS variable/class guesses.
+- Track Acode theme application and System-theme changes, and send the Dart-Code-compatible `editor.themeChanged` message to both Sidebar and Beside previews. Reapply the latest theme after iframe navigation so updates are not lost during loading.
+
 ## 0.1.241
 - Add the Dart-Code `flutter.flutterWidgetPreviewLocation` equivalent: Widget Preview can open in an Acode-native Beside editor pane or remain in the sidebar.
 - Reuse the existing DSTerm-managed Flutter process, DTD connection, and preview URL; Beside creates only an iframe host, and closing the pane never stops the preview server.

@@ -4,6 +4,7 @@ import { getActiveWidgetPreviewProject } from "./projectInspector";
 import { waitForActiveDartLspReady } from "./dartAnalysisReadiness";
 import { disposeSharedWidgetPreviewDtd, ensureSharedWidgetPreviewDtd } from "./widgetPreviewDtd";
 import { WidgetPreviewBesideView } from "./widgetPreviewBeside";
+import { observePreviewTheme, readPreviewTheme, sendPreviewTheme, themedPreviewUrl } from "./widgetPreviewTheme";
 
 type Logger = {
   info(scope: string, ...values: unknown[]): void;
@@ -111,27 +112,6 @@ function activeEditorTermuxPath(): string | null {
   return path && path.startsWith("/") ? path : null;
 }
 
-function readPreviewTheme(): { isDarkMode: boolean; backgroundColor: string; foregroundColor: string } {
-  const style = getComputedStyle(document.documentElement);
-  const body = document.body;
-  const isDarkMode = body.classList.contains("dark") || body.classList.contains("acode-dark") ||
-    body.classList.contains("theme-dark") || document.documentElement.classList.contains("dark");
-  const backgroundColor = style.getPropertyValue("--background-color").trim() ||
-    style.getPropertyValue("--secondary-color").trim() || "#ffffff";
-  const foregroundColor = style.getPropertyValue("--text-color").trim() ||
-    style.getPropertyValue("--primary-color").trim() || "#202124";
-  return { isDarkMode, backgroundColor, foregroundColor };
-}
-
-function themedPreviewUrl(rawUrl: string): string {
-  const url = new URL(rawUrl);
-  const theme = readPreviewTheme();
-  url.searchParams.set("theme", theme.isDarkMode ? "dark" : "light");
-  url.searchParams.set("backgroundColor", theme.backgroundColor.replace(/^#/, ""));
-  url.searchParams.set("foregroundColor", theme.foregroundColor.replace(/^#/, ""));
-  return url.toString();
-}
-
 function validatePreviewUrl(value: unknown): string {
   if (typeof value !== "string") throw new Error("Flutter Widget Preview 没有返回预览地址。");
   let url: URL;
@@ -171,7 +151,7 @@ export class FlutterWidgetPreview {
   private outputBuffer = "";
   private outputTail = "";
   private outputRenderFrame = 0;
-  private themeObserver: MutationObserver | undefined;
+  private stopThemeTracking: (() => void) | undefined;
   private stopDtdMonitor: (() => void) | undefined;
   /** Serialize teardown with subsequent retries so old process groups cannot overlap a new session. */
   private cleanupPromise: Promise<void> | null = null;
@@ -218,6 +198,13 @@ export class FlutterWidgetPreview {
       throw new Error("Acode sidebarApps.add() returned, but the Widget Preview sidebar icon was not installed in the sidebar DOM.");
     }
     this.logger.info("widget-preview", "verified sidebar icon in Acode DOM", { id: SIDEBAR_ID });
+    // Follow Acode's applied theme, including its System theme watcher. Do not
+    // infer the app theme from CSS classes or OS preference alone.
+    this.stopThemeTracking = observePreviewTheme(theme => {
+      if (!this.previewUrl) return;
+      this.besideView.updateTheme(theme);
+      if (this.frame) sendPreviewTheme(this.frame, theme);
+    });
     // Preserve Dart-Code's flutter.showWidgetPreview entry point through
     // Acode's native command registry. The command reveals the existing
     // Sidebar App instead of creating a second preview surface.
@@ -334,6 +321,9 @@ export class FlutterWidgetPreview {
     for (const eventName of ["pointerdown", "pointerup", "wheel", "touchstart", "touchmove"]) {
       frame.addEventListener(eventName, event => event.stopPropagation(), { passive: true });
     }
+    frame.addEventListener("load", () => {
+      if (this.previewUrl) sendPreviewTheme(frame, readPreviewTheme());
+    });
     toolbar.append(start, stop);
     root.append(toolbar, status, outputDetails, frame);
     container.append(root);
@@ -342,22 +332,6 @@ export class FlutterWidgetPreview {
     this.status = status;
     this.outputView = output;
     this.frame = frame;
-    const themeObserver = new MutationObserver(() => {
-      if (!this.previewUrl) return;
-      try {
-        const target = new URL(this.previewUrl);
-        const theme = readPreviewTheme();
-        this.besideView.updateTheme(theme);
-        this.frame?.contentWindow?.postMessage({
-          method: "editor.themeChanged",
-          params: { kind: "themeChanged", theme },
-        }, target.origin);
-      } catch { /* The preview may be navigating or unavailable. */ }
-    });
-    themeObserver.observe(document.documentElement, { attributes: true, attributeFilter: ["class", "style"] });
-    themeObserver.observe(document.body, { attributes: true, attributeFilter: ["class", "style"] });
-    this.themeObserver?.disconnect();
-    this.themeObserver = themeObserver;
     if (this.previewUrl) {
       if (this.integrationOptions().location === "beside") {
         frame.hidden = true;
@@ -861,8 +835,8 @@ export class FlutterWidgetPreview {
   async dispose(): Promise<void> {
     this.cancelOutputRender();
     this.disposed = true;
-    this.themeObserver?.disconnect();
-    this.themeObserver = undefined;
+    this.stopThemeTracking?.();
+    this.stopThemeTracking = undefined;
 
     // Invalidate DTD startup/reconnect immediately, then await both process
     // cleanups before the owning plugin tears down the shared Dart LSP client.

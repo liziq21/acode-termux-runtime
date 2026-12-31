@@ -1,3 +1,5 @@
+import { readPreviewTheme, sendPreviewTheme, type PreviewTheme } from "./widgetPreviewTheme";
+
 type EditorPane = {
   id: string;
   files: unknown[];
@@ -123,6 +125,9 @@ export class WidgetPreviewBesideView {
     frame.addEventListener("focus", () => {
       if (this.pane === pane) manager.setActivePane(pane);
     });
+    frame.addEventListener("load", () => {
+      this.updateTheme(readPreviewTheme());
+    });
     for (const eventName of ["pointerdown", "pointerup", "wheel", "touchstart", "touchmove"]) {
       frame.addEventListener(eventName, event => event.stopPropagation(), { passive: true });
     }
@@ -146,14 +151,9 @@ export class WidgetPreviewBesideView {
     if (this.frame && this.frame.src !== "about:blank") this.frame.src = "about:blank";
   }
 
-  updateTheme(theme: { isDarkMode: boolean; backgroundColor: string; foregroundColor: string }): void {
-    if (!this.frame?.contentWindow || !this.frame.src || this.frame.src === "about:blank") return;
-    try {
-      this.frame.contentWindow.postMessage({
-        method: "editor.themeChanged",
-        params: { kind: "themeChanged", theme },
-      }, new URL(this.frame.src).origin);
-    } catch { /* The preview may be navigating or unavailable. */ }
+  updateTheme(theme: PreviewTheme): void {
+    if (!this.frame) return;
+    sendPreviewTheme(this.frame, theme);
   }
 
   private setUrl(url: string): void {
