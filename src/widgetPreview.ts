@@ -301,8 +301,11 @@ export class FlutterWidgetPreview {
       const cwd = project.workingDirectory;
       const integrationOptions = this.integrationOptions();
       const configuredDtdUrl = validateDtdUrl(integrationOptions.dtdUrl);
+      const projectDartCommand = project.flutterSdk
+        ? project.flutterSdk.replace(/\\/$/, "") + "/bin/cache/dart-sdk/bin/dart"
+        : undefined;
       const dtdUrl = configuredDtdUrl ??
-        await ensureSharedWidgetPreviewDtd(client, cwd);
+        await ensureSharedWidgetPreviewDtd(client, cwd, projectDartCommand);
       if (configuredDtdUrl) await connectExistingDartLspToDtd(configuredDtdUrl);
       if (this.disposed || generation !== this.generation) return;
       const flutterCommand = project.flutterSdk
