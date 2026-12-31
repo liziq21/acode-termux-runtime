@@ -157,6 +157,8 @@ export class DstermClient {
         headers: { ...this.headers, "X-DS-Protocol": DSTERM_CLIENT_PROTOCOL, ...(init.headers as Record<string, string> | undefined) },
         signal: controller.signal,
         cache: "no-store",
+        // Never forward the long-lived loopback token through an HTTP redirect.
+        redirect: "error",
       });
 
       // fetch() resolves when response headers arrive, not when the body has
