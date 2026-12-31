@@ -1,3 +1,7 @@
+## 0.1.231
+- Fix initial Analysis Server readiness timing out on large Pub workspaces: increase the bounded analysis-complete request timeout to five minutes and retry once after a request timeout.
+- Keep concurrent CodeLens, Semantic Tokens, and Widget Preview callers on one shared readiness task, and restore the Acode LSP client's exact previous timeout after completion or failure.
+
 ## 0.1.230
 - Follow Dart-Code's actual lifecycle: Analysis Server connects to DTD when its LanguageClient enters Running and reconnects after server restarts; Flutter CLI waits for the DTD Lsp/initialized event and owns preview discovery.
 - Serialize dart/connectToDtd requests per Acode Dart ClientState so concurrent preview startup paths share one in-flight request.
