@@ -488,7 +488,9 @@ function makeExtension(): any {
     provide: (f: any) => cm.EditorView.decorations.from(f),
   });
   function buildDecorations(state: any, legacyKeys: Set<string>): any {
-    const refs = detect(state.doc.toString()).filter(ref =>
+    // The scanner has a deliberate size ceiling. Avoid materializing a full
+    // string copy for larger documents that will be skipped unconditionally.
+    const refs = (state.doc.length > MAX_SCAN_CHARS ? [] : detect(state.doc.toString())).filter(ref =>
       !legacyKeys.has(ref.to + ":" + ref.kind + "." + ref.name));
     const widgets = refs.map(ref => cm.Decoration.widget({
       side: 1,
