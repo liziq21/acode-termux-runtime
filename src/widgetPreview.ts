@@ -107,6 +107,7 @@ function validatePreviewUrl(value: unknown): string {
 export class FlutterWidgetPreview {
   private frame: HTMLIFrameElement | undefined;
   private status: HTMLElement | undefined;
+  private outputView: HTMLPreElement | undefined;
   private startButton: HTMLButtonElement | undefined;
   private stopButton: HTMLButtonElement | undefined;
   private client: DstermClient | undefined;
@@ -132,6 +133,10 @@ export class FlutterWidgetPreview {
 
     // The sidebar entry is the feature's primary UI. It must not depend on
     // optional command registration or any other Acode command API.
+    // Remove a stale entry left by an interrupted plugin reload before adding
+    // this instance. Acode identifies sidebar apps by id; keeping one owner
+    // avoids duplicate Widget Preview entries.
+    try { this.apps.remove(SIDEBAR_ID); } catch { /* no previous entry */ }
     this.apps.add("remove_red_eyevisibility", SIDEBAR_ID, "Widget Preview",
       container => this.initializeView(container), false,
       container => {
@@ -170,8 +175,11 @@ export class FlutterWidgetPreview {
     stop.addEventListener("click", () => { void this.stop(); });
     const status = document.createElement("div");
     status.setAttribute("role", "status");
-    status.style.cssText = "font-size:12px;opacity:.8;overflow-wrap:anywhere;";
+    status.style.cssText = "font-size:12px;opacity:.8;overflow-wrap:anywhere;flex:0 0 auto;";
     status.textContent = "打开 Flutter 项目后，点击“启动预览”。";
+    const output = document.createElement("pre");
+    output.setAttribute("aria-label", "Widget Preview 启动日志");
+    output.style.cssText = "display:none;flex:0 1 32%;min-height:72px;max-height:38%;overflow:auto;overscroll-behavior:contain;white-space:pre-wrap;overflow-wrap:anywhere;word-break:break-word;margin:0;padding:8px;border:1px solid var(--border-color, #8885);border-radius:4px;font:11px/1.45 monospace;user-select:text;-webkit-user-select:text;";
     const frame = document.createElement("iframe");
     frame.title = "Flutter Widget Preview";
     frame.style.cssText = "border:0;flex:1;min-height:180px;width:100%;background:var(--background-color,transparent);";
@@ -180,11 +188,12 @@ export class FlutterWidgetPreview {
     frame.allow = "clipboard-read; clipboard-write; cross-origin-isolated";
     frame.hidden = true;
     toolbar.append(start, stop);
-    root.append(toolbar, status, frame);
+    root.append(toolbar, status, output, frame);
     container.append(root);
     this.startButton = start;
     this.stopButton = stop;
     this.status = status;
+    this.outputView = output;
     this.frame = frame;
     const themeObserver = new MutationObserver(() => {
       if (!this.previewUrl || !this.frame?.contentWindow) return;
@@ -223,6 +232,21 @@ export class FlutterWidgetPreview {
     if (this.status) this.status.textContent = message;
   }
 
+  private renderOutput(): void {
+    if (!this.outputView) return;
+    const clean = this.outputTail
+      .replace(/\\x1b\\]8;;[^\\x07]*(?:\\x07|\\x1b\\\\)/g, "")
+      .replace(/\\x1b\\][^\\x07]*(?:\\x07|\\x1b\\\\)/g, "")
+      .replace(/\\x1b\\[[0-?]*[ -/]*[@-~]/g, "")
+      .replace(/\\x1b[\\x40-\\x5f]/g, "")
+      .replace(/[\\x00-\\x08\\x0b\\x0c\\x0e-\\x1f\\x7f]/g, "");
+    const output = this.outputView;
+    const wasAtBottom = output.scrollTop + output.clientHeight >= output.scrollHeight - 12;
+    output.textContent = clean.trim();
+    output.style.display = clean.trim() ? "block" : "none";
+    if (wasAtBottom) output.scrollTop = output.scrollHeight;
+  }
+
   private setBusy(busy: boolean): void {
     if (this.startButton) this.startButton.disabled = busy;
     if (this.stopButton) this.stopButton.disabled = !busy;
@@ -251,6 +275,7 @@ export class FlutterWidgetPreview {
     this.commandSent = false;
     this.outputBuffer = "";
     this.outputTail = "";
+    this.renderOutput();
     this.setBusy(true);
     this.setStatus("正在连接 Termux 并启动 Flutter Widget Preview…");
     const client = new DstermClient(options);
@@ -357,7 +382,8 @@ export class FlutterWidgetPreview {
   }
 
   private consumeOutput(chunk: string, generation: number): void {
-    this.outputTail = (this.outputTail + chunk).slice(-6000);
+    this.outputTail = (this.outputTail + chunk).slice(-16_000);
+    this.renderOutput();
     this.outputBuffer += chunk;
     if (this.outputBuffer.length > 128 * 1024) this.outputBuffer = this.outputBuffer.slice(-64 * 1024);
     const lines = this.outputBuffer.split(/\r?\n/);
