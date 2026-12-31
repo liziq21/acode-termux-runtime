@@ -1,3 +1,8 @@
+## 0.1.233
+- Match Dart-Code's Widget Preview process lifecycle: remove the fixed 90-second startup failure and wait for the authoritative `widget_preview.started` event or process/transport failure.
+- Track `widget_preview.initializing` child PIDs and safely revalidate/terminate those child processes before terminating the DSTerm managed-process group.
+- Correct current Widget Preview lifecycle documentation: DSTerm managed-process transport and event-driven Analysis Server readiness are authoritative; prior PTY and analysis-RPC descriptions are historical.
+
 ## 0.1.232
 - Replace the timed `dart/workspace/analysis/complete` request with Dart-Code's Analyzer lifecycle semantics: observe raw `$/progress` / `$/analyzerStatus` notifications and resolve the shared initial-analysis barrier on the completion event.
 - Track current and next analysis completion, per-workspace lifecycle ownership, transport failure, and disposal; reset the lifecycle when Acode creates a replacement Analysis Server session.
