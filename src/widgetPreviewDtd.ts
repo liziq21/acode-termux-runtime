@@ -76,23 +76,64 @@ async function reconnectDtdProcessStream(target: DtdSession, closedSocket: WebSo
   if (dtdStreamReconnect) return dtdStreamReconnect;
   const generation = lifecycleGeneration;
   const task = (async () => {
-    for (const delay of [500, 1000, 2000, 3000, 5000, 5000, 5000]) {
-      if (generation !== lifecycleGeneration || session !== target || target.exited || target.socket !== closedSocket) return;
-      await sleep(delay);
+    let attempt = 0;
+    let lastWarningAt = 0;
+    while (generation === lifecycleGeneration && session === target && !target.exited && target.socket === closedSocket) {
+      await sleep(Math.min(500 * (2 ** Math.min(attempt, 5)), 15000));
       if (generation !== lifecycleGeneration || session !== target || target.socket !== closedSocket) return;
+
       let candidate: WebSocket | undefined;
       try {
         candidate = await openDtdProcessSocket(target.client, target.processId, target.lastSeq);
-        if (generation !== lifecycleGeneration || session !== target || target.socket !== closedSocket) { candidate.close(1000, "stale-dtd-reconnect"); return; }
+        if (generation !== lifecycleGeneration || session !== target || target.socket !== closedSocket) {
+          candidate.close(1000, "stale-dtd-reconnect");
+          return;
+        }
         target.socket = candidate;
-        candidate.addEventListener("message", event => { if (typeof event.data === "string") handleDtdProcessEvent(target, event.data); });
-        candidate.addEventListener("close", () => { if (generation === lifecycleGeneration && session === target && target.socket === candidate) void reconnectDtdProcessStream(target, candidate!); });
-        console.info("[Termux Runtime] Reconnected to Dart Tooling Daemon managed-process stream", { processId: target.processId, lastEventSeq: target.lastSeq });
+        candidate.addEventListener("message", event => {
+          if (typeof event.data === "string") handleDtdProcessEvent(target, event.data);
+        });
+        candidate.addEventListener("close", () => {
+          if (generation === lifecycleGeneration && session === target && target.socket === candidate)
+            void reconnectDtdProcessStream(target, candidate!);
+        });
+        console.info("[Termux Runtime] Reconnected to Dart Tooling Daemon managed-process stream", {
+          processId: target.processId,
+          lastEventSeq: target.lastSeq,
+          attempts: attempt + 1,
+        });
         return;
-      } catch (error) { console.warn("[Termux Runtime] DTD process stream reconnect failed", error); try { candidate?.close(); } catch {} }
-    }
-    if (generation === lifecycleGeneration && session === target && target.socket === closedSocket) {
-      console.error("[Termux Runtime] Could not restore DTD process output stream", { processId: target.processId });
+      } catch (error) {
+        try { candidate?.close(); } catch { /* already closed */ }
+        attempt++;
+        if (!lastWarningAt || Date.now() - lastWarningAt >= 30000) {
+          console.warn("[Termux Runtime] DTD output stream is still unavailable; retaining the managed daemon", {
+            processId: target.processId,
+            attempts: attempt,
+            error: error instanceof Error ? error.message : String(error),
+          });
+          lastWarningAt = Date.now();
+        }
+
+        // A transport failure cannot establish that the DTD process exited.
+        // Query process state periodically; if even that request fails, retain
+        // the session and continue reconnecting rather than killing a live DTD.
+        if (attempt % 3 === 0) {
+          try {
+            const status = await target.client.getManagedProcessStatus(target.processId);
+            if (status.state === "exited") {
+              target.exited = true;
+              console.error("[Termux Runtime] Dart Tooling Daemon exited while its output stream was disconnected", {
+                processId: target.processId,
+                exit: status.exit,
+              });
+              return;
+            }
+          } catch {
+            // Unknown process state is not an exit signal.
+          }
+        }
+      }
     }
   })();
   dtdStreamReconnect = task;
