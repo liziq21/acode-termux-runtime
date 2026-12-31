@@ -2,6 +2,7 @@
 
 - Reduce Acode WebView work during normal Dart editing by removing per-response success logging from the hot LSP path; only failed or slow responses are reported.
 - Remove cancelled LSP requests from transport diagnostics instead of letting abandoned requests inflate pending-request counts.
+- Wait through DSTerm's full 30-second reconnect grace before treating repeated HTTP 409 responses as a stale LSP session and restarting Analysis Server.
 - Lower the Dart completion result ceiling from 1000 to 200 to reduce large completion payloads on constrained Termux devices.
 - Cache project analysis exclusions and special workspace marker scans for 60 seconds, invalidating metadata when relevant project files or workspace roots change.
 - Keep Widget Preview startup logs collapsed by default so the preview gets more vertical space; make the iframe explicitly focusable and interactive inside the Acode sidebar.
