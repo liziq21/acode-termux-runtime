@@ -1,6 +1,7 @@
 import { DstermClient, getDstermRuntimeOptions } from "./dstermClient";
 import { createDstermLspTransport } from "./dstermLspTransport";
 import { getUriForPathFromRoot } from "./projectDiscovery";
+import { resolveFlutterSdkRootFromPackageConfig } from "./flutterSdkPaths";
 import { createTermuxInlayHintsExtension } from "./inlayHintsRenderer";
 import { DartOutlineTracker } from "./dartOutlineTracker";
 import { createTermuxCodeLensExtension } from "./codeLensRenderer";
@@ -724,30 +725,15 @@ async function resolveFlutterDartCommand(
         const config = JSON.parse(
           typeof raw === "string" ? raw : new TextDecoder().decode(raw),
         ) as Record<string, unknown>;
-        const packages = Array.isArray(config.packages)
-          ? config.packages as Array<Record<string, unknown>>
-          : [];
-        const flutterPackage = packages.find(item => item.name === "flutter");
-        const configBase = new URL(pathToFileUri(packageConfigPath));
-
-        if (typeof config.flutterRoot === "string") {
-          const rootUri = new URL(config.flutterRoot, configBase);
-          if (rootUri.protocol === "file:") {
-            sdkRoot = decodeURIComponent(rootUri.pathname).replace(/\/$/, "");
-          }
-        }
-        if (!sdkRoot && typeof flutterPackage?.rootUri === "string") {
-          const packageRoot = new URL(flutterPackage.rootUri, configBase);
-          if (packageRoot.protocol === "file:") {
-            const packagePath = decodeURIComponent(packageRoot.pathname).replace(/\/$/, "");
-            const suffix = "/packages/flutter";
-            if (packagePath.endsWith(suffix)) sdkRoot = packagePath.slice(0, -suffix.length);
-          }
-        }
+        sdkRoot = resolveFlutterSdkRootFromPackageConfig(config, pathToFileUri(packageConfigPath));
       }
     } catch (error) {
       console.warn("[Termux Runtime] Could not read Flutter SDK metadata from package_config.json; checking project-local SDK candidates", error);
     }
+  }
+
+  if (sdkRoot) {
+    console.info("[Termux Runtime] Resolved Flutter SDK root from package_config.json", { sdkRoot });
   }
 
   const searchRoots = new Set<string>();
