@@ -1479,7 +1479,7 @@ export async function connectTermuxDartLspToDtd(lsp: LspApi, dtdUri: string, fil
   if (typeof manager?.getActiveClients !== "function") throw new Error("Acode clientManager.getActiveClients() is unavailable.");
   const activeStates = manager.getActiveClients();
   const lifecycle = filePath ? DartAnalysisLifecycle.forFile(filePath) : null;
-  const lifecycleSessionId = lifecycle?.sessionId ?? null;
+  const lifecycleSessionId = lifecycle?.id ?? null;
   const states = activeStates.filter((state: any) =>
     String(state?.server?.id ?? "").toLowerCase() === DART_SERVER_ID &&
     state?.client?.connected === true &&
