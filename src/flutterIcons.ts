@@ -317,71 +317,93 @@ function loadMaps(): Promise<void> {
   return request;
 }
 
-function maskDartNonCode(source: string): string {
-  const chars = source.split("");
-  const blank = (index: number) => {
-    if (chars[index] !== "\n" && chars[index] !== "\r") chars[index] = " ";
-  };
-  let i = 0;
-  while (i < source.length) {
-    if (source.startsWith("//", i)) {
-      while (i < source.length && source[i] !== "\n") blank(i++);
+function detect(source: string): Ref[] {
+  if (!enabled || !inlineEnabled || source.length > MAX_SCAN_CHARS) return [];
+  const out: Ref[] = [];
+  const length = source.length;
+  let index = 0;
+
+  // Scan lexical regions and icon references in one pass. The former
+  // split/mask/join/RegExp pipeline allocated a second UTF-16 array and
+  // traversed every large document multiple times on each editor update.
+  while (index < length && out.length < 1200) {
+    const ch = source[index];
+    const next = source[index + 1];
+
+    if (ch === "/" && next === "/") {
+      index += 2;
+      while (index < length && source[index] !== "\\n" && source[index] !== "\\r") index++;
       continue;
     }
-    if (source.startsWith("/*", i)) {
+    if (ch === "/" && next === "*") {
+      index += 2;
       let depth = 1;
-      blank(i++); blank(i++);
-      while (i < source.length && depth > 0) {
-        if (source.startsWith("/*", i)) { blank(i++); blank(i++); depth++; }
-        else if (source.startsWith("*/", i)) { blank(i++); blank(i++); depth--; }
-        else blank(i++);
+      while (index < length && depth > 0) {
+        if (source[index] === "/" && source[index + 1] === "*") {
+          depth++;
+          index += 2;
+        } else if (source[index] === "*" && source[index + 1] === "/") {
+          depth--;
+          index += 2;
+        } else {
+          index++;
+        }
       }
       continue;
     }
-    const rawPrefix = (source[i] === "r" || source[i] === "R") &&
-      (source[i + 1] === "'" || source[i + 1] === '"') &&
-      (i === 0 || !/[\w$]/.test(source[i - 1]));
-    const quoteIndex = rawPrefix ? i + 1 : i;
+
+    const rawPrefix = (ch === "r" || ch === "R") &&
+      (next === "'" || next === '"') &&
+      (index === 0 || !/[\\w$]/.test(source[index - 1]));
+    const quoteIndex = rawPrefix ? index + 1 : index;
     const quote = source[quoteIndex];
     if (quote === "'" || quote === '"') {
       const triple = source.startsWith(quote.repeat(3), quoteIndex);
       const delimiter = triple ? quote.repeat(3) : quote;
-      if (rawPrefix) blank(i++);
-      for (let n = 0; n < delimiter.length; n++) blank(i++);
-      while (i < source.length) {
-        if (!rawPrefix && source[i] === "\\") {
-          blank(i++);
-          if (i < source.length) blank(i++);
+      index = quoteIndex + delimiter.length;
+      while (index < length) {
+        if (!rawPrefix && source[index] === "\\\\") {
+          index += Math.min(2, length - index);
           continue;
         }
-        if (source.startsWith(delimiter, i)) {
-          for (let n = 0; n < delimiter.length; n++) blank(i++);
+        if (source.startsWith(delimiter, index)) {
+          index += delimiter.length;
           break;
         }
-        blank(i++);
+        index++;
       }
       continue;
     }
-    i++;
-  }
-  return chars.join("");
-}
-function detect(source: string): Ref[] {
-  if (!enabled || !inlineEnabled || source.length > MAX_SCAN_CHARS) return [];
-  const searchable = maskDartNonCode(source);
-  const out: Ref[] = [];
-  const re = /(^|[^\w$.])((Icons|Symbols)\.([A-Za-z_]\w*))/g;
-  let match: RegExpExecArray | null;
-  while ((match = re.exec(searchable)) && out.length < 1200) {
-    const kind = match[3] as "Icons" | "Symbols", name = match[4];
-    if (kind === "Icons") {
-      const cp = builtins.get(name);
-      if (cp !== undefined && packageFonts.has("MaterialIcons")) out.push({ from: match.index + match[1].length, to: match.index + match[1].length + match[2].length, kind, family: packageFonts.get("MaterialIcons")!, codepoint: cp, name });
-    } else {
-      const item = symbols.get(name);
-      const family = item && packageFonts.get(item.family);
-      if (item && family) out.push({ from: match.index + match[1].length, to: match.index + match[1].length + match[2].length, kind, family, codepoint: item.codepoint, name });
+
+    if ((ch === "I" || ch === "S") &&
+        (index === 0 || !/[\\w$.]/.test(source[index - 1]))) {
+      const kind = ch === "I" ? "Icons" : "Symbols";
+      const prefix = kind + ".";
+      if (source.startsWith(prefix, index)) {
+        let end = index + prefix.length;
+        if (/[A-Za-z_]/.test(source[end] ?? "")) {
+          end++;
+          while (/[A-Za-z0-9_]/.test(source[end] ?? "")) end++;
+          const name = source.slice(index + prefix.length, end);
+          if (kind === "Icons") {
+            const codepoint = builtins.get(name);
+            const family = packageFonts.get("MaterialIcons");
+            if (codepoint !== undefined && family) {
+              out.push({ from: index, to: end, kind, family, codepoint, name });
+            }
+          } else {
+            const symbol = symbols.get(name);
+            const family = symbol && packageFonts.get(symbol.family);
+            if (symbol && family) {
+              out.push({ from: index, to: end, kind, family, codepoint: symbol.codepoint, name });
+            }
+          }
+          index = end;
+          continue;
+        }
+      }
     }
+    index++;
   }
   return out;
 }
