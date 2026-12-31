@@ -1,7 +1,7 @@
 ## 0.1.195
 
 - Remove the optional Flutter Widget Preview command registration; the sidebar entry no longer depends on Acode's Commands API.
-- Verify that Acode actually inserted the Widget Preview icon into its documented sidebar DOM and report a concrete registration error if it did not.
+- Use the exact icon name accepted by Acode's SidebarApp implementation (`remove_red_eyevisibility`) and verify that the icon is present in the documented sidebar DOM.
 - Keep the Termux sidebar independent from Widget Preview registration failures.
 
 ## 0.1.193
