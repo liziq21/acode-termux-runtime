@@ -458,6 +458,7 @@ export class FlutterWidgetPreview {
         if (!this.commandSent) {
           this.commandSent = true;
           socket.send(new TextEncoder().encode(this.currentStartCommand + "\r"));
+          this.currentStartCommand = "";
           this.setStatus("Flutter Widget Preview 正在编译并启动…");
         } else {
           this.fail(new Error(this.outputTail.trim() || "Flutter Widget Preview 进程已退出。"), generation);
