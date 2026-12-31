@@ -193,7 +193,10 @@ export class DstermClient {
         headers: response.headers,
       });
     } catch (error) {
-      if (controller.signal.aborted) throw new Error(`DSTerm 请求超时（${timeoutMs} ms）。`);
+      if (controller.signal.aborted &&
+          !(error instanceof Error && error.message === "DSTerm 响应体超过 16 MiB 限制。")) {
+        throw new Error(`DSTerm 请求超时（${timeoutMs} ms）。`);
+      }
       throw new Error(error instanceof Error ? error.message : String(error));
     } finally {
       clearTimeout(timer);
