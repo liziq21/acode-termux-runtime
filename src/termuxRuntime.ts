@@ -709,7 +709,7 @@ async function resolveFlutterDartCommand(
   documentPath: string | null,
 ): Promise<string | null> {
   const fsFactory = (globalThis as any).acode?.require?.("fs");
-  const workspaceRoot = rootPath.replace(/\\/$/, "") || "/";
+  const workspaceRoot = rootPath.replace(/\/$/, "") || "/";
   let sdkRoot: string | null = null;
   let packageConfigFlutterEntry: { rootUri?: unknown; packageUri?: unknown } | null = null;
   let packageConfigRead = false;
