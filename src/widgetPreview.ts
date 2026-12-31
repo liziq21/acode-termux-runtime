@@ -59,7 +59,7 @@ function describeStartupError(error: unknown): { message: string; details: strin
 
 type PreviewNotification = { event?: unknown; params?: Record<string, unknown> };
 
-export type WidgetPreviewIntegrationOptions = { dtdUrl?: string; devToolsServerUri?: string; flutterCommand?: string; startStrategy?: "startLazily" | "startEagerly"; connectToDtd?: (uri: string) => Promise<void> };
+export type WidgetPreviewIntegrationOptions = { dtdUrl?: string; devToolsServerUri?: string; flutterCommand?: string; startStrategy?: "startLazily" | "startEagerly"; connectToDtd?: (uri: string) => Promise<void>; monitorDtdConnection?: (uri: string) => () => void };
 type IntegrationOptionsProvider = () => WidgetPreviewIntegrationOptions;
 
 function validateIntegrationUrl(value: string | undefined, label: string): string | null {
@@ -166,6 +166,7 @@ export class FlutterWidgetPreview {
   private outputTail = "";
   private outputRenderFrame = 0;
   private themeObserver: MutationObserver | undefined;
+  private stopDtdMonitor: (() => void) | undefined;
 
   constructor(private readonly apps: SidebarAppsApi, private readonly logger: Logger, private readonly integrationOptions: IntegrationOptionsProvider = () => ({})) {
     if (typeof this.apps?.add !== "function" || typeof this.apps?.remove !== "function") {
@@ -402,6 +403,12 @@ export class FlutterWidgetPreview {
       startupStage = "connect Dart Analysis Server to DTD (dart/connectToDtd)";
       await integrationOptions.connectToDtd(dtdUrl);
       if (this.disposed || generation !== this.generation) return;
+      try {
+        this.stopDtdMonitor?.();
+        this.stopDtdMonitor = integrationOptions.monitorDtdConnection?.(dtdUrl);
+      } catch (error) {
+        this.logger.warn("widget-preview", "could not monitor Dart Analysis Server DTD reconnects", error);
+      }
       const flutterCommand = project.flutterSdk
         ? project.flutterSdk.replace(/\/$/, "") + "/bin/flutter"
         : integrationOptions.flutterCommand;
@@ -630,6 +637,8 @@ export class FlutterWidgetPreview {
   }
 
   private async cleanupSession(): Promise<void> {
+    this.stopDtdMonitor?.();
+    this.stopDtdMonitor = undefined;
     const socket = this.socket;
     this.socket = undefined;
     const processId = this.managedProcessId;
