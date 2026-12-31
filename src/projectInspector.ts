@@ -12,7 +12,7 @@ type FileSystemApi = (url: string) => Promise<{
 }>;
 type Listener = (...args: any[]) => void;
 
-type ActiveWidgetPreviewProject = { activePath: string; projectPath: string; workingDirectory: string; kind: "flutter" | "dart" };
+type ActiveWidgetPreviewProject = { activePath: string; projectPath: string; workingDirectory: string; kind: "flutter" | "dart"; flutterSdk: string | null };
 let activeWidgetPreviewProject: ActiveWidgetPreviewProject | null = null;
 
 /** Return the discovered package/Pub Workspace root for the active Dart file. */
@@ -151,6 +151,7 @@ export function startProjectInspector(logs: DebugConsole): () => void {
       projectPath: activeProject.path,
       workingDirectory: (workspaceRoot ?? activeProject).path,
       kind: activeProject.kind === "flutter" ? "flutter" : "dart",
+      flutterSdk: null,
     } : null;
     const workspaceKinds = classifyWorkspace(classified);
     const specialKinds = await detectSpecialWorkspace(fs, rootRefs);
@@ -200,6 +201,9 @@ export function startProjectInspector(logs: DebugConsole): () => void {
       ? packageConfig.config.packages.length : null;
     const sdkInfo = await discoverProjectSdks(fs, activeProject, resolvedWorkspaceRoot, packageConfig);
     if (stopped || run!==generation) return;
+    if (activeWidgetPreviewProject?.activePath === activePath) {
+      activeWidgetPreviewProject = { ...activeWidgetPreviewProject, flutterSdk: sdkInfo.flutterSdk };
+    }
 
     const classificationKey = `found:${activeProject.path}:${activeProject.kind}:${classified.length}`;
     if (lastClassificationKey !== classificationKey) {
