@@ -1553,8 +1553,8 @@ export async function connectTermuxDartLspToDtd(lsp: LspApi, dtdUri: string, fil
  * Mirrors Dart-Code's reconnect-on-LanguageClient-Running behavior using
  * Acode's available public API. Acode exposes ClientState snapshots but no
  * state-change event, so watch for replacement ClientState objects while the
- * preview is active and reconnect the new Analysis Server after its initial
- * workspace analysis completes.
+ * preview is active and reconnect as soon as the replacement LSP session is
+ * initialized; workspace analysis completion is not a DTD prerequisite.
  */
 export function monitorTermuxDartLspDtd(
   lsp: LspApi,
