@@ -761,7 +761,6 @@ async function resolveFlutterDartCommand(
   }
 
   const searchRoots = new Set<string>();
-  const workspaceRoot = rootPath.replace(/\/$/, "") || "/";
   let cursor = documentPath ? directoryOf(documentPath) : workspaceRoot;
   for (let depth = 0; depth < 32; depth++) {
     if (!isInsidePath(cursor, workspaceRoot) && cursor !== workspaceRoot) break;
