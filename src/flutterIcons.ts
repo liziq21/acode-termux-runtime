@@ -332,7 +332,7 @@ function detect(source: string): Ref[] {
 
     if (ch === "/" && next === "/") {
       index += 2;
-      while (index < length && source[index] !== "\\n" && source[index] !== "\\r") index++;
+      while (index < length && source[index] !== "\n" && source[index] !== "\r") index++;
       continue;
     }
     if (ch === "/" && next === "*") {
@@ -354,7 +354,7 @@ function detect(source: string): Ref[] {
 
     const rawPrefix = (ch === "r" || ch === "R") &&
       (next === "'" || next === '"') &&
-      (index === 0 || !/[\\w$]/.test(source[index - 1]));
+      (index === 0 || !/[\w$]/.test(source[index - 1]));
     const quoteIndex = rawPrefix ? index + 1 : index;
     const quote = source[quoteIndex];
     if (quote === "'" || quote === '"') {
@@ -362,7 +362,7 @@ function detect(source: string): Ref[] {
       const delimiter = triple ? quote.repeat(3) : quote;
       index = quoteIndex + delimiter.length;
       while (index < length) {
-        if (!rawPrefix && source[index] === "\\\\") {
+        if (!rawPrefix && source[index] === "\\") {
           index += Math.min(2, length - index);
           continue;
         }
@@ -376,7 +376,7 @@ function detect(source: string): Ref[] {
     }
 
     if ((ch === "I" || ch === "S") &&
-        (index === 0 || !/[\\w$.]/.test(source[index - 1]))) {
+        (index === 0 || !/[\w$.]/.test(source[index - 1]))) {
       const kind = ch === "I" ? "Icons" : "Symbols";
       const prefix = kind + ".";
       if (source.startsWith(prefix, index)) {
