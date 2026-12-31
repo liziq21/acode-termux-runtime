@@ -1563,6 +1563,7 @@ export function monitorTermuxDartLspDtd(
     const states = manager.getActiveClients();
     return Array.isArray(states) ? states.find((state: any) =>
       String(state?.server?.id ?? "").toLowerCase() === DART_SERVER_ID &&
+      state?.client?.connected === true &&
       typeof state?.client?.request === "function" &&
       state.client.serverCapabilities !== undefined
     ) : undefined;
@@ -1580,7 +1581,14 @@ export function monitorTermuxDartLspDtd(
 
     connecting = true;
     try {
-      await waitForDartAnalysisComplete(state.client, "Widget Preview DTD reconnect", filePath ?? null);
+      // Dart-Code reconnects when LanguageClient returns to Running; it does
+      // not wait for the workspace's first analysis pass. DTD registration
+      // only requires the new LSP session to finish initialize/initialized.
+      const lifecycle = filePath ? DartAnalysisLifecycle.forFile(filePath) : null;
+      if (!lifecycle) {
+        throw new Error("Replacement Dart LSP client has no live Analysis Server lifecycle.");
+      }
+      await lifecycle.onReady;
       if (disposed || getActiveDartState()?.client !== state.client) return;
       await connectTermuxDartLspToDtd(lsp, dtdUri);
       currentClient = state.client;
