@@ -3,7 +3,7 @@
   "id": "liziq.termux-runtime",
   "name": "Termux Runtime",
   "main": "main.js",
-  "version": "0.1.229",
+  "version": "0.1.230",
   "readme": "readme.md",
   "changelogs": "changelogs.md",
   "repository": "https://github.com/liziq21/acode-termux-runtime",
