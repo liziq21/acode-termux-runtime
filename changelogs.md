@@ -1,3 +1,6 @@
+## 0.1.217
+- Reuse the Test Outline CodeLens result across the early test render and final combined render, avoiding a second full Outline traversal and duplicate lens construction per refresh.
+
 ## 0.1.216
 - Remove the unused CodeLens client reference; it retained no state used by rendering or request scheduling.
 
