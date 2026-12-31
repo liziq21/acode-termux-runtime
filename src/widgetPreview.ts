@@ -718,11 +718,15 @@ export class FlutterWidgetPreview {
 
   private cleanupSession(): Promise<void> {
     if (this.cleanupPromise) return this.cleanupPromise;
-    const task = this.cleanupSessionImpl();
+    const task = this.cleanupSessionImpl().catch(error => {
+      // Teardown is best-effort, but its failure must not leave retries
+      // permanently blocked or become an unhandled rejection.
+      this.logger.warn("widget-preview", "Widget Preview session cleanup failed", error);
+    });
     this.cleanupPromise = task;
     void task.finally(() => {
       if (this.cleanupPromise === task) this.cleanupPromise = null;
-    }).catch(() => undefined);
+    });
     return task;
   }
 
