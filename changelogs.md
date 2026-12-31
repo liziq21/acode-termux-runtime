@@ -1,3 +1,9 @@
+## 0.1.208
+
+- Wait up to ~2.5 minutes for Analysis Server initial analysis on large Termux workspaces instead of failing after three short request timeouts.
+- Keep an already-ready preview iframe alive if the DSTerm PTY control socket cannot be restored; log WebSocket close code/reason and retry service recovery for ~30 seconds.
+- Treat DSTerm `404 not_found` during terminal cleanup as an already-terminated PTY, avoiding noisy cleanup failures after natural exit or service restart.
+
 ## 0.1.207
 
 - Retry the Flutter-required Analysis Server initial-analysis barrier when a slow Termux workspace causes a transient LSP request timeout; do not require users to restart Widget Preview manually.
