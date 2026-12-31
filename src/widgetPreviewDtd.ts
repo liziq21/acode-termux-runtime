@@ -7,6 +7,7 @@ type DtdSession = {
   uri: string;
   dartCommand: string | null;
   lastSeq: number;
+  exited: boolean;
 };
 
 const DART_SERVER_ID = "dart-termux";
@@ -100,7 +101,9 @@ function handleDtdProcessEvent(target: DtdSession, raw: string): void {
   if (event.type === "output" && event.stream === "stderr" && typeof event.data === "string") {
     console.warn("[Termux Runtime] DTD stderr:", redactDtdUrisInText(event.data).slice(-2000));
   } else if (event.type === "exit") {
+    target.exited = true;
     console.error("[Termux Runtime] Dart Tooling Daemon exited", event.exit);
+    try { target.socket.close(1000, "dtd-process-exited"); } catch { /* already closed */ }
   }
 }
 
@@ -109,7 +112,7 @@ async function reconnectDtdProcessStream(target: DtdSession, closedSocket: WebSo
   const generation = lifecycleGeneration;
   const task = (async () => {
     for (const delay of [500, 1000, 2000, 3000, 5000, 5000, 5000]) {
-      if (generation !== lifecycleGeneration || session !== target || target.socket !== closedSocket) return;
+      if (generation !== lifecycleGeneration || session !== target || target.exited || target.socket !== closedSocket) return;
       await sleep(delay);
       if (generation !== lifecycleGeneration || session !== target || target.socket !== closedSocket) return;
       let candidate: WebSocket | undefined;
@@ -143,7 +146,7 @@ async function startDtd(client: DstermClient, cwd: string, dartCommand: string |
   const command = dartCommand ?? "dart";
   const process = await client.startManagedProcess(processId, command, ["tooling-daemon", "--machine"], cwd, { TERM: "dumb" });
   let socket: WebSocket | undefined;
-  const target: DtdSession = { client, processId, socket: undefined as unknown as WebSocket, uri: "", dartCommand, lastSeq: 0 };
+  const target: DtdSession = { client, processId, socket: undefined as unknown as WebSocket, uri: "", dartCommand, lastSeq: 0, exited: false };
   try {
     socket = await openDtdProcessSocket(client, processId, 0);
     target.socket = socket;
@@ -396,7 +399,7 @@ export async function ensureSharedWidgetPreviewDtd(
 ): Promise<string> {
   const generation = lifecycleGeneration;
   const requestedDartCommand = dartCommand?.trim() || null;
-  if (session && session.socket.readyState === WebSocket.OPEN &&
+  if (session && !session.exited && session.socket.readyState === WebSocket.OPEN &&
       session.dartCommand === requestedDartCommand) {
     await connectLspToDtd(session.uri, documentUri, generation);
     assertLifecycleCurrent(generation);
