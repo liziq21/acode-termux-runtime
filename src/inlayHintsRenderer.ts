@@ -82,9 +82,13 @@ export function createTermuxInlayHintsExtension(options: InlayRendererOptions): 
 
   function buildDecorations(hints: ProcessedHint[], docLength: number): any {
     if (!hints.length) return Decoration.none;
-    const ranges = hints.flatMap(hint => {
-      if (hint.pos < 0 || hint.pos > docLength) return [];
-      return [Decoration.widget({
+    // Avoid flatMap's one-element arrays for every hint. Inlay results are
+    // rebuilt frequently while typing and scrolling, so construct the compact
+    // Range array directly and skip invalid positions without temporary arrays.
+    const ranges: any[] = [];
+    for (const hint of hints) {
+      if (hint.pos < 0 || hint.pos > docLength) continue;
+      ranges.push(Decoration.widget({
         widget: new HintWidget(
           hint.label,
           hint.paddingLeft ?? false,
@@ -92,9 +96,9 @@ export function createTermuxInlayHintsExtension(options: InlayRendererOptions): 
           hint.tooltip,
         ),
         side: 1,
-      }).range(hint.pos)];
-    });
-    return RangeSet.of(ranges, true);
+      }).range(hint.pos));
+    }
+    return ranges.length ? RangeSet.of(ranges, true) : Decoration.none;
   }
 
   const editorExtension = [
