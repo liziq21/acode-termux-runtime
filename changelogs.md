@@ -1,3 +1,7 @@
+## 0.1.228
+- Preserve structured non-Error failures from Acode, DSTerm, and Flutter startup instead of collapsing them to "[object Object]".
+- Include the exact Widget Preview startup stage and bounded structured error details in diagnostics, and log the Flutter CLI launch arguments before starting the managed process.
+
 ## 0.1.227
 - Use Acode's actual LSPClient.request() API for dart/connectToDtd; remove the incompatible sendRequest() assumption and select the same initialized ClientState shape used by the Analysis Server readiness barrier.
 - Treat a successful dart/connectToDtd response as completion of DTD Lsp service registration before launching Flutter CLI.
