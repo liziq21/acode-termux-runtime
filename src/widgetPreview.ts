@@ -274,6 +274,7 @@ export class FlutterWidgetPreview {
       const dtdUrl = configuredDtdUrl ??
         await ensureSharedWidgetPreviewDtd(client, cwd);
       if (configuredDtdUrl) await connectExistingDartLspToDtd(configuredDtdUrl);
+      if (this.disposed || generation !== this.generation) return;
       const startCommand = buildStartCommand({ ...integrationOptions, dtdUrl });
       const status = await client.getStatus();
       if (status.status !== "OK") throw new Error("DSTerm 当前不可用。");
