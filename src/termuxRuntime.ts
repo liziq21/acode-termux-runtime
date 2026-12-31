@@ -1474,14 +1474,20 @@ export function registerTermuxDartServer(lsp: LspApi): void {
 type DtdConnection = { uri: string; promise: Promise<void> };
 const dtdConnectionsByClient = new WeakMap<object, DtdConnection>();
 
-export async function connectTermuxDartLspToDtd(lsp: LspApi, dtdUri: string): Promise<void> {
+export async function connectTermuxDartLspToDtd(lsp: LspApi, dtdUri: string, filePath?: string): Promise<void> {
   const manager = (lsp as any)?.clientManager;
   if (typeof manager?.getActiveClients !== "function") throw new Error("Acode clientManager.getActiveClients() is unavailable.");
   const activeStates = manager.getActiveClients();
+  const lifecycle = filePath ? DartAnalysisLifecycle.forFile(filePath) : null;
+  const lifecycleSessionId = lifecycle?.sessionId ?? null;
   const states = activeStates.filter((state: any) =>
     String(state?.server?.id ?? "").toLowerCase() === DART_SERVER_ID &&
+    state?.client?.connected === true &&
     typeof state?.client?.request === "function" &&
-    state.client.serverCapabilities !== undefined
+    state.client.serverCapabilities !== undefined &&
+    (!lifecycleSessionId || (
+      (state?.transport?.getDstermSessionId?.() ?? state?.transport?.dstermSessionId) === lifecycleSessionId
+    ))
   );
   if (!states.length) {
     const snapshot = activeStates.map((state: any) => ({
@@ -1490,9 +1496,11 @@ export async function connectTermuxDartLspToDtd(lsp: LspApi, dtdUri: string): Pr
       hasRequest: typeof state?.client?.request === "function",
       hasServerCapabilities: state?.client?.serverCapabilities !== undefined,
       rootUri: state?.rootUri ?? null,
+      dstermSessionId: state?.transport?.getDstermSessionId?.() ?? state?.transport?.dstermSessionId ?? null,
     }));
     console.error("[Termux Runtime] No initialized Acode Dart LSP client is available for DTD connection", {
       stateCount: snapshot.length,
+      lifecycleSessionId,
       states: snapshot,
     });
     throw new Error("No initialized Acode Dart LSP client with request() is available to connect to DTD.");
@@ -1590,7 +1598,7 @@ export function monitorTermuxDartLspDtd(
       }
       await lifecycle.onReady;
       if (disposed || getActiveDartState()?.client !== state.client) return;
-      await connectTermuxDartLspToDtd(lsp, dtdUri);
+      await connectTermuxDartLspToDtd(lsp, dtdUri, filePath);
       currentClient = state.client;
       reportedFailure = false;
       console.info("[Termux Runtime] Reconnected replacement Dart Analysis Server to the shared Widget Preview DTD", {
