@@ -173,7 +173,12 @@ function findReadyDartState(states: any[]): { state: any; client: ActiveDartClie
  * so an older/mismatched Analysis Server fails here with a useful error
  * instead of leaving Flutter waiting 30 seconds for a missing DTD service.
  */
-async function connectClientToDtd(client: ActiveDartClient, uri: string, matchingClients: number): Promise<void> {
+async function connectClientToDtd(
+  client: ActiveDartClient,
+  uri: string,
+  documentUri: string,
+  matchingClients: number,
+): Promise<void> {
   if (connectedClient === client && connectedUri === uri) return;
   if (connectedClient === client && connectedUri && connectedUri !== uri) {
     throw new Error("当前 Dart Analysis Server 已连接到另一个 DTD。请先停止旧的 Widget Preview DTD，再更改 DTD 地址。");
@@ -200,7 +205,14 @@ async function connectClientToDtd(client: ActiveDartClient, uri: string, matchin
     // current Analysis Server actually implements the preview handler.
     await client.request!("dart/workspace/getFlutterWidgetPreviews", null);
 
-    // Only connect after the LSP lifecycle barrier and preview-handler probe.
+    // Flutter's DTD client requires all three methods in the Lsp service.
+    // Probe the document-scoped handler too; this was previously mentioned in
+    // the comment but never actually requested by the integration.
+    await client.request!("dart/textDocument/getFlutterWidgetPreviews", {
+      uri: documentUri,
+    });
+
+    // Only connect after the LSP lifecycle barrier and all required preview-handler probes.
     // The server then registers its available, untrusted LSP handlers with DTD.
     await client.request!("dart/connectToDtd", {
       uri,
@@ -219,12 +231,13 @@ async function connectClientToDtd(client: ActiveDartClient, uri: string, matchin
   console.info("[Termux Runtime] Dart Analysis Server passed Widget Preview LSP preflight and connected to DTD", {
     matchingClients,
     workspaceAnalysisComplete: true,
-    widgetPreviewHandler: true,
+    workspaceWidgetPreviewHandler: true,
+    documentWidgetPreviewHandler: true,
     uri,
   });
 }
 
-async function connectLspToDtd(uri: string): Promise<void> {
+async function connectLspToDtd(uri: string, documentUri: string): Promise<void> {
   const deadline = Date.now() + LSP_READY_TIMEOUT_MS;
   let lastClientState = "未发现活动 Dart LSP Client";
 
@@ -232,7 +245,7 @@ async function connectLspToDtd(uri: string): Promise<void> {
     const states = getActiveDartStates();
     const ready = findReadyDartState(states);
     if (ready) {
-      await connectClientToDtd(ready.client, uri, states.length);
+      await connectClientToDtd(ready.client, uri, documentUri, states.length);
       return;
     }
 
@@ -261,7 +274,7 @@ async function connectLspToDtd(uri: string): Promise<void> {
  * the old Analysis Server client and creates a new one, reconnect the new
  * initialized client to the same DTD, matching Dart-Code's Running lifecycle.
  */
-function startLspLifecycleMonitor(uri: string): void {
+function startLspLifecycleMonitor(uri: string, documentUri: string): void {
   lifecycleUri = uri;
   if (lifecycleTimer) return;
   lifecycleTimer = setInterval(() => {
@@ -276,7 +289,7 @@ function startLspLifecycleMonitor(uri: string): void {
     if (connectedClient || lifecycleReconnect) return;
     if (!findReadyDartState(states)) return;
 
-    lifecycleReconnect = connectLspToDtd(currentUri)
+    lifecycleReconnect = connectLspToDtd(currentUri, documentUri)
       .catch(error => {
         console.warn("[Termux Runtime] Could not reconnect replacement Dart Analysis Server to DTD", error);
       })
@@ -298,22 +311,23 @@ function stopLspLifecycleMonitor(): void {
  * Acode's already-running Dart Analysis Server to it. It never launches an
  * Analysis Server or a second LSP client.
  */
-export async function connectExistingDartLspToDtd(uri: string): Promise<void> {
+export async function connectExistingDartLspToDtd(uri: string, documentUri: string): Promise<void> {
   const validatedUri = validateDtdUri(uri);
-  await connectLspToDtd(validatedUri);
-  startLspLifecycleMonitor(validatedUri);
+  await connectLspToDtd(validatedUri, documentUri);
+  startLspLifecycleMonitor(validatedUri, documentUri);
 }
 
 export async function ensureSharedWidgetPreviewDtd(
   client: DstermClient,
   cwd: string,
-  dartCommand?: string,
+  dartCommand: string | undefined,
+  documentUri: string,
 ): Promise<string> {
   const requestedDartCommand = dartCommand?.trim() || null;
   if (session && session.socket.readyState === WebSocket.OPEN &&
       session.dartCommand === requestedDartCommand) {
-    await connectLspToDtd(session.uri);
-    startLspLifecycleMonitor(session.uri);
+    await connectLspToDtd(session.uri, documentUri);
+    startLspLifecycleMonitor(session.uri, documentUri);
     return session.uri;
   }
   if (session) {
@@ -330,8 +344,8 @@ export async function ensureSharedWidgetPreviewDtd(
     }).finally(() => { starting = null; });
   }
   const current = await starting;
-  await connectLspToDtd(current.uri);
-  startLspLifecycleMonitor(current.uri);
+  await connectLspToDtd(current.uri, documentUri);
+  startLspLifecycleMonitor(current.uri, documentUri);
   return current.uri;
 }
 
