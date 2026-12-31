@@ -57,6 +57,16 @@ export function createDstermLspTransport(
   const listeners = new Set<(message: string) => void>();
   const pendingServerRequests = new Map<string, { startedAt: number }>();
   const pendingClientRequests = new Map<string, { method: string; startedAt: number; slowLogged?: boolean }>();
+  const trackServerRequest = (id: string | number): void => {
+    const key = JSON.stringify(id);
+    // Server requests are diagnostic bookkeeping only. A missing response
+    // must not let a broken peer grow this map without bound.
+    if (!pendingServerRequests.has(key) && pendingServerRequests.size >= 256) {
+      const oldest = pendingServerRequests.keys().next().value;
+      if (oldest !== undefined) pendingServerRequests.delete(oldest);
+    }
+    pendingServerRequests.set(key, { startedAt: performance.now() });
+  };
   const outbound: string[] = [];
   let outboundBytes = 0;
   let socket: WebSocket | null = null;
@@ -287,7 +297,7 @@ export function createDstermLspTransport(
             return;
           }
           const requestKey = JSON.stringify(requestId);
-          pendingServerRequests.set(requestKey, { startedAt: performance.now() });
+          trackServerRequest(requestId);
           void Promise.resolve()
             .then(() => handlers.onShowMessageRequest!(rpc.params))
             .catch(error => {
@@ -366,9 +376,7 @@ export function createDstermLspTransport(
         const documentChanges = Array.isArray(edit?.documentChanges)
           ? edit.documentChanges.length
           : 0;
-        pendingServerRequests.set(JSON.stringify(rpc.id), {
-            startedAt: performance.now(),
-        });
+        trackServerRequest(rpc.id);
         console.info("[Termux Runtime] Server requested workspace edit", {
           sessionId: activeSession.id,
           requestId: rpc.id,
