@@ -129,9 +129,16 @@ async function connectLspToDtd(uri: string): Promise<void> {
 
   while (Date.now() < deadline) {
     const states = lsp?.clientManager?.getActiveClients?.() ?? [];
-    const state = states.find((candidate: any) =>
+    const matchingStates = states.filter((candidate: any) =>
       candidate?.server?.id === DART_SERVER_ID
     );
+    const readyState = matchingStates.slice().reverse().find((candidate: any) => {
+      const candidateClient = candidate?.client;
+      return candidateClient?.connected === true &&
+        !!candidateClient.serverCapabilities &&
+        typeof candidateClient.request === "function";
+    });
+    const state = readyState ?? matchingStates[matchingStates.length - 1];
     const client = state?.client as {
       connected?: boolean;
       serverCapabilities?: Record<string, unknown>;
@@ -153,11 +160,14 @@ async function connectLspToDtd(uri: string): Promise<void> {
           // This mirrors Dart-Code's LspAnalyzer.connectToDtd() request.
           // The request must go over the Analysis Server's owning LSP channel,
           // never through DTD itself or a separately-created LSP client.
-          await client.request("dart/connectToDtd", {
+          const response = await client.request("dart/connectToDtd", {
             uri,
             registerExperimentalHandlers: false,
           });
-          console.info("[Termux Runtime] Existing Dart Analysis Server connected to shared DTD");
+          console.info("[Termux Runtime] dart/connectToDtd request completed", {
+            matchingClients: matchingStates.length,
+            response,
+          });
           return;
         } catch (error) {
           const detail = error instanceof Error ? error.message : String(error);
