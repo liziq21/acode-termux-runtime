@@ -10,9 +10,22 @@ type DtdSession = {
 const DART_SERVER_ID = "dart-termux";
 const DTD_START_TIMEOUT_MS = 20_000;
 const LSP_READY_TIMEOUT_MS = 25_000;
+const LSP_LIFECYCLE_POLL_MS = 750;
+
+type ActiveDartClient = {
+  connected?: boolean;
+  serverCapabilities?: {
+    experimental?: Record<string, unknown>;
+  };
+  request?: (method: string, params: unknown) => Promise<unknown>;
+};
 
 let session: DtdSession | null = null;
 let starting: Promise<DtdSession> | null = null;
+let connectedClient: object | null = null;
+let connectedUri: string | null = null;
+let lifecycleTimer: ReturnType<typeof setInterval> | null = null;
+let lifecycleReconnect: Promise<void> | null = null;
 
 function sleep(ms: number): Promise<void> {
   return new Promise(resolve => setTimeout(resolve, ms));
@@ -27,8 +40,6 @@ function validateDtdUri(raw: unknown): string {
       uri.username || uri.password || uri.hash) {
     throw new Error("Dart Tooling Daemon URI 不是受支持的本机 WebSocket 地址。");
   }
-  // Keep the complete path and query: Dart DTD's authCode is part of the
-  // connection URI and must be passed unchanged to both LSP and Flutter CLI.
   return uri.toString();
 }
 
@@ -113,71 +124,111 @@ async function startDtd(client: DstermClient, cwd: string): Promise<DtdSession> 
   }
 }
 
-/**
- * Dart-Code connects to DTD from the owning Analysis Server LSP connection
- * after the LanguageClient reaches Running. Acode exposes that same
- * JSON-RPC operation as client.request(), not VS Code's sendRequest().
- *
- * serverCapabilities is populated by Acode only after the initialize response
- * has been processed, so it is the readiness barrier; connected alone only
- * describes the transport and is not sufficient.
- */
-async function connectLspToDtd(uri: string): Promise<void> {
+function getActiveDartStates(): any[] {
   const lsp = (globalThis as any).acode?.require?.("lsp");
+  const states = lsp?.clientManager?.getActiveClients?.();
+  return Array.isArray(states) ? states.filter((candidate: any) =>
+    String(candidate?.server?.id ?? "").toLowerCase() === DART_SERVER_ID
+  ) : [];
+}
+
+function findReadyDartState(states: any[]): { state: any; client: ActiveDartClient } | null {
+  for (let index = states.length - 1; index >= 0; index--) {
+    const candidate = states[index];
+    const client = candidate?.client as ActiveDartClient | undefined;
+    if (client?.connected === true && !!client.serverCapabilities &&
+        typeof client.request === "function") {
+      return { state: candidate, client };
+    }
+  }
+  return null;
+}
+
+/**
+ * Acode's public ClientManager exposes getActiveClients(), but not VS Code's
+ * onDidChangeState event. Use the documented LSP request surface as the
+ * readiness barrier: Dart-Code connects on LanguageClient Running, while
+ * dart/workspace/analysis/complete is only advertised after LSP initialization
+ * and waits for the Analysis Server's initial analysis to finish.
+ *
+ * Flutter's Widget Preview CLI requires these exact LSP methods to be
+ * registered in DTD. Probe them over the owning LSP channel before connecting
+ * so an older/mismatched Analysis Server fails here with a useful error
+ * instead of leaving Flutter waiting 30 seconds for a missing DTD service.
+ */
+async function connectClientToDtd(client: ActiveDartClient, uri: string, matchingClients: number): Promise<void> {
+  if (connectedClient === client && connectedUri === uri) return;
+  if (connectedClient === client && connectedUri && connectedUri !== uri) {
+    throw new Error("当前 Dart Analysis Server 已连接到另一个 DTD。请先停止旧的 Widget Preview DTD，再更改 DTD 地址。");
+  }
+
+  const experimental = client.serverCapabilities?.experimental;
+  if (!experimental || !("workspaceAnalysisComplete" in experimental)) {
+    throw new Error(
+      "当前 Acode Dart Analysis Server 未声明 experimental.workspaceAnalysisComplete。" +
+      "这通常表示它使用的 Dart SDK 过旧，或不是与当前 Flutter SDK 配套的 Analysis Server。" +
+      "Widget Preview 需要支持 dart/workspace/analysis/complete 和 Flutter Widget Preview LSP 请求的 SDK。",
+    );
+  }
+
+  try {
+    // This request is the protocol-level equivalent of Dart-Code waiting for
+    // LanguageClient State.Running. It cannot complete until the server has
+    // processed LSP initialize/initialized and finished its initial analysis.
+    await client.request!("dart/workspace/analysis/complete", null);
+
+    // Flutter's WidgetPreviewDtdServices checks that this workspace method,
+    // the per-document method, and workspace/analysis/complete are all
+    // registered under DTD's Lsp service. This request verifies that the
+    // current Analysis Server actually implements the preview handler.
+    await client.request!("dart/workspace/getFlutterWidgetPreviews", null);
+
+    // Only connect after the LSP lifecycle barrier and preview-handler probe.
+    // The server then registers its available, untrusted LSP handlers with DTD.
+    await client.request!("dart/connectToDtd", {
+      uri,
+      registerExperimentalHandlers: false,
+    });
+  } catch (error) {
+    const detail = error instanceof Error ? error.message : String(error);
+    throw new Error(
+      "Dart Analysis Server 未能完成 Widget Preview 的 LSP/DTD 握手：" + detail +
+      "。请确认 Acode 使用的 Dart SDK 与 Flutter SDK 配套，并支持 Flutter Widget Preview。",
+    );
+  }
+
+  connectedClient = client as object;
+  connectedUri = uri;
+  console.info("[Termux Runtime] Dart Analysis Server passed Widget Preview LSP preflight and connected to DTD", {
+    matchingClients,
+    workspaceAnalysisComplete: true,
+    widgetPreviewHandler: true,
+    uri,
+  });
+}
+
+async function connectLspToDtd(uri: string): Promise<void> {
   const deadline = Date.now() + LSP_READY_TIMEOUT_MS;
   let lastClientState = "未发现活动 Dart LSP Client";
 
   while (Date.now() < deadline) {
-    const states = lsp?.clientManager?.getActiveClients?.() ?? [];
-    const matchingStates = states.filter((candidate: any) =>
-      candidate?.server?.id === DART_SERVER_ID
-    );
-    const readyState = matchingStates.slice().reverse().find((candidate: any) => {
-      const candidateClient = candidate?.client;
-      return candidateClient?.connected === true &&
-        !!candidateClient.serverCapabilities &&
-        typeof candidateClient.request === "function";
-    });
-    const state = readyState ?? matchingStates[matchingStates.length - 1];
-    const client = state?.client as {
-      connected?: boolean;
-      serverCapabilities?: Record<string, unknown>;
-      request?: (method: string, params: unknown) => Promise<unknown>;
-    } | undefined;
-
-    if (client) {
-      lastClientState = !client.connected
-        ? "LSP transport 未连接"
-        : !client.serverCapabilities
-          ? "LSP initialize 响应尚未完成"
-          : typeof client.request !== "function"
-            ? "Acode LSP Client 未暴露 request()"
-            : "LSP 已初始化";
-
-      if (client.connected && client.serverCapabilities &&
-          typeof client.request === "function") {
-        try {
-          // This mirrors Dart-Code's LspAnalyzer.connectToDtd() request.
-          // The request must go over the Analysis Server's owning LSP channel,
-          // never through DTD itself or a separately-created LSP client.
-          const response = await client.request("dart/connectToDtd", {
-            uri,
-            registerExperimentalHandlers: false,
-          });
-          console.info("[Termux Runtime] dart/connectToDtd request completed", {
-            matchingClients: matchingStates.length,
-            response,
-          });
-          return;
-        } catch (error) {
-          const detail = error instanceof Error ? error.message : String(error);
-          throw new Error(
-            "Dart Analysis Server 的 dart/connectToDtd 请求失败：" + detail +
-            "。请检查 Dart SDK 是否支持 LSP-over-DTD，以及 DTD URI 是否可访问。",
-          );
-        }
-      }
+    const states = getActiveDartStates();
+    const ready = findReadyDartState(states);
+    if (ready) {
+      await connectClientToDtd(ready.client, uri, states.length);
+      return;
     }
+
+    const latest = states[states.length - 1]?.client as ActiveDartClient | undefined;
+    lastClientState = !states.length
+      ? "未发现活动 Dart LSP Client"
+      : !latest?.connected
+        ? "LSP transport 未连接"
+        : !latest.serverCapabilities
+          ? "LSP initialize 响应尚未完成"
+          : typeof latest.request !== "function"
+            ? "Acode LSP Client 未暴露 request()"
+            : "LSP 客户端状态不可用";
     await sleep(250);
   }
 
@@ -185,6 +236,41 @@ async function connectLspToDtd(uri: string): Promise<void> {
     "等待 Acode Dart Analysis Server 就绪超时（" + lastClientState +
     "）。未发送 DTD 请求；请检查活动客户端及其 initialize 握手。",
   );
+}
+
+/**
+ * Acode does not expose LanguageClient.onDidChangeState through its public
+ * ClientManager API. Poll only while the shared DTD is alive; if Acode removes
+ * the old Analysis Server client and creates a new one, reconnect the new
+ * initialized client to the same DTD, matching Dart-Code's Running lifecycle.
+ */
+function startLspLifecycleMonitor(): void {
+  if (lifecycleTimer) return;
+  lifecycleTimer = setInterval(() => {
+    const current = session;
+    if (!current || current.socket.readyState !== WebSocket.OPEN) return;
+    const states = getActiveDartStates();
+    if (connectedClient && !states.some((state: any) => state?.client === connectedClient)) {
+      connectedClient = null;
+      connectedUri = null;
+    }
+    if (connectedClient || lifecycleReconnect) return;
+    if (!findReadyDartState(states)) return;
+
+    lifecycleReconnect = connectLspToDtd(current.uri)
+      .catch(error => {
+        console.warn("[Termux Runtime] Could not reconnect replacement Dart Analysis Server to DTD", error);
+      })
+      .finally(() => { lifecycleReconnect = null; });
+  }, LSP_LIFECYCLE_POLL_MS);
+}
+
+function stopLspLifecycleMonitor(): void {
+  if (lifecycleTimer) clearInterval(lifecycleTimer);
+  lifecycleTimer = null;
+  lifecycleReconnect = null;
+  connectedClient = null;
+  connectedUri = null;
 }
 
 /**
