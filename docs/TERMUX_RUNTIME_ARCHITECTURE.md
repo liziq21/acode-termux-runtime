@@ -104,6 +104,14 @@ The Flutter package entry in `.dart_tool/package_config.json` is the authoritati
 
 A successful `dart/connectToDtd` response only confirms the Analysis Server's DTD connection. Dart SDK registers LSP services asynchronously after LSP initialization and then posts `Lsp/initialized`; Flutter CLI checks the required Widget Preview service methods and waits for that event. The plugin must not equate the request response with completed service registration.
 
+## Flutter SDK resolution and Widget Preview DTD — 0.1.236
+
+`package_config.json` is commonly read through Acode's Termux SAF adapter, so its own URI may be `content://com.termux.documents/...`. Dart package entries use file URIs and relative URI references. Resolve them against the canonical filesystem `file://` URI of `.dart_tool/package_config.json`, never against the SAF URI: URL resolution against a `content://` base preserves the wrong scheme and silently loses the SDK path. The package-config SDK path can point outside the selected SAF tree (for example the Termux prefix), so Acode's SAF `exists()` is not an authoritative check. The path is treated as metadata only; DSTerm performs the realpath boundary check and verifies both `bin/flutter` and `bin/cache/dart-sdk/bin/dart` are executable before the runtime uses it.
+
+Widget Preview must use one coherent Flutter SDK identity: the Analysis Server, Tooling Daemon, and Flutter CLI are launched from the Flutter SDK owning the active package. Launching the Analysis Server with a standalone PATH `dart` while Flutter CLI uses the Flutter SDK can omit the Widget Preview LSP handlers from the DTD `Lsp` service, producing Flutter's `Timed out waiting for the Lsp service to be registered with DTD` failure.
+
+Dart-Code reconnects the Analyzer to DTD on each LanguageClient `Running` transition. The Acode adapter now mirrors that lifecycle by waiting for the replacement LSP session's initialized lifecycle, not for the potentially long initial workspace analysis to finish.
+
 ## Widget Preview DTD registration and LSP reuse — 0.1.203
 
 The plugin reuses the Acode-native Dart LanguageClient backed by DSTerm; it does not create another Analysis Server or run Dart/Flutter commands in Acode's Alpine environment. The same client is used by the Dart formatter (`textDocument/formatting`), Dart navigation commands, Dart test navigation, and the registered CodeLens, Inlay Hints, Semantic Tokens, Closing Labels, and Flutter UI Guides extensions. Widget Preview uses that same client to connect the existing Analysis Server to the DTD started through a DSTerm PTY.
