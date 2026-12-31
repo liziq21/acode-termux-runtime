@@ -1,3 +1,9 @@
+## 0.1.195
+
+- Remove the optional Flutter Widget Preview command registration; the sidebar entry no longer depends on Acode's Commands API.
+- Verify that Acode actually inserted the Widget Preview icon into its documented sidebar DOM and report a concrete registration error if it did not.
+- Keep the Termux sidebar independent from Widget Preview registration failures.
+
 ## 0.1.193
 
 - Resolve the active Flutter package's Pub Workspace root before launching Widget Preview, matching Dart-Code's working-directory selection.
