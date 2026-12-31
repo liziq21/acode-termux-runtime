@@ -121,7 +121,6 @@ async function startDtd(client: DstermClient, cwd: string): Promise<DtdSession> 
 async function connectLspToDtd(uri: string): Promise<void> {
   const lsp = (globalThis as any).acode?.require?.("lsp");
   const deadline = Date.now() + 25_000;
-  let lastError: unknown;
   while (Date.now() < deadline) {
     const states = lsp?.clientManager?.getActiveClients?.() ?? [];
     const state = states.find((candidate: any) =>
@@ -141,13 +140,12 @@ async function connectLspToDtd(uri: string): Promise<void> {
         console.info("[Termux Runtime] Existing Dart Analysis Server connected to shared DTD");
         return;
       } catch (error) {
-        lastError = error;
+        // Retry transient startup/initialization errors until the bounded deadline.
       }
     }
     await sleep(400);
   }
-  const detail = lastError instanceof Error ? ": " + lastError.message : "";
-  throw new Error("无法让 Acode 当前的 Dart Analysis Server 连接 DTD。请确认 Dart SDK 支持 dart/connectToDtd，且 LSP 已完成初始化" + detail);
+  throw new Error("无法让 Acode 当前的 Dart Analysis Server 连接 DTD。请确认 Dart SDK 支持 dart/connectToDtd，且 LSP 已完成初始化。");
 }
 
 /**
