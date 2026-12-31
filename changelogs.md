@@ -1,3 +1,6 @@
+## 0.1.229
+- Reuse an existing Dart Analysis Server DTD connection when the server reports its specific already-connected response, instead of aborting Widget Preview startup. Other DTD connection errors still fail startup.
+
 ## 0.1.228
 - Preserve structured non-Error failures from Acode, DSTerm, and Flutter startup instead of collapsing them to "[object Object]".
 - Include the exact Widget Preview startup stage and bounded structured error details in diagnostics, and log the Flutter CLI launch arguments before starting the managed process.
