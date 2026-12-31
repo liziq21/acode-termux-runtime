@@ -271,7 +271,7 @@ class AcodePlugin {
           typeof this.sidebarApps.remove !== "function") {
         throw new Error('Acode "sidebarApps" API is unavailable or incomplete.');
       }
-      this.sidebarApps.add("icon terminal", SIDEBAR_APP_ID, "Termux",
+      this.sidebarApps.add("terminal", SIDEBAR_APP_ID, "Termux",
         (container) => logs.attach(container), false,
         (container) => logs.attach(container));
       logs.info("ui", "registered Termux sidebar app", { id: SIDEBAR_APP_ID });
