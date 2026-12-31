@@ -1,6 +1,7 @@
 ## 0.1.213
 
 - Coalesce concurrent Flutter icon metadata loads and SAF document-URI directory walks, preventing duplicate filesystem traversal and font/metadata loading during overlapping editor refreshes.
+- Let test-file CodeLens apply Test Outline results independently of the main CodeLens request, so a missing or slow test Outline does not hold the request lock for up to ten seconds; cancel superseded Outline waiters.
 
 ## 0.1.212
 
