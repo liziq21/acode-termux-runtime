@@ -80,7 +80,7 @@ async function startDtd(client: DstermClient, cwd: string): Promise<DtdSession> 
           void event.data.text().then(text => {
             buffer += text;
             if (buffer.length > 32_768) buffer = buffer.slice(-16_384);
-            const match = buffer.match(/\\{[^\\r\\n]*"tooling_daemon_details"[^\\r\\n]*\\}/);
+            const match = buffer.match(/\{[^\r\n]*"tooling_daemon_details"[^\r\n]*\}/);
             if (match) {
               try {
                 const payload = JSON.parse(match[0]) as { tooling_daemon_details?: { uri?: unknown } };
