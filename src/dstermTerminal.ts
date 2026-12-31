@@ -118,6 +118,11 @@ export async function openDstermTerminal(
 ): Promise<void> {
   // Validate before allocating an Acode terminal or registering a theme. An
   // invalid command must not leave UI resources behind.
+  let initialCommandPending = typeof initialCommand === "string" && initialCommand.length > 0;
+  if (initialCommandPending) {
+    const initialBytes = new TextEncoder().encode(initialCommand + "\r").byteLength;
+    if (initialBytes > 64 * 1024) throw new Error("Initial terminal command exceeds the input limit.");
+  }
 
   const options = getDstermRuntimeOptions();
   if (!options) throw new Error("DSTerm 尚未配置。请先在插件设置中配置 DSTerm 地址和认证方式。");
