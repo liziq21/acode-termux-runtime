@@ -1,3 +1,9 @@
+## 0.1.198
+
+- Choose the newest initialized, connected Acode Dart LSP client when multiple matching client records are present; log the DTD request completion and number of matching clients for diagnosis.
+- Remove a stale Widget Preview sidebar registration before adding the current instance to prevent duplicate entries after interrupted plugin reloads.
+- Add a scrollable, selectable startup-output panel to the Widget Preview sidebar and strip ANSI/OSC terminal control sequences for readable diagnostics.
+
 ## 0.1.197
 
 - Fix Flutter Widget Preview's DTD handshake by using Acode's actual LSP `client.request()` API instead of the VS Code-only `sendRequest()` API.
