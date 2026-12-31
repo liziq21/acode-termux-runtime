@@ -251,18 +251,23 @@ async function connectClientToDtd(
     // instead of forcing the user to restart Widget Preview manually.
     let analysisComplete = false;
     let lastAnalysisError: Error | null = null;
-    for (let attempt = 1; attempt <= 3; attempt++) {
+    // Acode's request() timeout is shorter than initial analysis on large
+    // Termux workspaces. Keep the same idempotent readiness probe alive for
+    // up to ~2.5 minutes; the supplied logs show analysis completing ~60–95s
+    // after the first request has already timed out.
+    const maxAnalysisAttempts = 24;
+    for (let attempt = 1; attempt <= maxAnalysisAttempts; attempt++) {
       try {
         await runDtdPreflightRequest(client, "等待 Analysis Server 初始分析完成", "dart/workspace/analysis/complete", null);
         analysisComplete = true;
         break;
       } catch (error) {
         lastAnalysisError = error instanceof Error ? error : new Error(String(error));
-        if (!/timed out|timeout/i.test(lastAnalysisError.message) || attempt === 3) throw lastAnalysisError;
+        if (!/timed out|timeout/i.test(lastAnalysisError.message) || attempt === maxAnalysisAttempts) throw lastAnalysisError;
         console.warn("[Widget Preview DTD] Initial analysis is still pending; retrying readiness barrier", {
-          attempt, nextAttempt: attempt + 1, error: lastAnalysisError.message,
+          attempt, maxAttempts: maxAnalysisAttempts, nextAttempt: attempt + 1, error: lastAnalysisError.message,
         });
-        await sleep(1500);
+        await sleep(1000);
       }
     }
     if (!analysisComplete) throw lastAnalysisError ?? new Error("Analysis Server 初始分析尚未完成。");
