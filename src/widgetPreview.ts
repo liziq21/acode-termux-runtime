@@ -731,7 +731,10 @@ export class FlutterWidgetPreview {
   }
 
   private async cleanupSessionImpl(): Promise<void> {
-    this.stopDtdMonitor?.();
+    try { this.stopDtdMonitor?.(); }
+    catch (error) {
+      this.logger.warn("widget-preview", "could not stop Dart Analysis Server DTD monitor", error);
+    }
     this.stopDtdMonitor = undefined;
     const socket = this.socket;
     this.socket = undefined;
