@@ -74,7 +74,7 @@ export function createDstermLspTransport(
   const pendingRequestDiagnosticTimer = setInterval(() => {
     const now = performance.now();
     const pending = Array.from(pendingClientRequests.values());
-    const overdue = pending.filter(request => now - request.startedAt >= 15_000);
+    const overdue = pending.filter(request => !request.slowLogged && now - request.startedAt >= 15_000);
     for (const request of overdue) request.slowLogged = true;
     if (overdue.length) {
       console.warn("[DSTerm LSP] Analysis Server has overdue client requests", {
