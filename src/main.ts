@@ -147,8 +147,7 @@ function handlePluginSettingChange(key: string, value: unknown): void {
     }
     const valid: Record<string, string | string[]> = {};
     for (const [pattern, target] of Object.entries(parsed as Record<string, unknown>)) {
-      if (!pattern.trim()) continue;
-      if (typeof target === "string" && target.trim()) valid[pattern] = target;
+      if (!pattern.trim()) continue;      if (typeof target === "string" && target.trim()) valid[pattern] = target;
       else if (Array.isArray(target)) {
         const values = target.filter((item): item is string => typeof item === "string" && !!item.trim());
         if (values.length) valid[pattern] = values;
@@ -264,11 +263,23 @@ class AcodePlugin {
     logs.start();
     logs.info("plugin", "initializing", { version: plugin.version });
 
+    // Register the existing Termux entry independently: a Widget Preview
+    // integration failure must never hide or roll back the working terminal app.
     try {
       this.sidebarApps = acode.require("sidebarApps") as SidebarAppsApi;
+      if (!this.sidebarApps || typeof this.sidebarApps.add !== "function" ||
+          typeof this.sidebarApps.remove !== "function") {
+        throw new Error('Acode "sidebarApps" API is unavailable or incomplete.');
+      }
       this.sidebarApps.add("icon terminal", SIDEBAR_APP_ID, "Termux",
         (container) => logs.attach(container), false,
         (container) => logs.attach(container));
+      logs.info("ui", "registered Termux sidebar app", { id: SIDEBAR_APP_ID });
+    } catch (error) {
+      logs.error("ui", "could not register Termux sidebar app", error);
+    }
+
+    if (this.sidebarApps) {
       logs.setTerminalLauncher(() => {
         const activeFile = (globalThis as any).editorManager?.activeFile;
         const uri = [activeFile?.uri, activeFile?.file?.uri, activeFile?.fileUri]
@@ -288,17 +299,22 @@ class AcodePlugin {
           toast("无法打开 Termux 终端：" + (error instanceof Error ? error.message : String(error)), 7000);
         });
       });
-      this.widgetPreview = registerFlutterWidgetPreview(this.sidebarApps as SidebarAppsApi, logs, () => ({
-        dtdUrl: dstermSettings.widgetPreviewDtdUrl,
-        devToolsServerUri: dstermSettings.widgetPreviewDevToolsUrl,
-      }));
-      logs.info("ui", "registered Termux and Flutter Widget Preview sidebar apps");
-    } catch (error) {
-      logs.error("ui", "could not register Termux sidebar app", error);
+
+      try {
+        this.widgetPreview = registerFlutterWidgetPreview(this.sidebarApps, logs, () => ({
+          dtdUrl: dstermSettings.widgetPreviewDtdUrl,
+          devToolsServerUri: dstermSettings.widgetPreviewDevToolsUrl,
+        }));
+        logs.info("ui", "registered Flutter Widget Preview sidebar app", { id: "termux-widget-preview" });
+      } catch (error) {
+        this.widgetPreview = null;
+        logs.error("ui", "could not register Flutter Widget Preview sidebar app", error);
+      }
+    } else {
+      logs.error("ui", "Flutter Widget Preview was not registered because Acode sidebarApps is unavailable.");
     }
 
-    setRuntimeUi({ toast, alert, select });
-    applyDstermSettings();
+    setRuntimeUi({ toast, alert, select });    applyDstermSettings();
     registerTermuxDartServer(lsp);
     this.stopDartNavigationCommands = registerDartNavigationCommands(lsp);
     this.stopDartTestNavigationCommands = registerDartTestNavigationCommands(lsp, () => dartTestFileMappings);
