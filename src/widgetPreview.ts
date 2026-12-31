@@ -185,18 +185,30 @@ export class FlutterWidgetPreview {
     status.setAttribute("role", "status");
     status.style.cssText = "font-size:12px;opacity:.8;overflow-wrap:anywhere;flex:0 0 auto;";
     status.textContent = "打开 Flutter 项目后，点击“启动预览”。";
+    const outputDetails = document.createElement("details");
+    outputDetails.style.cssText = "flex:0 0 auto;min-width:0;max-height:34%;overflow:hidden;";
+    const outputSummary = document.createElement("summary");
+    outputSummary.textContent = "启动日志";
+    outputSummary.style.cssText = "font-size:11px;opacity:.65;cursor:pointer;user-select:none;padding:2px 0;";
     const output = document.createElement("pre");
     output.setAttribute("aria-label", "Widget Preview 启动日志");
-    output.style.cssText = "display:none;flex:0 1 32%;min-height:72px;max-height:38%;overflow:auto;overscroll-behavior:contain;white-space:pre-wrap;overflow-wrap:anywhere;word-break:break-word;margin:0;padding:8px;border:1px solid var(--border-color, #8885);border-radius:4px;font:11px/1.45 monospace;user-select:text;-webkit-user-select:text;";
+    output.style.cssText = "display:none;max-height:180px;overflow:auto;overscroll-behavior:contain;white-space:pre-wrap;overflow-wrap:anywhere;word-break:break-word;margin:4px 0 0;padding:8px;border:1px solid var(--border-color, #8885);border-radius:4px;font:11px/1.45 monospace;user-select:text;-webkit-user-select:text;";
+    outputDetails.append(outputSummary, output);
     const frame = document.createElement("iframe");
     frame.title = "Flutter Widget Preview";
-    frame.style.cssText = "border:0;flex:1;min-height:180px;width:100%;background:var(--background-color,transparent);";
+    frame.tabIndex = 0;
+    frame.style.cssText = "display:block;border:0;flex:1 1 auto;min-height:180px;width:100%;background:var(--background-color,transparent);pointer-events:auto;touch-action:auto;";
     frame.referrerPolicy = "no-referrer";
-    frame.setAttribute("sandbox", "allow-scripts allow-same-origin allow-forms allow-pointer-lock");
-    frame.allow = "clipboard-read; clipboard-write; cross-origin-isolated";
+    frame.setAttribute("sandbox", "allow-scripts allow-same-origin allow-forms allow-pointer-lock allow-modals");
+    frame.allow = "clipboard-read; clipboard-write; fullscreen; cross-origin-isolated";
     frame.hidden = true;
+    // Keep pointer and wheel gestures inside the preview instead of allowing
+    // the surrounding Acode sidebar to interpret them as panel gestures.
+    for (const eventName of ["pointerdown", "pointerup", "wheel", "touchstart", "touchmove"]) {
+      frame.addEventListener(eventName, event => event.stopPropagation(), { passive: true });
+    }
     toolbar.append(start, stop);
-    root.append(toolbar, status, output, frame);
+    root.append(toolbar, status, outputDetails, frame);
     container.append(root);
     this.startButton = start;
     this.stopButton = stop;
