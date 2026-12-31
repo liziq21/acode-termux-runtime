@@ -1,6 +1,9 @@
 import * as esbuild from "esbuild";
 import { execFile } from "node:child_process";
+import { promisify } from "node:util";
 import os from "node:os";
+
+const execFileAsync = promisify(execFile);
 
 function serveUrls(hosts, port) {
   const names = new Set(
@@ -22,21 +25,20 @@ function serveUrls(hosts, port) {
 
 const isServe = process.argv.includes("--serve");
 
-function packZip() {
-  execFile(process.execPath, ["./pack-zip.js"], (err, stdout) => {
-    if (err) {
-      console.error("Error packing zip:", err);
-      return;
-    }
-    console.log(stdout.trim());
+async function packZip() {
+  const { stdout } = await execFileAsync(process.execPath, ["./pack-zip.js"], {
+    cwd: process.cwd(),
   });
+  if (stdout.trim()) console.log(stdout.trim());
 }
 
 const zipPlugin = {
   name: "zip-plugin",
   setup(build) {
-    build.onEnd(() => {
-      packZip();
+    build.onEnd(async (result) => {
+      // Never replace a previously valid package with a partial build.
+      if (result.errors.length > 0) return;
+      await packZip();
     });
   },
 };
@@ -74,4 +76,7 @@ const buildConfig = {
     await esbuild.build(buildConfig);
     console.log("Production build complete.");
   }
-})();
+})().catch(error => {
+  console.error("Build failed:", error);
+  process.exitCode = 1;
+});
