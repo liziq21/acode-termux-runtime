@@ -58,7 +58,7 @@ function describeStartupError(error: unknown): { message: string; details: strin
 
 type PreviewNotification = { event?: unknown; params?: Record<string, unknown> };
 
-export type WidgetPreviewIntegrationOptions = { dtdUrl?: string; devToolsServerUri?: string; flutterCommand?: string; startStrategy?: "startLazily" | "startEagerly"; connectToDtd?: (uri: string) => Promise<void>; monitorDtdConnection?: (uri: string, filePath: string) => () => void };
+export type WidgetPreviewIntegrationOptions = { dtdUrl?: string; devToolsServerUri?: string; flutterCommand?: string; startStrategy?: "startLazily" | "startEagerly"; connectToDtd?: (uri: string, filePath: string) => Promise<void>; monitorDtdConnection?: (uri: string, filePath: string) => () => void };
 type IntegrationOptionsProvider = () => WidgetPreviewIntegrationOptions;
 
 function validateIntegrationUrl(value: string | undefined, label: string): string | null {
@@ -402,7 +402,7 @@ export class FlutterWidgetPreview {
       });
       if (!integrationOptions.connectToDtd) throw new Error("Acode Dart LSP to DTD connector is unavailable; refusing to launch Flutter before Lsp service registration.");
       startupStage = "connect Dart Analysis Server to DTD (dart/connectToDtd)";
-      await integrationOptions.connectToDtd(dtdUrl);
+      await integrationOptions.connectToDtd(dtdUrl, activePath);
       if (this.disposed || generation !== this.generation) return;
       try {
         this.stopDtdMonitor?.();
