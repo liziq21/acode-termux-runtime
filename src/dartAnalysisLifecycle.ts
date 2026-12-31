@@ -44,6 +44,7 @@ const lifecyclesByRoot = new Map<string, Set<DartAnalysisLifecycle>>();
 export class DartAnalysisLifecycle {
   private readonly rootPath: string;
   private readonly sessionId: string;
+  private ready = createDeferred();
   private initialAnalysis = createDeferred();
   private currentAnalysis = createDeferred();
   private readonly listeners = new Set<(isAnalyzing: boolean) => void>();
@@ -66,7 +67,12 @@ export class DartAnalysisLifecycle {
 
   get isAnalyzing(): boolean { return this.analyzing; }
   get isDisposed(): boolean { return this.disposed; }
+  get onReady(): Promise<void> { return this.ready.promise; }
   get onInitialAnalysis(): Promise<void> { return this.initialAnalysis.promise; }
+
+  markReady(): void {
+    if (!this.disposed) this.ready.resolve();
+  }
   get onCurrentAnalysisComplete(): Promise<void> {
     return this.analyzing ? this.currentAnalysis.promise : Promise.resolve();
   }
@@ -79,7 +85,7 @@ export class DartAnalysisLifecycle {
   }
 
   setAnalyzing(isAnalyzing: boolean): void {
-    if (this.disposed) return;
+    if (this.disposed || !this.ready.settled || this.ready.promise === undefined) return;
     this.analyzing = isAnalyzing;
     if (!isAnalyzing) {
       this.initialAnalysis.resolve();
@@ -107,6 +113,8 @@ export class DartAnalysisLifecycle {
     if (this.disposed) return;
     this.disposed = true;
     const error = reason ?? new Error("Dart Analysis Server lifecycle ended before analysis completed.");
+    this.ready.reject(error);
+    this.ready.reject(error);
     this.initialAnalysis.reject(error);
     this.currentAnalysis.reject(error);
     this.listeners.clear();

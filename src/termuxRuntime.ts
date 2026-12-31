@@ -1026,6 +1026,7 @@ export function createTermuxRuntime(lsp: LspApi): Acode.LspRuntimeProvider {
             },
             params => applyActiveDartWorkspaceEdit(params, lsp, rootPath, originalRoot),
             {
+              onClientReady: () => analysisLifecycle.markReady(),
               onAnalysisStatusChange: isAnalyzing => analysisLifecycle.setAnalyzing(isAnalyzing),
               workspaceConfiguration: {
                 dart: {

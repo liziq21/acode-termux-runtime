@@ -40,6 +40,7 @@ export async function waitForDartAnalysisComplete(
   const startedAt = Date.now();
   console.info("[Termux Runtime] Waiting for Dart Analysis Server initial analysis event", { source });
   try {
+    await lifecycle.onReady;
     await lifecycle.onInitialAnalysis;
     console.info("[Termux Runtime] Dart Analysis Server initial analysis event received", {
       source,

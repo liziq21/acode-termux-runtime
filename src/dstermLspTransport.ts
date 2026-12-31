@@ -53,6 +53,7 @@ export function createDstermLspTransport(
     onClientCommand?: (command: string, args: unknown[]) => Promise<boolean> | boolean;
     mapServerResponse?: (method: string, result: unknown) => unknown;
     onAnalysisStatusChange?: (isAnalyzing: boolean) => void;
+    onClientReady?: () => void;
   },
 ): DstermLspTransportHandle {
   const listeners = new Set<(message: string) => void>();
@@ -77,6 +78,7 @@ export function createDstermLspTransport(
   let initializeRequestId: string | number | null = null;
   let initializeCompleted = false;
   let initializedNotificationForwarded = false;
+  let clientReadyNotified = false;
   let connectionCount = 0;
   let activeSession = initialSession;
   let readySettled = false;
@@ -256,6 +258,13 @@ export function createDstermLspTransport(
     }
   };
 
+  const notifyClientReady = (): void => {
+    if (clientReadyNotified) return;
+    clientReadyNotified = true;
+    try { handlers?.onClientReady?.(); }
+    catch (error) { console.error("[DSTerm LSP] Client-ready observer failed", error); }
+  };
+
   const flushOutbound = (activeSocket: WebSocket): void => {
     while (outbound.length > 0 && activeSocket.readyState === WebSocket.OPEN) {
       const nextMessage = outbound[0];
@@ -267,11 +276,14 @@ export function createDstermLspTransport(
       const message = outbound.shift()!;
       try {
         activeSocket.send(message);
-        if (nextRpc?.method === "initialized" && !initializedNotificationForwarded) {
-          initializedNotificationForwarded = true;
-          console.info("[DSTerm LSP] Forwarded initialized notification to Dart Analysis Server", {
-            sessionId: activeSession.id,
-          });
+        if (nextRpc?.method === "initialized") {
+          if (!initializedNotificationForwarded) {
+            initializedNotificationForwarded = true;
+            console.info("[DSTerm LSP] Forwarded initialized notification to Dart Analysis Server", {
+              sessionId: activeSession.id,
+            });
+          }
+          notifyClientReady();
         }
         outboundBytes -= message.length * 2;
         if (!initializeCompleted && nextRpc?.method === "initialize") return;
@@ -852,11 +864,14 @@ export function createDstermLspTransport(
       if (socket?.readyState === WebSocket.OPEN) {
         try {
           socket.send(message);
-          if (rpc?.method === "initialized" && !initializedNotificationForwarded) {
-            initializedNotificationForwarded = true;
-            console.info("[DSTerm LSP] Forwarded initialized notification to Dart Analysis Server", {
-              sessionId: activeSession.id,
-            });
+          if (rpc?.method === "initialized") {
+            if (!initializedNotificationForwarded) {
+              initializedNotificationForwarded = true;
+              console.info("[DSTerm LSP] Forwarded initialized notification to Dart Analysis Server", {
+                sessionId: activeSession.id,
+              });
+            }
+            notifyClientReady();
           }
           return;
         } catch (error) {
