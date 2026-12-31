@@ -1,7 +1,7 @@
 import { DstermClient, getDstermRuntimeOptions } from "./dstermClient";
 import { getTermuxPathForUri, isActiveDartEditorDocument } from "./termuxRuntime";
 import { getActiveWidgetPreviewProject } from "./projectInspector";
-import { waitForActiveDartAnalysisComplete } from "./dartAnalysisReadiness";
+import { waitForActiveDartLspReady } from "./dartAnalysisReadiness";
 import { disposeSharedWidgetPreviewDtd, ensureSharedWidgetPreviewDtd } from "./widgetPreviewDtd";
 
 type Logger = {
@@ -386,17 +386,17 @@ export class FlutterWidgetPreview {
       // Match Dart-Code: Acode's LSP client connects Analysis Server to the
       // editor-owned DTD. Flutter CLI cannot issue that LSP request; it only
       // waits for DTD's Lsp/initialized event before querying widget previews.
-      startupStage = "start DTD and wait for initial Dart workspace analysis";
+      startupStage = "start DTD and wait for initialized Dart LSP session";
       const prerequisitesStartedAt = Date.now();
-      this.setStatus("正在等待 Dart Analysis Server 完成首次分析；DTD 正在并行启动…");
+      this.setStatus("正在初始化 Dart Analysis Server 连接；DTD 正在并行启动…");
       const [dtdUrl] = await Promise.all([
         configuredDtdUrl
           ? Promise.resolve(configuredDtdUrl)
           : ensureSharedWidgetPreviewDtd(client, cwd, projectDartCommand),
-        waitForActiveDartAnalysisComplete("Widget Preview", activePath),
+        waitForActiveDartLspReady("Widget Preview", activePath),
       ]);
       if (this.disposed || generation !== this.generation) return;
-      this.logger.info("widget-preview", "DTD and Analysis Server readiness prerequisites completed", {
+      this.logger.info("widget-preview", "DTD startup and Dart LSP initialization prerequisites completed", {
         elapsedMs: Date.now() - prerequisitesStartedAt,
         dtdSource: configuredDtdUrl ? "configured" : "managed-process",
       });
