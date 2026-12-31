@@ -323,7 +323,6 @@ export function createDstermLspTransport(
         (typeof rpc.id === "string" || typeof rpc.id === "number") &&
         onWorkspaceApplyEdit) {
       const requestId = rpc.id;
-      const requestKey = JSON.stringify(requestId);
       const edit = rpc.params?.edit;
       const changedUriCount = edit?.changes && typeof edit.changes === "object"
         ? Object.keys(edit.changes).length
