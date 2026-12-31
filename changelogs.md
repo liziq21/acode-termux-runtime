@@ -1,3 +1,8 @@
+## 0.1.237
+- Resolve the Flutter SDK for the Analysis Server through the exact `.dart_tool/package_config.json` document URL returned by Acode's SAF directory listing. Do not synthesize a SAF document URI and trust `exists()`, which can report false for readable listed documents.
+- Reuse the same package-config reader and Flutter SDK URI resolver as project inspection, ensuring the Analysis Server, DTD, and Widget Preview CLI select the same SDK.
+- Log whether the workspace package config was found and the exact Flutter package URI used for SDK resolution; preserve fail-closed behavior when the package config identifies an invalid SDK.
+
 ## 0.1.236
 - Refuse to launch Widget Preview with a PATH fallback when the active Flutter package SDK cannot be identified; avoid pairing a standalone Dart Analysis Server with a different Flutter CLI.
 - Resolve relative Flutter package URIs against the canonical filesystem `file://` URI, including when Acode supplies the package config through Termux SAF `content://`; accept the SDK path from package metadata and validate the actual executables through DSTerm instead of incorrectly statting paths outside the SAF grant.
