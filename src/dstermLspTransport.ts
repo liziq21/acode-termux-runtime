@@ -221,7 +221,7 @@ export function createDstermLspTransport(
           failed: !!rpc.error,
           errorCode: rpc.error?.code ?? null,
         });
-        if (!rpc.error && handlers?.mapServerResponse &&
+        if (!rpc.error && typeof requestInfo.method === "string" && handlers?.mapServerResponse &&
             Object.prototype.hasOwnProperty.call(rpc, "result")) {
           try {
             rpc.result = handlers.mapServerResponse(requestInfo.method, rpc.result);
