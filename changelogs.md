@@ -1,3 +1,7 @@
+## 0.1.224
+- Reject dot-segment traversal in Termux LSP/PTY working directories and executable paths.
+- Resolve SDK executable symlinks and accept only binaries whose canonical paths remain under Termux HOME or PREFIX, preventing project SDK metadata from redirecting executable checks outside the Termux runtime.
+
 ## 0.1.223
 - Stop retaining locally handled workspace/applyEdit request IDs in the generic server-response tracker; cap outstanding server-request diagnostic bookkeeping at 256 entries when a peer fails to respond.
 
