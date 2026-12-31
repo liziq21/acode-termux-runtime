@@ -255,59 +255,12 @@ async function connectClientToDtd(
   }
 
   try {
-    // This request is the protocol-level equivalent of Dart-Code waiting for
-    // LanguageClient State.Running. It cannot complete until the server has
-    // processed LSP initialize/initialized and finished its initial analysis.
-    // Analysis Server can accept LSP requests before its initial workspace
-    // analysis has completed. On slower Termux devices the first request may
-    // time out while the server is still busy; retry this idempotent barrier
-    // instead of forcing the user to restart Widget Preview manually.
-    let analysisComplete = false;
-    let lastAnalysisError: Error | null = null;
-    // Acode's request() timeout is shorter than initial analysis on large
-    // Termux workspaces. Keep the same idempotent readiness probe alive for
-    // up to ~2.5 minutes; the supplied logs show analysis completing ~60–95s
-    // after the first request has already timed out.
-    const maxAnalysisAttempts = 24;
-    for (let attempt = 1; attempt <= maxAnalysisAttempts; attempt++) {
-      assertLifecycleCurrent(generation);
-      try {
-        await runDtdPreflightRequest(client, "等待 Analysis Server 初始分析完成", "dart/workspace/analysis/complete", null);
-        analysisComplete = true;
-        break;
-      } catch (error) {
-        lastAnalysisError = error instanceof Error ? error : new Error(String(error));
-        if (!/timed out|timeout/i.test(lastAnalysisError.message) || attempt === maxAnalysisAttempts) throw lastAnalysisError;
-        console.warn("[Widget Preview DTD] Initial analysis is still pending; retrying readiness barrier", {
-          attempt, maxAttempts: maxAnalysisAttempts, nextAttempt: attempt + 1, error: lastAnalysisError.message,
-        });
-        await sleep(1000);
-      }
-    }
-    if (!analysisComplete) throw lastAnalysisError ?? new Error("Analysis Server 初始分析尚未完成。");
-
-    // Flutter's WidgetPreviewDtdServices checks that this workspace method,
-    // the per-document method, and workspace/analysis/complete are all
-    // registered under DTD's Lsp service. This request verifies that the
-    // current Analysis Server actually implements the preview handler.
-    assertLifecycleCurrent(generation);
-    await runDtdPreflightRequest(client, "检查工作区 Widget Preview handler", "dart/workspace/getFlutterWidgetPreviews", null);
-
-    // Flutter's DTD client requires all three methods in the Lsp service.
-    // Probe the document-scoped handler too; this was previously mentioned in
-    // the comment but never actually requested by the integration.
-    assertLifecycleCurrent(generation);
-    await runDtdPreflightRequest(client, "检查当前文档 Widget Preview handler", "dart/textDocument/getFlutterWidgetPreviews", {
-      uri: documentUri,
-    });
-
-    // Only connect after the LSP lifecycle barrier and all three Flutter-required
-    // handlers have been verified on this exact Analysis Server.
-    // IMPORTANT: the SDK's connectToDtd handler returns after the DTD socket is
-    // connected; DtdServices schedules Lsp registration asynchronously from
-    // server.lspInitialized and posts Lsp/initialized only after registration.
-    // Flutter CLI remains the authority that waits for that DTD event; do not
-    // interpret this request's response as proof that DTD registration finished.
+    // Match Flutter CLI/Dart-Code startup ordering: connect the initialized
+    // Analysis Server to DTD first. Flutter's Widget Preview command then
+    // initializes its LSP preview detector, waits for initial analysis, and
+    // queries workspace/document previews through DTD with its own retry
+    // policy. Calling those expensive preview handlers here duplicates the
+    // CLI's work and can exceed Acode's much shorter LSP request timeout.
     assertLifecycleCurrent(generation);
     await runDtdPreflightRequest(client, "连接 Analysis Server 到 DTD", "dart/connectToDtd", {
       uri,
@@ -328,9 +281,8 @@ async function connectClientToDtd(
     matchingClients,
     documentUriProvided: !!documentUri,
     documentUriScheme: documentUri.split(":")[0] || "unknown",
-    workspaceAnalysisComplete: true,
-    workspaceWidgetPreviewHandler: true,
-    documentWidgetPreviewHandler: true,
+    dtdConnected: true,
+    previewHandlersVerifiedByFlutterCli: true,
     dtdEndpoint: safeDtdEndpoint(uri),
   });
 }
