@@ -217,14 +217,43 @@ function findReadyDartState(states: any[]): { state: any; client: ActiveDartClie
  * so an older/mismatched Analysis Server fails here with a useful error
  * instead of leaving Flutter waiting 30 seconds for a missing DTD service.
  */
+function describeLspError(error: unknown): string {
+  if (error instanceof Error) {
+    const detail = error.message || error.name;
+    return redactDtdUrisInText(detail);
+  }
+  if (error && typeof error === "object") {
+    const value = error as Record<string, unknown>;
+    const code = typeof value.code === "number" || typeof value.code === "string"
+      ? " (code " + value.code + ")" : "";
+    const message = typeof value.message === "string" ? value.message : "";
+    const data = value.data === undefined ? "" : " data=" + safeJson(value.data);
+    const extra = message || Object.keys(value).length ? (message || safeJson(value)) : String(error);
+    return redactDtdUrisInText(extra + code + data);
+  }
+  return redactDtdUrisInText(String(error));
+}
+
+function safeJson(value: unknown): string {
+  try { return JSON.stringify(value); } catch { return String(value); }
+}
+
 async function runDtdPreflightRequest(
   client: ActiveDartClient,
   stage: string,
   method: string,
   params: unknown,
+  timeoutMs = 30_000,
 ): Promise<unknown> {
   const startedAt = Date.now();
-  console.info("[Widget Preview DTD] LSP request started", { stage, method });
+  // Acode's LSP client has no per-request timeout API. Temporarily extend its
+  // request deadline only while this awaited startup barrier is in flight.
+  const mutableClient = client as ActiveDartClient & { timeout?: number };
+  const originalTimeout = typeof mutableClient.timeout === "number" ? mutableClient.timeout : undefined;
+  if (originalTimeout !== undefined && timeoutMs > originalTimeout) mutableClient.timeout = timeoutMs;
+  console.info("[Widget Preview DTD] LSP request started", {
+    stage, method, timeoutMs: originalTimeout === undefined ? null : Math.max(originalTimeout, timeoutMs),
+  });
   try {
     const result = await client.request!(method, params);
     console.info("[Widget Preview DTD] LSP request completed", {
@@ -232,11 +261,13 @@ async function runDtdPreflightRequest(
     });
     return result;
   } catch (error) {
-    const detail = redactDtdUrisInText(error instanceof Error ? error.message : String(error));
+    const detail = describeLspError(error);
     console.warn("[Widget Preview DTD] LSP request failed", {
       stage, method, elapsedMs: Date.now() - startedAt, error: detail,
     });
     throw new Error(stage + " [" + method + "]: " + detail);
+  } finally {
+    if (originalTimeout !== undefined) mutableClient.timeout = originalTimeout;
   }
 }
 
@@ -264,17 +295,30 @@ async function connectClientToDtd(
   }
 
   try {
-    // Match Flutter CLI/Dart-Code startup ordering: connect the initialized
-    // Analysis Server to DTD first. Flutter's Widget Preview command then
-    // initializes its LSP preview detector, waits for initial analysis, and
-    // queries workspace/document previews through DTD with its own retry
-    // policy. Calling those expensive preview handlers here duplicates the
-    // CLI's work and can exceed Acode's much shorter LSP request timeout.
+    // Acode can report an initialized LSP client while the Analysis Server
+    // is still rebuilding contexts, starting plugins, and draining analysis.
+    // In that state connectToDtd may sit behind expensive editor requests and
+    // hit the LSP client's normal request deadline.
+    //
+    // Use the SDK's explicit initial-analysis barrier before attaching DTD.
+    // Flutter's CLI calls the same method later through DTD; repeating it is
+    // cheap once analysis has completed and avoids a startup race.
+    assertLifecycleCurrent(generation);
+    await runDtdPreflightRequest(
+      client,
+      "等待 Dart Analysis Server 初始分析完成",
+      "dart/workspace/analysis/complete",
+      null,
+      180_000,
+    );
+
+    // Match Flutter CLI's official default. Widget Preview's required LSP
+    // handlers are non-experimental; experimental handlers remain disabled.
     assertLifecycleCurrent(generation);
     await runDtdPreflightRequest(client, "连接 Analysis Server 到 DTD", "dart/connectToDtd", {
       uri,
       registerExperimentalHandlers: false,
-    });
+    }, 60_000);
   } catch (error) {
     const detail = redactDtdUrisInText(error instanceof Error ? error.message : String(error));
     throw new Error(

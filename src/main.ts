@@ -363,7 +363,7 @@ class AcodePlugin {
   }
 
   async destroy(): Promise<void> {
-    this.widgetPreview?.dispose();
+    await this.widgetPreview?.dispose();
     this.widgetPreview = null;
     this.stopProjectInspector?.();
     this.stopProjectInspector = null;
@@ -404,5 +404,5 @@ if (window.acode) {
     acodePlugin.baseUrl = baseUrl.endsWith("/") ? baseUrl : `${baseUrl}/`;
     await acodePlugin.init($page, cacheFile, cacheFileUrl);
   }, pluginSettings);
-  acode.setPluginUnmount(plugin.id, () => { void acodePlugin.destroy(); });
+  acode.setPluginUnmount(plugin.id, async () => { await acodePlugin.destroy(); });
 }

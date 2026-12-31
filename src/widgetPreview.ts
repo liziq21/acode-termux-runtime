@@ -561,13 +561,19 @@ export class FlutterWidgetPreview {
     }
   }
 
-  dispose(): void {
+  async dispose(): Promise<void> {
     this.cancelOutputRender();
     this.disposed = true;
     this.themeObserver?.disconnect();
     this.themeObserver = undefined;
-    void this.stop();
-    void disposeSharedWidgetPreviewDtd();
+
+    // Invalidate DTD startup/reconnect immediately, then await both process
+    // cleanups before the owning plugin tears down the shared Dart LSP client.
+    // Fire-and-forget cleanup allowed hot reload to race a replacement DTD
+    // connection against the previous Analysis Server disconnect.
+    const dtdCleanup = disposeSharedWidgetPreviewDtd();
+    await this.stop();
+    await dtdCleanup;
     try { this.apps.remove(SIDEBAR_ID); } catch { /* unloading */ }
   }
 }
