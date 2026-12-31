@@ -77,7 +77,19 @@ async function startDtd(client: DstermClient, cwd: string): Promise<DtdSession> 
         } else if (event.data instanceof ArrayBuffer) {
           buffer += new TextDecoder().decode(event.data);
         } else if (event.data instanceof Blob) {
-          void event.data.text().then(text => { buffer += text; });
+          void event.data.text().then(text => {
+            buffer += text;
+            if (buffer.length > 32_768) buffer = buffer.slice(-16_384);
+            const match = buffer.match(/\\{[^\\r\\n]*"tooling_daemon_details"[^\\r\\n]*\\}/);
+            if (match) {
+              try {
+                const payload = JSON.parse(match[0]) as { tooling_daemon_details?: { uri?: unknown } };
+                finish(undefined, validateDtdUri(payload.tooling_daemon_details?.uri));
+              } catch (error) {
+                finish(error instanceof Error ? error : new Error(String(error)));
+              }
+            }
+          });
         }
         if (buffer.length > 32_768) buffer = buffer.slice(-16_384);
         const match = buffer.match(/\{[^\r\n]*"tooling_daemon_details"[^\r\n]*\}/);
@@ -170,6 +182,9 @@ export async function ensureSharedWidgetPreviewDtd(client: DstermClient, cwd: st
 }
 
 export async function disposeSharedWidgetPreviewDtd(): Promise<void> {
+  if (starting) {
+    try { await starting; } catch { /* failed startup already cleans up its PTY */ }
+  }
   const current = session;
   session = null;
   if (!current) return;
