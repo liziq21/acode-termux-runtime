@@ -22,6 +22,7 @@ type WidgetGuide = {
 const MAX_CACHED_DOCUMENTS = 64;
 const MAX_OUTLINE_NODES = 20000;
 const MAX_GUIDES = 10000;
+const MAX_VISIBLE_GUIDES = 1000;
 const SVG_NS = "http://www.w3.org/2000/svg";
 
 function validPosition(position: any, doc: any): position is LspPosition {
@@ -79,6 +80,11 @@ function extractGuides(doc: any, outline: FlutterOutlineNode): WidgetGuide[] | n
       if (child && typeof child === "object") stack.push(child);
     }
   }
+  // Rendering is viewport-scoped. Sorting once lets each scroll frame jump
+  // directly to the first potentially visible parent instead of resolving DOM
+  // coordinates and creating SVG nodes for every guide in a large file.
+  guides.sort((a, b) => a.start.line - b.start.line ||
+    a.end.line - b.end.line || a.start.character - b.start.character);
   return guides;
 }
 
@@ -191,10 +197,30 @@ export function createTermuxFlutterUiGuidesExtension(options: UiGuidesOptions): 
       this.strokes.replaceChildren();
       if (!width || !height || !this.guides.length) return;
 
-      for (const guide of this.guides) {
-        const startOffset = offsetFromPosition(this.editor.state.doc, guide.start);
-        const endOffset = offsetFromPosition(this.editor.state.doc, guide.end);
-        if (startOffset == null || endOffset == null || guide.end.line <= guide.start.line) continue;
+      const doc = this.editor.state.doc;
+      const viewport = this.editor.viewport ?? { from: 0, to: doc.length };
+      const firstVisibleLine = doc.lineAt(viewport.from).number - 1;
+      const lastVisibleLine = doc.lineAt(viewport.to).number - 1;
+
+      // Guides are sorted by their parent line. Binary-search the viewport's
+      // first line, then build SVG only for guides whose two endpoints are
+      // visible. Off-screen ancestors are intentionally omitted: their
+      // coordinates are unavailable to CodeMirror and they cannot be seen.
+      let low = 0;
+      let high = this.guides.length;
+      while (low < high) {
+        const middle = (low + high) >>> 1;
+        if (this.guides[middle].start.line < firstVisibleLine) low = middle + 1;
+        else high = middle;
+      }
+      let rendered = 0;
+      for (let index = low; index < this.guides.length && rendered < MAX_VISIBLE_GUIDES; index++) {
+        const guide = this.guides[index];
+        if (guide.start.line > lastVisibleLine) break;
+        if (guide.end.line > lastVisibleLine || guide.end.line <= guide.start.line) continue;
+        const startOffset = offsetFromPosition(doc, guide.start);
+        const endOffset = offsetFromPosition(doc, guide.end);
+        if (startOffset == null || endOffset == null) continue;
         const startRect = this.editor.coordsAtPos(startOffset);
         const endRect = this.editor.coordsAtPos(endOffset);
         if (!startRect || !endRect) continue;
@@ -212,6 +238,7 @@ export function createTermuxFlutterUiGuidesExtension(options: UiGuidesOptions): 
         const path = createSvgElement("path") as SVGPathElement;
         path.setAttribute("d", pathData);
         this.strokes.appendChild(path);
+        rendered++;
       }
     }
 
