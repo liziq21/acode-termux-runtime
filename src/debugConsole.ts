@@ -68,21 +68,12 @@ export class DebugConsole {
   private renderedEntries: DebugEntry[] = [];
 
   constructor(private version: string) {
-    try {
-      const saved = localStorage.getItem(STORAGE_KEY);
-      if (saved) {
-        const parsed: unknown = JSON.parse(saved);
-        if (Array.isArray(parsed)) {
-          this.entries = parsed.filter(isDebugEntry)
-            .filter(entry => {
-              if (entry.scope === "lsp-transport" && entry.level !== "warn" && entry.level !== "error" && !entry.message.startsWith("LSP request superseded")) return false;
-              if (entry.scope === "project" && /Workspace classified|Workspace discovery (started|stopped)/.test(entry.message)) return false;
-              return true;
-            })
-            .slice(-MAX_ENTRIES);
-        }
-      }
-    } catch { /* Storage can be unavailable in restricted WebViews. */ }
+    // Debug logs belong to one plugin runtime. Reusing the persisted buffer
+    // across Acode hot reloads mixes records from old and new plugin builds
+    // and makes stale failures look like current startup results.
+    this.entries = [];
+    try { localStorage.removeItem(STORAGE_KEY); }
+    catch { /* Storage can be unavailable in restricted WebViews. */ }
   }
 
   start(): void {
