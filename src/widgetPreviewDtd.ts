@@ -315,10 +315,34 @@ async function connectClientToDtd(
     // Match Flutter CLI's official default. Widget Preview's required LSP
     // handlers are non-experimental; experimental handlers remain disabled.
     assertLifecycleCurrent(generation);
-    await runDtdPreflightRequest(client, "连接 Analysis Server 到 DTD", "dart/connectToDtd", {
-      uri,
-      registerExperimentalHandlers: false,
-    }, 60_000);
+    const connectDeadline = Date.now() + 15_000;
+    let connectAttempt = 0;
+    while (true) {
+      assertLifecycleCurrent(generation);
+      connectAttempt++;
+      try {
+        await runDtdPreflightRequest(client, "连接 Analysis Server 到 DTD", "dart/connectToDtd", {
+          uri,
+          registerExperimentalHandlers: false,
+        }, 60_000);
+        break;
+      } catch (error) {
+        const detail = describeLspError(error);
+        // During Acode hot reload the previous DTD process may still be
+        // closing its WebSocket. Analysis Server correctly rejects a second
+        // connection while its old DTD state is connecting/connected. Retry
+        // only this transient state error; never mask an incompatible SDK or
+        // an actual DTD connection failure.
+        if (!/already connected to dtd/i.test(detail) || Date.now() >= connectDeadline) {
+          throw error;
+        }
+        console.warn("[Widget Preview DTD] Analysis Server is still disconnecting from the previous DTD; retrying", {
+          attempt: connectAttempt,
+          elapsedMs: 15_000 - Math.max(0, connectDeadline - Date.now()),
+        });
+        await sleep(300);
+      }
+    }
   } catch (error) {
     const detail = redactDtdUrisInText(error instanceof Error ? error.message : String(error));
     throw new Error(
