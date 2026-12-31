@@ -11,7 +11,7 @@ type DtdSession = {
 const DART_SERVER_ID = "dart-termux";
 const DTD_START_TIMEOUT_MS = 20_000;
 const LSP_READY_TIMEOUT_MS = 25_000;
-const LSP_LIFECYCLE_POLL_MS = 750;
+const LSP_LIFECYCLE_POLL_MS = 2000;
 
 type ActiveDartClient = {
   connected?: boolean;
