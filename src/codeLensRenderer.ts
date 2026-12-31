@@ -189,7 +189,6 @@ export function createTermuxCodeLensExtension(options: CodeLensOptions): any {
       destroyed = false;
       requestInFlight = false;
       refreshAfterRequest = false;
-      lastClient: any = null;
       unsubscribeOutline: (() => void) | null = null;
       mainOutlineWait: AbortController | null = null;
       testOutlineWait: AbortController | null = null;
@@ -413,7 +412,6 @@ export function createTermuxCodeLensExtension(options: CodeLensOptions): any {
           // as soon as the LSP response is ready instead of holding it behind
           // the Outline wait (which may take up to ten seconds).
           if (items.length) applyDecorations(items);
-          this.lastClient = client;
 
           const outline = await this.waitForOutline(
             uri, snapshotDoc, requestId, snapshotRevision, false, this.mainOutlineWait.signal,
