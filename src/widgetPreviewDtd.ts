@@ -72,6 +72,11 @@ function handleDtdProcessEvent(target: DtdSession, raw: string): void {
   }
 }
 
+function isDtdManagedProcessGone(error: unknown): boolean {
+  const message = error instanceof Error ? error.message : String(error);
+  return /(?:HTTP\\s+404\\b|process_not_found|managed process.*not found|process.*does not exist)/i.test(message);
+}
+
 async function reconnectDtdProcessStream(target: DtdSession, closedSocket: WebSocket): Promise<void> {
   if (dtdStreamReconnect) return dtdStreamReconnect;
   const generation = lifecycleGeneration;
@@ -105,6 +110,21 @@ async function reconnectDtdProcessStream(target: DtdSession, closedSocket: WebSo
         return;
       } catch (error) {
         try { candidate?.close(); } catch { /* already closed */ }
+
+        // Managed Process IDs belong to one DSTerm daemon lifetime. A 404
+        // after daemon restart is definitive: this DTD process no longer
+        // exists and its stale session must not be reused by future previews.
+        if (isDtdManagedProcessGone(error)) {
+          target.exited = true;
+          console.warn("[Termux Runtime] DSTerm no longer owns the DTD process; the daemon may have restarted", {
+            processId: target.processId,
+            lastEventSeq: target.lastSeq,
+            error: error instanceof Error ? error.message : String(error),
+          });
+          try { closedSocket.close(1000, "dtd-process-session-lost"); } catch { /* already closed */ }
+          return;
+        }
+
         attempt++;
         if (!lastWarningAt || Date.now() - lastWarningAt >= 30000) {
           console.warn("[Termux Runtime] DTD output stream is still unavailable; retaining the managed daemon", {
@@ -129,7 +149,16 @@ async function reconnectDtdProcessStream(target: DtdSession, closedSocket: WebSo
               });
               return;
             }
-          } catch {
+          } catch (statusError) {
+            if (isDtdManagedProcessGone(statusError)) {
+              target.exited = true;
+              console.warn("[Termux Runtime] DSTerm confirms that the DTD process session was lost", {
+                processId: target.processId,
+                error: statusError instanceof Error ? statusError.message : String(statusError),
+              });
+              try { closedSocket.close(1000, "dtd-process-session-lost"); } catch { /* already closed */ }
+              return;
+            }
             // Unknown process state is not an exit signal.
           }
         }
