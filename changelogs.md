@@ -1,3 +1,6 @@
+## 0.1.223
+- Stop retaining locally handled workspace/applyEdit request IDs in the generic server-response tracker; cap outstanding server-request diagnostic bookkeeping at 256 entries when a peer fails to respond.
+
 ## 0.1.222
 - Use fish-compatible quoting for Flutter Widget Preview and Dart Tooling Daemon startup commands sent through the interactive Termux PTY; avoid POSIX quote escapes that fish parses differently.
 
