@@ -207,6 +207,15 @@ export function createDstermLspTransport(
       return;
     }
     let rpc = parseJsonRpc(message);
+    // Acode may cancel a request while Analysis Server is still busy. Remove
+    // it from diagnostics immediately so abandoned requests do not inflate
+    // pending counts or make later health reports misleading.
+    if (rpc?.method === "$/cancelRequest") {
+      const cancelledId = rpc.params?.id;
+      if (typeof cancelledId === "string" || typeof cancelledId === "number") {
+        pendingClientRequests.delete(JSON.stringify(cancelledId));
+      }
+    }
     if (rpc && !rpc.method &&
         (typeof rpc.id === "string" || typeof rpc.id === "number")) {
       const requestKey = JSON.stringify(rpc.id);
@@ -214,13 +223,20 @@ export function createDstermLspTransport(
       const requestMethod = requestInfo?.method;
       if (requestInfo) {
         pendingClientRequests.delete(requestKey);
-        console.info("[DSTerm LSP] Analysis Server response received", {
-          sessionId: activeSession.id,
-          method: requestInfo.method,
-          elapsedMs: Math.round(performance.now() - requestInfo.startedAt),
-          failed: !!rpc.error,
-          errorCode: rpc.error?.code ?? null,
-        });
+        const responseElapsedMs = Math.round(performance.now() - requestInfo.startedAt);
+        // Successful completion/hover/semantic-token responses are extremely
+        // frequent. Logging every response adds WebView rendering and storage
+        // work to the same UI thread that hosts Acode's editor.
+        if (rpc.error || responseElapsedMs >= 1500) {
+          const log = rpc.error ? console.warn : console.debug;
+          log.call(console, "[DSTerm LSP] Analysis Server slow/error response", {
+            sessionId: activeSession.id,
+            method: requestInfo.method,
+            elapsedMs: responseElapsedMs,
+            failed: !!rpc.error,
+            errorCode: rpc.error?.code ?? null,
+          });
+        }
         if (!rpc.error && typeof requestInfo.method === "string" && handlers?.mapServerResponse &&
             Object.prototype.hasOwnProperty.call(rpc, "result")) {
           try {
