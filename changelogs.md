@@ -1,3 +1,11 @@
+## 0.1.200
+
+- Match Dart-Code's LSP Running barrier using the documented `dart/workspace/analysis/complete` request before connecting Analysis Server to DTD.
+- Preflight the exact Flutter Widget Preview LSP workspace method so unsupported or mismatched Analysis Server SDKs fail with an actionable error instead of timing out in Flutter CLI.
+- Reconnect replacement Acode Dart LSP clients to the shared DTD while the preview DTD is active, using Acode's public active-client API.
+- Resolve the Flutter SDK from the project's `.dart_tool/package_config.json`; launch both Analysis Server and Flutter Widget Preview with that project's bundled Dart/Flutter SDK when available.
+- Verify the resolved Flutter Dart executable through DSTerm before starting the Analysis Server.
+
 ## 0.1.199
 
 - Fix the ANSI CSI intermediate-byte range so the scrollable log renderer passes TypeScript parsing.
