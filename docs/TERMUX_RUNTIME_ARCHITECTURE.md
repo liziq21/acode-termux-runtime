@@ -83,7 +83,7 @@ The preview is hosted in an Acode Sidebar Apps iframe and starts lazily when the
 
 Widget Preview follows Dart-Code's process ownership boundary: DTD is started as an independent managed process and its URI is handed to Flutter through `--dtd-url`. Dart-Code's Analyzer connects the Analysis Server to DTD on each LanguageClient Running transition; Flutter CLI waits for the DTD `Lsp/initialized` event and then owns preview discovery and the web server. Acode plugins do not receive the equivalent LanguageClient state-change callback, so this port connects the already initialized Acode Dart ClientState immediately before launching Flutter.
 
-A Termux-specific readiness barrier runs before Flutter CLI startup. It obtains Acode's initialized `dart-termux` ClientState through `clientManager.getActiveClients()` and awaits `dart/workspace/analysis/complete`. This avoids overlapping Flutter CLI's fixed 30-second DTD LSP-service registration window with the potentially much longer initial analysis of a large workspace. DTD startup and the analysis barrier run concurrently. Acode's `startupTimeout` is set to 180 seconds for initial analysis; after the one-time barrier settles, the client timeout is restored to 30 seconds for ordinary editor requests.
+A Termux-specific readiness barrier runs before Flutter CLI startup. It obtains Acode's initialized `dart-termux` ClientState through `clientManager.getActiveClients()` and awaits `dart/workspace/analysis/complete`. This avoids overlapping Flutter CLI's fixed 30-second DTD LSP-service registration window with the potentially much longer initial analysis of a large workspace. DTD startup and the analysis barrier run concurrently. The Acode LSP client's `timeout` is temporarily raised to 180 seconds for this one-time initial-analysis request, then restored to 30 seconds for ordinary editor requests.
 
 ## Widget Preview DTD registration and LSP reuse — 0.1.203
 
@@ -95,7 +95,7 @@ The plugin owns one shared DTD process for its lifetime, matching Dart-Code's ex
 
 ## DTD credential handling — 0.1.204
 
-DTD WebSocket URIs can contain an authentication code in their query string. The plugin retains the full URI only in memory for the DTD and Flutter CLI connections, but diagnostics must log only the loopback origin and redact full DTD URIs from error text. DTD's `registerService` protocol also permits only one client to own a service name such as `Lsp` at a time; reconnecting replacement Analysis Servers to one DTD therefore requires care around the previous connection's teardown. This is a protocol-level lifecycle risk to monitor, not proof that a particular timeout was caused by a registration collision.
+DTD WebSocket URIs can contain an authentication code in their query string. The plugin retains the full URI only in memory for the DTD and Flutter CLI connections, but diagnostics must log only the loopback origin and redact full DTD URIs from error text. Project-specific Dart executable paths are also omitted from DTD reuse diagnostics. DTD's `registerService` protocol also permits only one client to own a service name such as `Lsp` at a time; reconnecting replacement Analysis Servers to one DTD therefore requires care around the previous connection's teardown. This is a protocol-level lifecycle risk to monitor, not proof that a particular timeout was caused by a registration collision.
 
 ## Project-local SDK fallback before pub get — 0.1.205
 
