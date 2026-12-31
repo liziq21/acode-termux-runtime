@@ -47,8 +47,8 @@ function validateDtdUri(raw: unknown): string {
 
 async function startDtd(client: DstermClient, cwd: string, dartCommand: string | null): Promise<DtdSession> {
   if (dartCommand !== null) {
-    if (!dartCommand.startsWith("/") || dartCommand.includes("\\0") ||
-        dartCommand.includes("\\n") || dartCommand.includes("\\r")) {
+    if (!dartCommand.startsWith("/") || dartCommand.includes("\0") ||
+        dartCommand.includes("\n") || dartCommand.includes("\r")) {
       throw new Error("DTD Dart executable 必须是有效的绝对 Termux 路径。");
     }
     if (!await client.isExecutable(dartCommand)) {
@@ -56,7 +56,7 @@ async function startDtd(client: DstermClient, cwd: string, dartCommand: string |
     }
   }
   const dtdCommand = dartCommand
-    ? "'" + dartCommand.replace(/'/g, "'\\\\''") + "' tooling-daemon --machine"
+    ? "'" + dartCommand.replace(/'/g, "'\\''") + "' tooling-daemon --machine"
     : "dart tooling-daemon --machine";
   console.info("[Termux Runtime] Starting DTD through DSTerm PTY", {
     dartCommand: dartCommand ?? "PATH:dart",
@@ -95,7 +95,7 @@ async function startDtd(client: DstermClient, cwd: string, dartCommand: string |
           try { control = JSON.parse(event.data) as Record<string, unknown>; } catch { /* terminal text */ }
           if (control?.type === "command_exit" && !commandSent) {
             commandSent = true;
-            socket!.send(new TextEncoder().encode("dart tooling-daemon --machine\r"));
+            socket!.send(new TextEncoder().encode(dtdCommand + "\r"));
             return;
           }
           if (control?.type === "exit") {
