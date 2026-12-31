@@ -16,6 +16,47 @@ type SidebarAppsApi = {
 const SIDEBAR_ID = "termux-widget-preview";
 const START_TIMEOUT_MS = 90_000;
 
+function describeStartupError(error: unknown): { message: string; details: string } {
+  if (error instanceof Error) {
+    const own: Record<string, unknown> = {};
+    for (const key of Object.getOwnPropertyNames(error)) {
+      if (key === "stack" || key === "message" || key === "name") continue;
+      try { own[key] = (error as unknown as Record<string, unknown>)[key]; } catch { /* inaccessible property */ }
+    }
+    let details = "";
+    try { details = Object.keys(own).length ? JSON.stringify(own) : ""; } catch { details = "[unserializable Error properties]"; }
+    return { message: error.message || error.name || "Unknown Error", details: details.slice(0, 8000) };
+  }
+
+  if (typeof error === "string") return { message: error || "Unknown error", details: "" };
+  if (error === null || error === undefined) return { message: String(error), details: "" };
+
+  const value = error as Record<string, unknown>;
+  const message = typeof value.message === "string" ? value.message :
+    typeof value.error === "string" ? value.error : "Widget Preview startup failed with a non-Error value";
+  const seen = new WeakSet<object>();
+  let details: string;
+  try {
+    details = JSON.stringify(error, (_key, item: unknown) => {
+      if (typeof item === "bigint") return item.toString() + "n";
+      if (item && typeof item === "object") {
+        if (seen.has(item)) return "[Circular]";
+        seen.add(item);
+      }
+      return item;
+    }) ?? String(error);
+  } catch {
+    try { details = Object.getOwnPropertyNames(value).reduce((result, key) => {
+      try { result[key] = value[key]; } catch { result[key] = "[unreadable]"; }
+      return result;
+    }, {} as Record<string, unknown>) as unknown as string; } catch { details = Object.prototype.toString.call(error); }
+    if (typeof details !== "string") {
+      try { details = JSON.stringify(details); } catch { details = "[unserializable error object]"; }
+    }
+  }
+  return { message, details: details.slice(0, 8000) };
+}
+
 type PreviewNotification = { event?: unknown; params?: Record<string, unknown> };
 
 export type WidgetPreviewIntegrationOptions = { dtdUrl?: string; devToolsServerUri?: string; flutterCommand?: string; startStrategy?: "startLazily" | "startEagerly"; connectToDtd?: (uri: string) => Promise<void> };
@@ -320,6 +361,7 @@ export class FlutterWidgetPreview {
     this.setStatus("正在连接 Termux 并启动 Flutter Widget Preview…");
     const client = new DstermClient(options);
     this.client = client;
+    let startupStage = "resolve Flutter project";
 
     try {
       // Match Dart-Code: launch from the active Flutter project's Pub Workspace
@@ -342,6 +384,7 @@ export class FlutterWidgetPreview {
       // Match Dart-Code: Acode's LSP client connects Analysis Server to the
       // editor-owned DTD. Flutter CLI cannot issue that LSP request; it only
       // waits for DTD's Lsp/initialized event before querying widget previews.
+      startupStage = "start DTD and wait for initial Dart workspace analysis";
       const prerequisitesStartedAt = Date.now();
       this.setStatus("正在等待 Dart Analysis Server 完成首次分析；DTD 正在并行启动…");
       const [dtdUrl] = await Promise.all([
@@ -356,20 +399,25 @@ export class FlutterWidgetPreview {
         dtdSource: configuredDtdUrl ? "configured" : "managed-process",
       });
       if (!integrationOptions.connectToDtd) throw new Error("Acode Dart LSP to DTD connector is unavailable; refusing to launch Flutter before Lsp service registration.");
+      startupStage = "connect Dart Analysis Server to DTD (dart/connectToDtd)";
       await integrationOptions.connectToDtd(dtdUrl);
       if (this.disposed || generation !== this.generation) return;
       const flutterCommand = project.flutterSdk
         ? project.flutterSdk.replace(/\/$/, "") + "/bin/flutter"
         : integrationOptions.flutterCommand;
+      startupStage = "validate Flutter command and DSTerm managed-process capability";
       const spec = buildStartCommand({ ...integrationOptions, dtdUrl, flutterCommand });
       await client.assertCompatible(["managed-process"]);
       const processId = "acode-widget-preview-" + Date.now().toString(36) + "-" + Math.random().toString(36).slice(2, 8);
       if (spec.command.startsWith("/") && !await client.isExecutable(spec.command)) {
         throw new Error("Flutter executable 不存在或不在允许的 Termux 路径中：" + spec.command);
       }
+      startupStage = "start Flutter Widget Preview managed process";
+      this.logger.info("widget-preview", "launching Flutter Widget Preview CLI", { command: spec.command, args: spec.args, cwd, generation });
       const process = await client.startManagedProcess(processId, spec.command, spec.args, cwd, { TERM: "dumb" });
       this.managedProcessId = process.id;
       if (this.disposed || generation !== this.generation) { await client.killManagedProcess(process.id).catch(() => undefined); return; }
+      startupStage = "connect Flutter process output stream";
       const socket = await client.createManagedProcessSocket(process.id, 0);
       this.socket = socket;
       await new Promise<void>((resolve, reject) => {
@@ -381,6 +429,7 @@ export class FlutterWidgetPreview {
       });
       if (this.disposed || generation !== this.generation) { try { socket.close(1000, "stale-preview-start"); } catch {} await client.killManagedProcess(process.id).catch(() => undefined); return; }
       this.attachSocketListeners(socket, generation);
+      startupStage = "wait for widget_preview.started notification";
       this.startupTimer = setTimeout(() => {
         if (this.previewStarted) return;
         const details = this.outputTail.trim().slice(-4000);
@@ -388,7 +437,15 @@ export class FlutterWidgetPreview {
       }, START_TIMEOUT_MS);
       this.logger.info("widget-preview", "started managed Flutter Widget Preview process", { cwd, projectPath: project.projectPath, activePath, pid: process.pid, processId });
     } catch (error) {
-      this.fail(error instanceof Error ? error : new Error(String(error)), generation);
+      const diagnostic = describeStartupError(error);
+      this.logger.error("widget-preview", "Flutter Widget Preview startup stage failed", {
+        stage: startupStage,
+        generation,
+        errorMessage: diagnostic.message,
+        errorDetails: diagnostic.details || undefined,
+        errorType: error === null ? "null" : typeof error,
+      });
+      this.fail(new Error("[" + startupStage + "] " + diagnostic.message), generation);
     }
   }
 
