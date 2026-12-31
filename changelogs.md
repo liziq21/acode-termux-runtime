@@ -1,3 +1,8 @@
+## 0.1.202
+
+- Start the managed Widget Preview DTD with the active Flutter project's bundled Dart executable when available, using DSTerm's PTY rather than the global Termux PATH Dart.
+- Verify the project Dart executable through DSTerm before launching DTD; keep the selected executable with the shared DTD session and recreate the session when the active project SDK changes.
+
 ## 0.1.201
 
 - Publish the active preview project only after its project-specific Flutter SDK discovery finishes, preventing startup with a fallback Flutter executable while SDK resolution is still pending.
