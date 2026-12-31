@@ -15,7 +15,7 @@ type FileSystem = (url: string) => Promise<{
  */
 export async function readWorkspacePackageConfig(
   fs: FileSystem,
-  workspaceRoot: ClassifiedProject,
+  workspaceRoot: Pick<ClassifiedProject, "uri" | "path">,
 ): Promise<{ uri: string; config: any } | null> {
   try {
     const rootEntries = await (await fs(workspaceRoot.uri)).lsDir?.();
