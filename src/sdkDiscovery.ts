@@ -62,8 +62,22 @@ export async function discoverProjectSdks(
     if (fromPackages) flutterCandidates.push(fromPackages);
   }
 
+  const packageConfigSdk = packageConfig
+    ? resolveFlutterSdkRootFromPackageConfig(packageConfig.config, packageConfig.uri)
+    : null;
+  if (packageConfigSdk) {
+    // package_config can legitimately point outside the selected SAF tree
+    // (for example /data/data/com.termux/files/usr/opt/flutter). Acode's SAF
+    // filesystem cannot stat that path; the Termux runtime performs the
+    // authoritative realpath + executable checks before launching it.
+    flutterCandidates.unshift(packageConfigSdk);
+  }
+
   const uniqueFlutterCandidates = [...new Set(flutterCandidates.map(normalizePath))];
   const flutterChecks = await Promise.all(uniqueFlutterCandidates.map(async candidate => {
+    if (packageConfigSdk && normalizePath(candidate) === normalizePath(packageConfigSdk)) {
+      return candidate;
+    }
     const [hasFlutterExecutable, hasEmbeddedDart] = await Promise.all([
       exists(fs, workspaceRoot, join(candidate, "bin/flutter")),
       exists(fs, workspaceRoot, join(candidate, "bin/cache/dart-sdk/bin/dart")),
@@ -82,7 +96,9 @@ export async function discoverProjectSdks(
   const validDart = dartChecks.filter((candidate): candidate is string => candidate !== null);
 
   const details: string[] = [];
-  if (flutterSdk) details.push(`Flutter SDK：项目内发现并验证 ${flutterSdk}`);
+  if (flutterSdk) details.push(packageConfigSdk && normalizePath(flutterSdk) === normalizePath(packageConfigSdk)
+    ? `Flutter SDK：从 package_config.json 解析 ${flutterSdk}；启动前由 Termux 校验可执行文件`
+    : `Flutter SDK：项目内发现并验证 ${flutterSdk}`);
   else if (project.kind === "flutter") details.push("Flutter SDK：项目内候选路径未找到有效 SDK；尚未检查 Termux PATH。");
   if (validDart[0]) details.push(`Dart SDK：项目内发现并验证 ${validDart[0]}`);
   else details.push("Dart SDK：项目内未找到独立 SDK；尚未检查 Termux PATH。");
