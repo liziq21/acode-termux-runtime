@@ -558,6 +558,17 @@ export class FlutterWidgetPreview {
       this.fail(new Error("Flutter Widget Preview 进程已退出（exit=" + (exit?.exit_code ?? "unknown") + "）。"), generation);
     }
   }
+  /**
+   * A DSTerm restart destroys its in-memory Managed Process registry. Unlike a
+   * transient transport failure, HTTP 404/process_not_found is authoritative:
+   * the old Flutter process can no longer exist in this daemon instance and
+   * retrying its output ticket forever cannot recover it.
+   */
+  private isManagedProcessGone(error: unknown): boolean {
+    const message = error instanceof Error ? error.message : String(error);
+    return /(?:HTTP\\s+404\\b|process_not_found|managed process.*not found|process.*does not exist)/i.test(message);
+  }
+
   private async reconnectProcessSocket(closedSocket: WebSocket, generation: number): Promise<void> {
     if (this.reconnectingSocket) return this.reconnectingSocket;
     const task = (async () => {
@@ -620,6 +631,21 @@ export class FlutterWidgetPreview {
         } catch (error) {
           lastError = error instanceof Error ? error : new Error(String(error));
           try { candidate?.close(); } catch { /* already closed */ }
+
+          // A daemon restart clears its process registry. The process ID is
+          // scoped to that daemon lifetime, so this is a terminal lifecycle
+          // transition, not a reconnectable WebSocket outage. Release the
+          // stale session and let the user start a fresh Flutter process.
+          if (this.isManagedProcessGone(lastError)) {
+            this.logger.warn("widget-preview", "DSTerm no longer owns the Flutter Widget Preview process; the daemon may have restarted", {
+              processId: id,
+              lastEventSeq: this.lastEventSeq,
+              error: lastError.message,
+            });
+            this.fail(new Error("DSTerm 已重启或 Flutter Widget Preview 进程已不存在。旧进程的输出会话无法恢复，请重新启动预览。"), generation);
+            return;
+          }
+
           attempt++;
 
           // Do not flood the debug console during a prolonged local-daemon
@@ -641,7 +667,15 @@ export class FlutterWidgetPreview {
                 this.fail(new Error("Flutter Widget Preview 进程已退出（exit=" + (status.exit?.exit_code ?? "unknown") + "）。"), generation);
                 return;
               }
-            } catch {
+            } catch (statusError) {
+              if (this.isManagedProcessGone(statusError)) {
+                this.logger.warn("widget-preview", "DSTerm confirms that the Flutter Widget Preview process session was lost", {
+                  processId: id,
+                  error: statusError instanceof Error ? statusError.message : String(statusError),
+                });
+                this.fail(new Error("DSTerm 已重启或 Flutter Widget Preview 进程已不存在。请重新启动预览。"), generation);
+                return;
+              }
               // Status lookup can fail for the same transient reason as ticket
               // creation. Unknown is not equivalent to exited.
             }
