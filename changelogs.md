@@ -1,4 +1,6 @@
 ## 0.1.224
+- Let Flutter Widget Preview CLI own the Analysis Server `dart/connectToDtd` handshake; the plugin now only starts/reuses the DTD process and passes its URI to Flutter, preventing duplicate DTD connections.
+- Clear persisted debug-console entries when a new plugin runtime starts so logs from an earlier plugin load are not presented as current-session output.
 - Reject dot-segment traversal in Termux LSP/PTY working directories and executable paths.
 - Resolve SDK executable symlinks and accept only binaries whose canonical paths remain under Termux HOME or PREFIX, preventing project SDK metadata from redirecting executable checks outside the Termux runtime.
 
