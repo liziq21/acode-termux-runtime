@@ -115,6 +115,10 @@ export class WidgetPreviewBesideView {
     this.observer.observe(document.body, { childList: true, subtree: true });
   }
 
+  update(url: string): void {
+    if (this.pane?.element.isConnected) this.setUrl(url);
+  }
+
   clear(): void {
     if (this.frame && this.frame.src !== "about:blank") this.frame.src = "about:blank";
   }
