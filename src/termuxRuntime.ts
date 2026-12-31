@@ -1457,7 +1457,7 @@ export async function restartTermuxDartLspWhenReady(
   }
 
   if (generation !== startupRestartGeneration) return false;
-  throw new Error(`Timed out after ${timeoutMs}ms waiting for Acode to finish restoring the active Dart editor.`);
+  throw new Error(`Timed out after ${timeoutMs}ms waiting for Acode to finish restoring the active Dart editor. Last observed state: ${lastState || "no editor state available"}`);
 }
 
 /** Cancel a pending startup recovery when the plugin is unloaded. */
