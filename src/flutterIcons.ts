@@ -422,6 +422,12 @@ function makeExtension(): any {
     const widgets = refs.map(ref => cm.Decoration.widget({
       side: 1,
       widget: new class extends (cm as any).WidgetType {
+        // A touch tooltip owns a document-level pointer listener. CodeMirror
+        // can discard this widget while the tooltip is open (file switch,
+        // decoration refresh, or editor teardown), so release that listener
+        // and the detached tooltip when the widget is destroyed.
+        private cleanupTooltip: (() => void) | null = null;
+
         toDOM(): HTMLElement {
           const span = document.createElement("span");
           span.className = "tr-flutter-icon tr-flutter-icon--" + ref.kind.toLowerCase();
@@ -517,7 +523,12 @@ function makeExtension(): any {
             else showTooltip(pointerEvent, true);
           });
           span.addEventListener("blur", hideTooltip);
+          this.cleanupTooltip = hideTooltip;
           return span;
+        }
+        destroy(): void {
+          this.cleanupTooltip?.();
+          this.cleanupTooltip = null;
         }
         toCanvas(view: any): any {
           // Canvas View cannot preserve the DOM widget's font-family. Draw the
