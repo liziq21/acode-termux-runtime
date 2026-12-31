@@ -196,6 +196,9 @@ export async function ensureSharedWidgetPreviewDtd(
 
 export async function disposeSharedWidgetPreviewDtd(): Promise<void> {
   lifecycleGeneration++;
+  // Detach the old stream-reconnect gate immediately; its task observes the
+  // generation change and exits, while a replacement DTD may reconnect itself.
+  dtdStreamReconnect = null;
   if (starting) {
     try { await starting; } catch { /* failed startup already cleans up its process */ }
   }
