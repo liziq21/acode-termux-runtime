@@ -1478,12 +1478,33 @@ export async function connectTermuxDartLspToDtd(lsp: LspApi, dtdUri: string): Pr
   // Acode wraps @acode.app/lsp-client and exposes request(), not VS Code's
   // sendRequest(). This is the same public method used by the plugin's
   // dart/workspace/analysis/complete readiness barrier.
-  await client.request("dart/connectToDtd", {
-    uri: dtdUri,
-    registerExperimentalHandlers: false,
-  });
+  try {
+    await client.request("dart/connectToDtd", {
+      uri: dtdUri,
+      registerExperimentalHandlers: false,
+    });
+  } catch (error) {
+    // Analysis Server may already have been attached to this editor's DTD by
+    // Acode/Dart startup before Widget Preview reaches its readiness barrier.
+    // The server's dedicated -32015 response is the only safe duplicate-
+    // connection signal; do not suppress unrelated request failures.
+    const value = error && typeof error === "object"
+      ? error as Record<string, unknown>
+      : null;
+    const code = value?.code;
+    const message = typeof value?.message === "string"
+      ? value.message
+      : error instanceof Error ? error.message : "";
+    if (code !== -32015 || message !== "Server is already connected to DTD") {
+      throw error;
+    }
+    console.info("[Termux Runtime] Reusing the Dart Analysis Server's existing DTD connection", {
+      serverId: state.server?.id ?? DART_SERVER_ID,
+      dstermSessionId: state.transport?.getDstermSessionId?.() ?? state.transport?.dstermSessionId ?? null,
+    });
+  }
   connectedDtdByClient.set(client, dtdUri);
-  console.info("[Termux Runtime] Connected Dart Analysis Server to Widget Preview DTD", {
+  console.info("[Termux Runtime] Dart Analysis Server is ready for Widget Preview DTD", {
     serverId: state.server?.id ?? DART_SERVER_ID,
     dstermSessionId: state.transport?.getDstermSessionId?.() ?? state.transport?.dstermSessionId ?? null,
   });
