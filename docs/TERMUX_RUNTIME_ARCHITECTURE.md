@@ -90,3 +90,7 @@ The plugin updates the document URI used by its LSP lifecycle monitor when the a
 ## DTD credential handling — 0.1.204
 
 DTD WebSocket URIs can contain an authentication code in their query string. The plugin retains the full URI only in memory for the DTD and Flutter CLI connections, but diagnostics must log only the loopback origin and redact full DTD URIs from error text. DTD's `registerService` protocol also permits only one client to own a service name such as `Lsp` at a time; reconnecting replacement Analysis Servers to one DTD therefore requires care around the previous connection's teardown. This is a protocol-level lifecycle risk to monitor, not proof that a particular timeout was caused by a registration collision.
+
+## Project-local SDK fallback before pub get — 0.1.205
+
+Analysis Server SDK selection no longer depends exclusively on `.dart_tool/package_config.json`. When that file is missing or does not yet identify a Flutter package, the Runtime Provider walks upward from the active document to the Termux workspace root and checks `.fvm/flutter_sdk`, `.flutter`, `vendor/flutter`, and the project/workspace roots. A candidate is accepted only when DSTerm confirms both `bin/flutter` and `bin/cache/dart-sdk/bin/dart` are executable. This mirrors the project inspector's local SDK candidates and prevents Widget Preview from using a project-local SDK while the Analysis Server silently uses an unrelated global Dart executable.
