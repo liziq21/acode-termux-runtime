@@ -225,7 +225,6 @@ export function createTermuxCodeLensExtension(options: CodeLensOptions): any {
           this.mainOutlineWait = null;
           this.testOutlineWait = null;
           this.decorations = Decoration.none;
-          this.lastClient = null;
           this.schedule(0);
         } else if (update.docChanged) {
           // publishOutline carries no document version. Invalidate before
