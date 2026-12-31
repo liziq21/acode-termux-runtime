@@ -143,10 +143,20 @@ async function connectLspToDtd(uri: string): Promise<void> {
  * Acode's already-running Dart Analysis Server to it. It never launches an
  * Analysis Server or a second LSP client.
  */
+export async function connectExistingDartLspToDtd(uri: string): Promise<void> {
+  await connectLspToDtd(validateDtdUri(uri));
+}
+
 export async function ensureSharedWidgetPreviewDtd(client: DstermClient, cwd: string): Promise<string> {
   if (session && session.socket.readyState === WebSocket.OPEN) {
     await connectLspToDtd(session.uri);
     return session.uri;
+  }
+  if (session) {
+    const stale = session;
+    session = null;
+    try { stale.socket.close(); } catch { /* already closed */ }
+    await stale.client.terminateTerminal(stale.pid).catch(() => undefined);
   }
   if (!starting) {
     starting = startDtd(client, cwd).then(value => {
