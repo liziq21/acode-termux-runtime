@@ -317,7 +317,15 @@ export class FlutterWidgetPreview {
         }
       });
       this.startupTimer = setTimeout(() => {
-        if (!this.previewStarted) this.fail(new Error("等待 Flutter Widget Preview 启动超过 90 秒。"), generation);
+        if (this.previewStarted) return;
+        const phase = this.commandSent
+          ? "Flutter 命令已发送，但 Flutter CLI 未报告 widget_preview.started。"
+          : "Termux Shell 尚未报告首个 command_exit，Flutter 启动命令可能尚未执行。";
+        const terminalOutput = this.outputTail.replace(/\x1b\[[0-?]*[ -/]*[@-~]/g, "").trim().slice(-4000);
+        const details = terminalOutput
+          ? "\n最近终端输出：\n" + terminalOutput
+          : "\nTermux 没有返回可读取的终端输出。";
+        this.fail(new Error("等待 Flutter Widget Preview 启动超过 90 秒。\n" + phase + details), generation);
       }, START_TIMEOUT_MS);
       this.logger.info("widget-preview", "started preview PTY", { cwd, projectPath: project.projectPath, activePath, pid });
     } catch (error) {
