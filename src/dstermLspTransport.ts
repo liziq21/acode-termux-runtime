@@ -321,9 +321,8 @@ export function createDstermLspTransport(
       const documentChangeCount = Array.isArray(edit?.documentChanges)
         ? edit.documentChanges.length
         : 0;
-      pendingServerRequests.set(requestKey, {
-        startedAt: performance.now(),
-      });
+      // This request is handled locally and answered directly; it never
+      // reaches the generic server-request response tracker below.
       console.info("[Termux Runtime] Handling workspace edit in the active Acode document", {
         sessionId: activeSession.id,
         requestId,
