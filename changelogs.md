@@ -1,3 +1,6 @@
+## 0.1.214
+- Semantic Tokens: concurrent editor views for the same Dart LSP client and document now share one in-flight full-token request; completed results are not cached, so subsequent document updates still fetch fresh semantic data.
+
 ## 0.1.213
 
 - Coalesce concurrent Flutter icon metadata loads and SAF document-URI directory walks, preventing duplicate filesystem traversal and font/metadata loading during overlapping editor refreshes.
