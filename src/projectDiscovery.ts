@@ -38,6 +38,12 @@ function normalizePath(path: string): string {
   }
   return "/" + parts.join("/");
 }
+function isWithinPath(path: string, parent: string): boolean {
+  const normalizedPath = normalizePath(path);
+  const normalizedParent = normalizePath(parent);
+  return normalizedPath === normalizedParent ||
+    normalizedPath.startsWith(normalizedParent.replace(/\/$/, "") + "/");
+}
 function dirname(path: string): string {
   const normalized = normalizePath(path);
   const index = normalized.lastIndexOf("/");
@@ -142,20 +148,26 @@ export function getEntryName(entry:FsEntry):string|null {
 function findEntry(entries:FsEntry[],name:string):FsEntry|undefined {
   return entries.find(entry=>getEntryName(entry)?.toLowerCase()===name.toLowerCase());
 }
-async function hasFlutterSdkMarkers(fs:FileSystem,entries:FsEntry[]):Promise<boolean>{
+async function hasFlutterSdkMarkers(fs:FileSystem,rootPath:string,entries:FsEntry[]):Promise<boolean>{
+  const expectedBinPath=normalizePath(rootPath+"/bin");
   const bin=findEntry(entries,"bin");
   const binUrl=bin&&isDirectoryEntry(bin)?getEntryUrl(bin):null;
-  if(!binUrl)return false;
+  // Directory-entry URLs are provider-controlled metadata. Never follow a
+  // sibling entry whose advertised URL resolves outside the directory being
+  // inspected (or points at a different child with a forged display name).
+  if(!binUrl||getTermuxPathForUri(binUrl)!==expectedBinPath)return false;
   try{
     const binEntries=await(await fs(binUrl)).lsDir?.()??[];
     const flutter=findEntry(binEntries,"flutter");
     const cache=findEntry(binEntries,"cache");
-    if(!flutter||!isFileEntry(flutter)||!cache||!isDirectoryEntry(cache))return false;
-    const cacheUrl=getEntryUrl(cache);
-    if(!cacheUrl)return false;
+    const flutterUrl=flutter&&isFileEntry(flutter)?getEntryUrl(flutter):null;
+    const cacheUrl=cache&&isDirectoryEntry(cache)?getEntryUrl(cache):null;
+    if(!flutterUrl||getTermuxPathForUri(flutterUrl)!==normalizePath(expectedBinPath+"/flutter")||
+        !cacheUrl||getTermuxPathForUri(cacheUrl)!==normalizePath(expectedBinPath+"/cache"))return false;
     const cacheEntries=await(await fs(cacheUrl)).lsDir?.()??[];
     const dartSdk=findEntry(cacheEntries,"dart-sdk");
-    return !!dartSdk&&isDirectoryEntry(dartSdk);
+    const dartSdkUrl=dartSdk&&isDirectoryEntry(dartSdk)?getEntryUrl(dartSdk):null;
+    return !!dartSdkUrl&&getTermuxPathForUri(dartSdkUrl)===normalizePath(expectedBinPath+"/cache/dart-sdk");
   }catch{return false;}
 }
 export function isDirectoryEntry(entry:FsEntry):boolean {
@@ -180,7 +192,7 @@ export async function discoverProjects(
   const roots=getAccessibleTermuxRoots(activeUri,addedFolders);
   // Use the exact child URLs returned by Acode for file metadata reads. Do not
   // synthesize sibling document URIs from a SAF tree URI.
-  const queue=roots.map(root=>({...root,depth:1}));
+  const queue=roots.map(root=>({...root,rootPath:normalizePath(root.path),depth:1}));
   const visited=new Set<string>();
   const scheduled=new Set(roots.map(root=>normalizePath(root.path)));
   const projects:ProjectFolder[]=[];
@@ -214,7 +226,8 @@ export async function discoverProjects(
       if(pubspecEntry&&isFileEntry(pubspecEntry)){
         pubspecEntriesFound++;
         const pubspecUri=getEntryUrl(pubspecEntry);
-        if(!pubspecUri){
+        if(!pubspecUri || getTermuxPathForUri(pubspecUri)!==normalizePath(path+"/pubspec.yaml") ||
+            !isWithinPath(getTermuxPathForUri(pubspecUri) ?? "/", item.rootPath)){
           pubspecEntryUriMissing++;
           if(failureSamples.length<8)failureSamples.push(`pubspec entry has no URL: ${path}/pubspec.yaml`);
         }else{
@@ -234,7 +247,7 @@ export async function discoverProjects(
       }
       const flutterCreateEntry=findEntry(entries,"flutter.create");
        const hasFlutterCreate=!!flutterCreateEntry&&isFileEntry(flutterCreateEntry);
-      const sdkMarkersFound=await hasFlutterSdkMarkers(fs,entries);
+      const sdkMarkersFound=await hasFlutterSdkMarkers(fs,item.rootPath,entries);
       return {...item,path,pubspec,hasFlutterCreate,hasFlutterSdkMarkers:sdkMarkersFound,entries};
     }));
 
@@ -251,18 +264,24 @@ export async function discoverProjects(
         if(!isDirectoryEntry(entry)||shouldSkipDirectory(name))continue;
         const childUri=getEntryUrl(entry);
         if(!childUri)continue;
+        const childPath=getTermuxPathForUri(childUri);
+        const expectedChildPath=normalizePath(result.path+"/"+name);
+        // Do not follow provider URLs that cannot be mapped back to the exact
+        // advertised Termux child, or that escape the originally granted root.
+        if(!childPath||normalizePath(childPath)!==expectedChildPath||
+            !isWithinPath(childPath,result.rootPath))continue;
         // Skip generated build output, but preserve a real Pub package named "build".
         if(name==="build"){
           try{
             const childEntries=await(await fs(childUri)).lsDir?.()??[];
             const childPubspec=findEntry(childEntries,"pubspec.yaml");
-            if(!childPubspec||!isFileEntry(childPubspec))continue;
+            const pubspecUrl=childPubspec&&isFileEntry(childPubspec)?getEntryUrl(childPubspec):null;
+            if(!pubspecUrl||getTermuxPathForUri(pubspecUrl)!==normalizePath(childPath+"/pubspec.yaml"))continue;
           }catch{continue;}
         }
-        const childPath=getTermuxPathForUri(childUri)??normalizePath(result.path+"/"+name);
         if(!visited.has(childPath)&&!scheduled.has(childPath)){
           scheduled.add(childPath);
-          queue.push({path:childPath,uri:childUri,depth:result.depth+1});
+          queue.push({path:childPath,uri:childUri,rootPath:result.rootPath,depth:result.depth+1});
         }
       }
     }
