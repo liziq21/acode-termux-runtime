@@ -28,6 +28,7 @@ let connectedUri: string | null = null;
 let lifecycleTimer: ReturnType<typeof setInterval> | null = null;
 let lifecycleReconnect: Promise<void> | null = null;
 let lifecycleUri: string | null = null;
+let lifecycleDocumentUri: string | null = null;
 
 function sleep(ms: number): Promise<void> {
   return new Promise(resolve => setTimeout(resolve, ms));
@@ -276,10 +277,12 @@ async function connectLspToDtd(uri: string, documentUri: string): Promise<void> 
  */
 function startLspLifecycleMonitor(uri: string, documentUri: string): void {
   lifecycleUri = uri;
+  lifecycleDocumentUri = documentUri;
   if (lifecycleTimer) return;
   lifecycleTimer = setInterval(() => {
     const currentUri = lifecycleUri;
-    if (!currentUri) return;
+    const currentDocumentUri = lifecycleDocumentUri;
+    if (!currentUri || !currentDocumentUri) return;
     if (session && session.socket.readyState !== WebSocket.OPEN) return;
     const states = getActiveDartStates();
     if (connectedClient && !states.some((state: any) => state?.client === connectedClient)) {
@@ -289,7 +292,7 @@ function startLspLifecycleMonitor(uri: string, documentUri: string): void {
     if (connectedClient || lifecycleReconnect) return;
     if (!findReadyDartState(states)) return;
 
-    lifecycleReconnect = connectLspToDtd(currentUri, documentUri)
+    lifecycleReconnect = connectLspToDtd(currentUri, currentDocumentUri)
       .catch(error => {
         console.warn("[Termux Runtime] Could not reconnect replacement Dart Analysis Server to DTD", error);
       })
@@ -302,6 +305,7 @@ function stopLspLifecycleMonitor(): void {
   lifecycleTimer = null;
   lifecycleReconnect = null;
   lifecycleUri = null;
+  lifecycleDocumentUri = null;
   connectedClient = null;
   connectedUri = null;
 }
