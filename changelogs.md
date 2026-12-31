@@ -1,3 +1,9 @@
+## 0.1.230
+- Follow Dart-Code's actual lifecycle: Analysis Server connects to DTD when its LanguageClient enters Running and reconnects after server restarts; Flutter CLI waits for the DTD Lsp/initialized event and owns preview discovery.
+- Serialize dart/connectToDtd requests per Acode Dart ClientState so concurrent preview startup paths share one in-flight request.
+- Do not treat an arbitrary -32015 already-connected error as success: it does not prove the active DTD URI is the requested endpoint. Surface endpoint conflicts instead of launching Flutter against an unverified DTD.
+- Correct stale architecture and README descriptions of DTD handshake ownership.
+
 ## 0.1.229
 - Reuse an existing Dart Analysis Server DTD connection when the server reports its specific already-connected response, instead of aborting Widget Preview startup. Other DTD connection errors still fail startup.
 
