@@ -653,12 +653,11 @@ async function resolveFlutterDartCommand(
   rootPath: string,
   documentPath: string | null,
 ): Promise<string | null> {
-  if (!originalRoot) return null;
   const fsFactory = (globalThis as any).acode?.require?.("fs");
-  if (typeof fsFactory !== "function") return null;
-
   const packageConfigPath = rootPath.replace(/\/$/, "") + "/.dart_tool/package_config.json";
-  const packageConfigUri = getUriForPathFromRoot(originalRoot, rootPath, packageConfigPath);
+  const packageConfigUri = originalRoot && typeof fsFactory === "function"
+    ? getUriForPathFromRoot(originalRoot, rootPath, packageConfigPath)
+    : null;
   let sdkRoot: string | null = null;
 
   // package_config.json is the strongest SDK identity signal, but it is not
