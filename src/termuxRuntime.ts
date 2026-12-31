@@ -1,5 +1,6 @@
 import { DstermClient, getDstermRuntimeOptions } from "./dstermClient";
 import { createDstermLspTransport } from "./dstermLspTransport";
+import { getUriForPathFromRoot } from "./projectDiscovery";
 import { createTermuxInlayHintsExtension } from "./inlayHintsRenderer";
 import { DartOutlineTracker } from "./dartOutlineTracker";
 import { createTermuxCodeLensExtension } from "./codeLensRenderer";
@@ -646,6 +647,79 @@ function getContextDetails(context: Acode.LspRuntimeContext): Record<string, unk
   };
 }
 
+async function resolveFlutterDartCommand(
+  client: DstermClient,
+  originalRoot: string | null,
+  rootPath: string,
+): Promise<string | null> {
+  if (!originalRoot) return null;
+  const fsFactory = (globalThis as any).acode?.require?.("fs");
+  if (typeof fsFactory !== "function") return null;
+
+  const packageConfigPath = rootPath.replace(/\/$/, "") + "/.dart_tool/package_config.json";
+  const packageConfigUri = getUriForPathFromRoot(originalRoot, rootPath, packageConfigPath);
+  if (!packageConfigUri) return null;
+
+  try {
+    const file = await fsFactory(packageConfigUri);
+    if (!await file.exists()) return null;
+    const raw = await file.readFile("utf-8");
+    const config = JSON.parse(typeof raw === "string" ? raw : new TextDecoder().decode(raw)) as Record<string, unknown>;
+    const packages = Array.isArray(config.packages) ? config.packages as Array<Record<string, unknown>> : [];
+    const flutterPackage = packages.find(item => item.name === "flutter");
+    if (!flutterPackage && typeof config.flutterRoot !== "string") return null;
+
+    const configBase = new URL(pathToFileUri(packageConfigPath));
+    let sdkRoot: string | null = null;
+    if (typeof config.flutterRoot === "string") {
+      const rootUri = new URL(config.flutterRoot, configBase);
+      if (rootUri.protocol === "file:") {
+        sdkRoot = decodeURIComponent(rootUri.pathname).replace(/\/$/, "");
+      }
+    }
+    if (!sdkRoot && typeof flutterPackage?.rootUri === "string") {
+      const packageRoot = new URL(flutterPackage.rootUri, configBase);
+      if (packageRoot.protocol === "file:") {
+        const packagePath = decodeURIComponent(packageRoot.pathname).replace(/\/$/, "");
+        const suffix = "/packages/flutter";
+        if (packagePath.endsWith(suffix)) sdkRoot = packagePath.slice(0, -suffix.length);
+      }
+    }
+
+    const candidates = [
+      sdkRoot,
+      rootPath.replace(/\/$/, "") + "/.fvm/flutter_sdk",
+      rootPath.replace(/\/$/, "") + "/.flutter",
+      rootPath.replace(/\/$/, "") + "/vendor/flutter",
+    ].filter((value): value is string => !!value);
+    for (const candidate of [...new Set(candidates)]) {
+      const executable = candidate.replace(/\/$/, "") + "/bin/cache/dart-sdk/bin/dart";
+      if (await client.isExecutable(executable)) {
+        console.info("[Termux Runtime] Selecting the Flutter project's bundled Dart SDK for Analysis Server", {
+          flutterSdk: candidate,
+          dartCommand: executable,
+          packageConfigUri,
+        });
+        return executable;
+      }
+    }
+
+    if (sdkRoot) {
+      throw new Error(
+        "package_config.json 指向 Flutter SDK " + sdkRoot +
+        "，但其 bin/cache/dart-sdk/bin/dart 不存在或不可执行。请修复该 Flutter SDK / FVM 安装后重试。",
+      );
+    }
+    return null;
+  } catch (error) {
+    if (error instanceof Error && error.message.includes("package_config.json 指向 Flutter SDK")) {
+      throw error;
+    }
+    console.warn("[Termux Runtime] Could not resolve the Flutter SDK from package_config.json", error);
+    return null;
+  }
+}
+
 export function createTermuxRuntime(lsp: LspApi): Acode.LspRuntimeProvider {
   return {
     id: TERMUX_RUNTIME_ID,
@@ -718,7 +792,7 @@ export function createTermuxRuntime(lsp: LspApi): Acode.LspRuntimeProvider {
         originalDocumentUri: context.originalDocumentUri,
         originalRootUri: context.originalRootUri,
       });
-      const command = server.transport?.command || "dart";
+      const configuredCommand = server.transport?.command || "dart";
       const args = server.transport?.args || ["language-server", "--protocol=lsp"];
       const originalRoot = getRootUri(context);
       const originalDocument = getDocumentUri(context);
@@ -765,6 +839,8 @@ export function createTermuxRuntime(lsp: LspApi): Acode.LspRuntimeProvider {
         minimumClientProtocol: status.min_client_protocol,
         capabilities: status.capabilities,
       });
+      const flutterDartCommand = await resolveFlutterDartCommand(client, originalRoot, rootPath);
+      const command = flutterDartCommand ?? configuredCommand;
       const sessionId = createDstermSessionId();
       const sessionStartRequestedAt = performance.now();
         const session = await client.startLspSession(sessionId, rootPath, command, args).catch(async error => {
