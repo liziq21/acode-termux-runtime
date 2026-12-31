@@ -5,6 +5,7 @@ type DtdSession = {
   pid: number;
   socket: WebSocket;
   uri: string;
+  dartCommand: string | null;
 };
 
 const DART_SERVER_ID = "dart-termux";
@@ -44,7 +45,22 @@ function validateDtdUri(raw: unknown): string {
   return uri.toString();
 }
 
-async function startDtd(client: DstermClient, cwd: string): Promise<DtdSession> {
+async function startDtd(client: DstermClient, cwd: string, dartCommand: string | null): Promise<DtdSession> {
+  if (dartCommand !== null) {
+    if (!dartCommand.startsWith("/") || dartCommand.includes("\\0") ||
+        dartCommand.includes("\\n") || dartCommand.includes("\\r")) {
+      throw new Error("DTD Dart executable 必须是有效的绝对 Termux 路径。");
+    }
+    if (!await client.isExecutable(dartCommand)) {
+      throw new Error("项目 Flutter SDK 的 Dart executable 不存在或不可执行：" + dartCommand);
+    }
+  }
+  const dtdCommand = dartCommand
+    ? "'" + dartCommand.replace(/'/g, "'\\\\''") + "' tooling-daemon --machine"
+    : "dart tooling-daemon --machine";
+  console.info("[Termux Runtime] Starting DTD through DSTerm PTY", {
+    dartCommand: dartCommand ?? "PATH:dart",
+  });
   const pid = await client.createTerminal(100, 30, cwd);
   let socket: WebSocket | undefined;
   try {
@@ -117,7 +133,7 @@ async function startDtd(client: DstermClient, cwd: string): Promise<DtdSession> 
       }, { once: true });
     });
 
-    return { client, pid, socket, uri };
+    return { client, pid, socket, uri, dartCommand };
   } catch (error) {
     try { socket?.close(1000, "dtd-start-failed"); } catch { /* already closed */ }
     await client.terminateTerminal(pid).catch(() => undefined);
@@ -288,8 +304,14 @@ export async function connectExistingDartLspToDtd(uri: string): Promise<void> {
   startLspLifecycleMonitor(validatedUri);
 }
 
-export async function ensureSharedWidgetPreviewDtd(client: DstermClient, cwd: string): Promise<string> {
-  if (session && session.socket.readyState === WebSocket.OPEN) {
+export async function ensureSharedWidgetPreviewDtd(
+  client: DstermClient,
+  cwd: string,
+  dartCommand?: string,
+): Promise<string> {
+  const requestedDartCommand = dartCommand?.trim() || null;
+  if (session && session.socket.readyState === WebSocket.OPEN &&
+      session.dartCommand === requestedDartCommand) {
     await connectLspToDtd(session.uri);
     startLspLifecycleMonitor(session.uri);
     return session.uri;
@@ -302,7 +324,7 @@ export async function ensureSharedWidgetPreviewDtd(client: DstermClient, cwd: st
     await stale.client.terminateTerminal(stale.pid).catch(() => undefined);
   }
   if (!starting) {
-    starting = startDtd(client, cwd).then(value => {
+    starting = startDtd(client, cwd, requestedDartCommand).then(value => {
       session = value;
       return value;
     }).finally(() => { starting = null; });
