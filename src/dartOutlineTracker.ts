@@ -28,8 +28,6 @@ export class DartOutlineTracker<T = unknown> {
       const oldest = this.entries.keys().next().value;
       if (oldest === undefined) break;
       this.entries.delete(oldest);
-      this.emit({ uri: oldest, outline: null, kind: "cleared" });
-      this.resolve(oldest, null);
     }
     this.emit({ uri, outline, kind: "published" });
     this.resolve(uri, outline);
