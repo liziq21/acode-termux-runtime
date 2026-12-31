@@ -1,3 +1,7 @@
+## 0.1.234
+- Remove the unnecessary full-workspace initial-analysis barrier from Widget Preview startup. Match Dart-Code: wait for the initialized Analysis Server/LSP session, start or reuse DTD concurrently, connect the Analyzer to DTD, then launch Flutter; do not wait for every Pub Workspace package to finish its first analysis.
+- Keep the shared initial-analysis lifecycle barrier for features that actually require completed analysis (such as CodeLens and Semantic Tokens).
+
 ## 0.1.233
 - Match Dart-Code's Widget Preview process lifecycle: remove the fixed 90-second startup failure and wait for the authoritative `widget_preview.started` event or process/transport failure.
 - Track `widget_preview.initializing` child PIDs and safely revalidate/terminate those child processes before terminating the DSTerm managed-process group.
