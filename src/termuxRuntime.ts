@@ -171,19 +171,38 @@ export function getTermuxDocumentUri(uri: string | null | undefined): string | n
   const safPath = termuxSafUriToPath(uri);
   if (safPath) return pathToFileUri(safPath);
 
-  if (uri.startsWith("file:///storage/emulated/0/") ||
-      uri === "file:///storage/emulated/0") {
-    return uri.replace("file:///storage/emulated/0",
-      "file:///data/data/com.termux/files/home/storage/shared");
+  // Do not use string-prefix replacement for file URIs. A URI such as
+  // file:///storage/emulated/0/../../data/... still has the shared-storage
+  // prefix, but resolves outside the granted shared-storage tree. Decode once,
+  // reject traversal components, and rebuild a canonical file URI instead.
+  let parsed: URL;
+  let path: string;
+  try {
+    parsed = new URL(uri);
+    if (parsed.protocol !== "file:" || parsed.host || parsed.username ||
+        parsed.password || parsed.search || parsed.hash) return null;
+    path = decodeURIComponent(parsed.pathname);
+  } catch {
+    return null;
   }
-  if (uri.startsWith("file:///sdcard/") || uri === "file:///sdcard") {
-    return uri.replace("file:///sdcard",
-      "file:///data/data/com.termux/files/home/storage/shared");
+  if (!path.startsWith("/") || path.includes("\\") || path.includes("\0")) return null;
+  const segments = path.split("/");
+  if (segments.some(segment => segment === "." || segment === "..")) return null;
+
+  const sharedStorageRoot = "/storage/emulated/0";
+  const legacySharedRoot = "/sdcard";
+  const termuxSharedRoot = "/data/data/com.termux/files/home/storage/shared";
+  if (isInsidePath(path, sharedStorageRoot)) {
+    const relative = path.slice(sharedStorageRoot.length).replace(/^\\//, "");
+    return pathToFileUri(relative ? termuxSharedRoot + "/" + relative : termuxSharedRoot);
   }
-  if (uri.startsWith("file:///data/data/com.termux/files/home/") ||
-      uri === "file:///data/data/com.termux/files/home") {
-    return uri;
+  if (isInsidePath(path, legacySharedRoot)) {
+    const relative = path.slice(legacySharedRoot.length).replace(/^\\//, "");
+    return pathToFileUri(relative ? termuxSharedRoot + "/" + relative : termuxSharedRoot);
   }
+
+  const termuxHome = "/data/data/com.termux/files/home";
+  if (isInsidePath(path, termuxHome)) return pathToFileUri(path);
   return null;
 }
 
