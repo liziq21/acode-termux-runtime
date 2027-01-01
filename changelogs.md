@@ -1,3 +1,7 @@
+## 0.1.245
+- Close Beside with Acode's native editorManager.closePane() API, closing the whole editor window and allowing Acode to move any tabs opened there into an adjacent pane. Keep Acode's native pane tab/action strip visible.
+- Preflight DSTerm status, PTY allocation, and terminal ticket before creating Acode's terminal tab. Hide the sidebar immediately before terminal.createLocal(); call hide(true) for docked/tablet mode. Restore the sidebar and clean up the PTY if Acode cannot create the terminal UI.
+
 ## 0.1.244
 - Make the Beside preview close action explicitly close the preview view, restore the source editor pane, and close the dedicated pane only when it is still empty. Preserve any file/tab another Acode feature has opened there.
 - Close Acode's sidebar after the Termux terminal has successfully opened, using the actual `#sidebar.hide()` method provided by Acode rather than the `sidebarApps` registry (which has no visibility API).
