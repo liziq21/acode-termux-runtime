@@ -157,13 +157,13 @@ export function createTermuxFlutterUiGuidesExtension(options: UiGuidesOptions): 
       return element;
     }
 
-    // CanvasView does not call WidgetType.toDOM(). Its widget contract accepts
-    // a text/cell representation, preserving the exact Unicode guide glyphs.
+    // CanvasView renders non-drawing widget labels through the same
+    // LineLayouts + GlyphAtlas path as document text. Keep the label's
+    // logical width below one cell, while its text is painted from the
+    // anchor position. This is the closest equivalent of VS Code's
+    // zero-width before decoration and avoids a separately rasterized font.
     toCanvas(view: any): any {
       let color = "#808080";
-      let fontFamily = "monospace";
-      let fontSize = 14;
-      const devicePixelRatio = Number.isFinite(view?.dpr) && view.dpr > 0 ? view.dpr : 1;
       try {
         if (view?.dom) {
           const rootStyle = getComputedStyle(view.dom);
@@ -171,50 +171,20 @@ export function createTermuxFlutterUiGuidesExtension(options: UiGuidesOptions): 
           color = rootStyle.getPropertyValue("--dart-flutter-ui-guides-color").trim() ||
             rootStyle.getPropertyValue("--cm-flutter-ui-guides-color").trim() ||
             contentStyle.color || color;
-          fontFamily = contentStyle.fontFamily || fontFamily;
-          fontSize = Number.parseFloat(contentStyle.fontSize) || fontSize;
-        }
-        // CanvasView rasterizes widget images at device-pixel dimensions and
-        // passes those physical dimensions to draw(). CSS font sizes must be
-        // converted to the same coordinate space or glyphs render undersized
-        // (and their metrics no longer match the editor's cell grid) on DPR>1.
-        if (Number.isFinite(view?.fontSizePx) && view.fontSizePx > 0) {
-          fontSize = view.fontSizePx;
         }
       } catch { /* Keep a visible fallback for detached CanvasViews. */ }
-      fontSize *= devicePixelRatio;
+
+      // The guide alphabet consists only of single-cell BMP characters
+      // (NBSP and box-drawing glyphs). CanvasView computes the actual text
+      // width from LineLayouts; subtract it again so the widget contributes
+      // only a tiny positive width needed by its point-widget renderer.
+      // The label itself is drawn natively by GlyphAtlas, not by draw().
+      const logicalRemainder = 1 / 64;
       return {
-        // Match VS Code's renderOptions.before.width = "0": guides are
-        // paint-only and must not reserve character cells in CanvasView.
-        text: "",
-        // CanvasView uses cells twice: as the raster width for draw(), and
-        // as part of the inline layout width (cells + padLeft + padRight).
-        // Keep the raster wide enough for every guide glyph, but cancel that
-        // width in layout. A tiny positive remainder keeps CanvasView's
-        // scene builder from dropping zero-width labels before drawing them.
-        cells: this.text.length,
-        padRight: -this.text.length + Number.EPSILON * Math.max(1, this.text.length),
-        key: "dart-flutter-ui-guides:" + color + ":" + fontFamily + ":" + fontSize + ":" + this.identity,
-        draw: (cx: any, width: number, height: number) => {
-          if (!this.text) return;
-          // CanvasView passes device-pixel dimensions to this callback.
-          // Center each glyph in its corresponding device-pixel cell.
-          const cellWidth = width / this.text.length;
-          if (!(cellWidth > 0) || !Number.isFinite(cellWidth)) return;
-          cx.save();
-          cx.font = "normal " + fontSize + "px " + fontFamily;
-          cx.textAlign = "center";
-          cx.textBaseline = "middle";
-          cx.fillStyle = color;
-          cx.globalAlpha = 0.48;
-          for (let index = 0; index < this.text.length; index++) {
-            const character = this.text[index];
-            if (character !== NON_BREAKING_SPACE) {
-              cx.fillText(character, (index + 0.5) * cellWidth, height / 2);
-            }
-          }
-          cx.restore();
-        },
+        text: this.text,
+        padRight: -this.text.length + logicalRemainder,
+        style: { color },
+        key: "dart-flutter-ui-guides:" + color + ":" + this.identity,
       };
     }
 
