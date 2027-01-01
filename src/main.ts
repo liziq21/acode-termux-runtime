@@ -111,14 +111,12 @@ function handlePluginSettingChange(key: string, value: unknown): void {
     dstermSettings.flutterUiGuidesEnabled = value === true;
     persistDstermSettings();
     setFlutterUiGuidesEnabled(dstermSettings.flutterUiGuidesEnabled);
-    restartActiveDartLspAfterSettingsChange(true);
     return;
   }
   if (key === "flutterUiGuidesCustomTracking") {
     dstermSettings.flutterUiGuidesCustomTracking = value === true;
     persistDstermSettings();
     setFlutterUiGuidesCustomTracking(dstermSettings.flutterUiGuidesCustomTracking);
-    restartActiveDartLspAfterSettingsChange(true);
     return;
   }
   if (key === "widgetPreviewStartStrategy") {
