@@ -157,8 +157,11 @@ export function createTermuxFlutterUiGuidesExtension(options: UiGuidesOptions): 
     }
 
     /**
-     * Native CanvasView drawing requires host support for non-empty zero-cell
-     * labels. The widget itself must not reserve document columns.
+     * CanvasView does not render DOM inside the text surface. Draw the guide
+     * glyphs through its documented native inline-widget hook instead.
+     *
+     * The widget remains zero-cell: guide strokes are an overlay anchored at
+     * the source column and must not participate in document layout.
      */
     toCanvas(editor: any): any {
       let color = "#808080";
@@ -175,12 +178,27 @@ export function createTermuxFlutterUiGuidesExtension(options: UiGuidesOptions): 
             rootStyle.color || color;
         }
       } catch { /* Detached views retain the neutral fallback. */ }
+      const text = this.text;
       return {
-        text: this.text,
+        text: "",
         cells: 0,
-        padLeft: 0,
         style: { color },
         key: "dart-flutter-ui-guides:" + color + ":" + this.identity,
+        draw: (cx: CanvasRenderingContext2D, _width: number, height: number) => {
+          const metrics = cx.measureText("M");
+          const cellWidth = metrics.width || 8;
+          const baseline = (height - (metrics.actualBoundingBoxAscent + metrics.actualBoundingBoxDescent)) / 2 +
+            metrics.actualBoundingBoxAscent;
+          cx.save();
+          cx.fillStyle = color;
+          cx.textBaseline = "alphabetic";
+          for (let index = 0; index < text.length; index++) {
+            const glyph = text[index];
+            if (glyph !== NON_BREAKING_SPACE)
+              cx.fillText(glyph, index * cellWidth, baseline);
+          }
+          cx.restore();
+        },
       };
     }
 
