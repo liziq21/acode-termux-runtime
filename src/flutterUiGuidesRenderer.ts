@@ -93,6 +93,17 @@ export function createTermuxFlutterUiGuidesExtension(options: UiGuidesOptions): 
   const { StateEffect, RangeSet } = state;
   const { Decoration, EditorView, ViewPlugin, WidgetType } = view;
   const setDecorations = StateEffect.define();
+  const guideDecorationField = state.StateField.define({
+    create: () => Decoration.none,
+    update(value: any, transaction: any) {
+      let next = transaction.docChanged ? value.map(transaction.changes) : value;
+      for (const effect of transaction.effects) {
+        if (effect.is(setDecorations)) next = effect.value;
+      }
+      return next;
+    },
+    provide: (field: any) => EditorView.decorations.from(field),
+  });
   const outlinesByUri = new Map<string, FlutterOutlineNode>();
   const viewsByUri = new Map<string, Set<any>>();
 
@@ -121,7 +132,7 @@ export function createTermuxFlutterUiGuidesExtension(options: UiGuidesOptions): 
         "user-select:none",
         "color:var(--dart-flutter-ui-guides-color,var(--cm-flutter-ui-guides-color,currentColor))",
         "opacity:.48",
-        "margin:0",
+        "margin:0 1px 0 -1px",
       ].join(";");
       return element;
     }
@@ -237,8 +248,9 @@ export function createTermuxFlutterUiGuidesExtension(options: UiGuidesOptions): 
     if (!instances.size) viewsByUri.delete(uri);
   }
 
-  const editorExtension = ViewPlugin.fromClass(class {
-    decorations = Decoration.none;
+  const editorExtension = [
+    guideDecorationField,
+    ViewPlugin.fromClass(class {
     uri: string | null = null;
     destroyed = false;
 
@@ -252,9 +264,8 @@ export function createTermuxFlutterUiGuidesExtension(options: UiGuidesOptions): 
       unregister(this.uri, this);
       this.uri = nextUri;
       register(this.uri, this);
-      const outline = this.uri ? outlinesByUri.get(this.uri) : undefined;
-      const guides = outline ? extractGuides(this.editor.state.doc, outline) : null;
-      this.decorations = guides ? buildDecorations(this.editor.state.doc, this.tabSize(), guides) ?? Decoration.none : Decoration.none;
+      // Wait for the authoritative outline notification for this document.
+      // Dispatching from a ViewPlugin update/constructor would be re-entrant.
     }
 
     tabSize(): number {
@@ -274,21 +285,10 @@ export function createTermuxFlutterUiGuidesExtension(options: UiGuidesOptions): 
       this.editor.dispatch({ effects: setDecorations.of(next) });
     }
 
-    update(update: any): void {
+    update(_update: any): void {
       this.refreshUri();
-      let received = false;
-      for (const transaction of update.transactions) {
-        for (const effect of transaction.effects) {
-          if (effect.is(setDecorations)) {
-            this.decorations = effect.value;
-            received = true;
-          }
-        }
-      }
-      // Flutter Outline notifications have no document version. Never retain
-      // stale offsets after edits; wait for the next authoritative outline.
-      if (update.docChanged && !received) this.decorations = Decoration.none;
-      if (update.docChanged && this.uri) outlinesByUri.delete(this.uri);
+      // StateField maps ranges through edits, matching Dart-Code's
+      // SingleDocumentPositionTracker and OpenOpen decoration behavior.
     }
 
     destroy(): void {
@@ -296,7 +296,8 @@ export function createTermuxFlutterUiGuidesExtension(options: UiGuidesOptions): 
       unregister(this.uri, this);
       this.uri = null;
     }
-  }, { decorations: (plugin: any) => plugin.decorations });
+    }),
+  ];
 
   return {
     notificationHandlers: {
