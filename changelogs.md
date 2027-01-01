@@ -1,3 +1,6 @@
+## 0.1.262
+- Refresh the registered Dart LSP server definition when UI Guides settings change even if no Dart editor is active, so the next client connection receives the new extension configuration.
+
 ## 0.1.261
 - Restore Dart-Code's exact behavior for Outlines whose document length does not match the current editor snapshot: clear tracking and skip the render without forcibly clearing existing decorations.
 
