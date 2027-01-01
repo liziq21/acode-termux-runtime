@@ -329,14 +329,12 @@ class AcodePlugin {
           cursorBlink: dstermSettings.terminalCursorBlink,
           scrollback: dstermSettings.terminalScrollback,
         };
-        void openDstermTerminal(logs, cwd, terminalSettings).then(() => {
-          // Acode's sidebar element exposes its own hide() method. The
-          // sidebarApps API has no close/hide operation; use the actual
-          // Sidebar instance installed by Acode rather than toggling a guessed
-          // toolbar button (which could reopen an already-hidden sidebar).
-          const sidebar = document.getElementById("sidebar") as (HTMLElement & { hide?: () => void }) | null;
-          if (typeof sidebar?.hide === "function") sidebar.hide();
-          else logs.warn("ui", "Termux terminal opened, but this Acode build does not expose sidebar.hide()");
+        void openDstermTerminal(logs, cwd, terminalSettings, undefined, () => {
+          // Acode's docked/tablet sidebar requires hide(true); hide() alone
+          // intentionally does nothing in that mode.
+          const sidebar = document.getElementById("sidebar") as (HTMLElement & { hide?: (hideIfTab?: boolean) => void }) | null;
+          if (typeof sidebar?.hide === "function") sidebar.hide(true);
+          else logs.warn("ui", "Acode sidebar hide method is unavailable");
         }).catch(error => {
           logs.error("terminal", "could not open Termux terminal", error);
           toast("无法打开 Termux 终端：" + (error instanceof Error ? error.message : String(error)), 7000);
