@@ -176,7 +176,7 @@ export async function openDstermTerminal(
     restoreSidebar = beforeCreateUi?.();
     ui = await terminalApi.createLocal(terminalOptions);
   } catch (error) {
-    restoreSidebar?.();
+    if (typeof restoreSidebar === "function") restoreSidebar();
     if (registeredThemeName) terminalApi.themes?.unregister?.(registeredThemeName, "liziq.termux-runtime");
     await client.terminateTerminal(pid).catch(cleanupError => {
       logger.warn("terminal", "could not clean up PTY after Acode terminal creation failed", cleanupError);
@@ -263,7 +263,7 @@ export async function openDstermTerminal(
       dataSubscription.dispose();
       resizeSubscription.dispose();
       try { socket?.close(1000, "plugin-unloaded"); } catch { /* already closed */ }
-      if (!processExited) {
+      if (pid !== null && !processExited) {
         try { await client.terminateTerminal(pid); }
         catch (error) { logger.warn("terminal", "PTY termination during cleanup failed", error); }
       }
