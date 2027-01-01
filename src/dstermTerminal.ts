@@ -296,6 +296,13 @@ export async function openDstermTerminal(
             const data = message.data as Record<string, unknown> | undefined;
             const code = data?.exit_code;
             xterm.write("\r\n\r\n[Termux process exited" + (typeof code === "number" ? " · code " + code : "") + "]\r\n");
+            // A completed PTY is no longer a usable terminal session. Close
+            // its Acode tab as well; the tab-removal observer below performs
+            // the same idempotent bridge cleanup used for a user-closed tab.
+            try { terminalApi.close(ui.id); }
+            catch (error) {
+              logger.warn("terminal", "could not close Acode terminal tab after PTY exit", error);
+            }
             socket?.close(1000, "process-exited");
           } else if (message.type === "command_exit") {
             // DSTerm strips the shell's OSC 633 prompt marker and reports it as
