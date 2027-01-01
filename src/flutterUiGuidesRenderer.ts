@@ -3,10 +3,10 @@
  * extensions/dart/src/extension/decorations/flutter_ui_guides_decorations.ts.
  *
  * Dart-Code's zero-width TextEditorDecorationType.before is represented by a
- * zero-width CodeMirror point widget. CanvasView's native widget renderer
- * draws its glyphs with the editor GlyphAtlas while the widget reserves zero
- * cells, so the guides use the editor's actual font metrics without changing
- * text layout. The DOM editor uses the equivalent width:0 before widget.
+ * zero-width CodeMirror point widget. CanvasView must support drawing non-empty
+ * zero-cell text labels for native rendering. On builds without that host
+ * capability, the DOM renderer remains the fallback. Neither path may reserve
+ * document columns or alter source text.
  */
 import { WidgetGuideTracker, type TrackedEdit } from "./flutterUiGuidesTracker";
 import type { DartAnalyzerFileTracker } from "./dartAnalyzerFileTracker";
@@ -132,7 +132,7 @@ export function createTermuxFlutterUiGuidesExtension(options: UiGuidesOptions): 
   });
 
   class GuideLineWidget extends WidgetType {
-    constructor(readonly text: string, readonly identity: string, readonly anchorShift: number) { super(); }
+    constructor(readonly text: string, readonly identity: string) { super(); }
 
     eq(other: GuideLineWidget): boolean { return this.identity === other.identity; }
 
@@ -151,16 +151,14 @@ export function createTermuxFlutterUiGuidesExtension(options: UiGuidesOptions): 
         "user-select:none",
         "color:var(--dart-flutter-ui-guides-color,var(--cm-flutter-ui-guides-color,currentColor))",
         "opacity:.48",
-        `margin:0 1px 0 -${this.anchorShift}ch`,
+        "margin:0",
       ].join(";");
       return element;
     }
 
     /**
-     * CanvasView normally lays out widget text as document cells. Returning
-     * cells:0 is the supported zero-width point-widget path: Scene still
-     * paints the label's GlyphAtlas glyphs at the anchor, but LineModel adds
-     * no columns and the following source text retains its original position.
+     * Native CanvasView drawing requires host support for non-empty zero-cell
+     * labels. The widget itself must not reserve document columns.
      */
     toCanvas(editor: any): any {
       let color = "#808080";
@@ -180,10 +178,7 @@ export function createTermuxFlutterUiGuidesExtension(options: UiGuidesOptions): 
       return {
         text: this.text,
         cells: 0,
-        // CanvasView clips zero-cell labels at colFrom when p.col equals
-        // the viewport start. Anchor the widget one cell to the right and
-        // draw its label back over the original anchor without layout width.
-        padLeft: -this.anchorShift,
+        padLeft: 0,
         style: { color },
         key: "dart-flutter-ui-guides:" + color + ":" + this.identity,
       };
@@ -239,16 +234,11 @@ export function createTermuxFlutterUiGuidesExtension(options: UiGuidesOptions): 
       }
 
       const text = tabAdjusted.join("");
-      // CanvasView Scene.label() drops a zero-cell label when p.col <= colFrom.
-      // Shift the widget point one cell right (when the line has room), then
-      // use a negative canvas/DOM pad to paint at the original Dart-Code column.
-      // The widget still reserves exactly zero document cells.
-      const anchorShift = anchorPoint < line.length ? 1 : 0;
-      const identity = lineNumber + ":" + anchorPoint + ":" + anchorShift + ":" + text;
+      const identity = lineNumber + ":" + anchorPoint + ":" + text;
       ranges.push(Decoration.widget({
-        widget: new GuideLineWidget(text, identity, anchorShift),
+        widget: new GuideLineWidget(text, identity),
         side: -1,
-      }).range(line.from + anchorPoint + anchorShift));
+      }).range(line.from + anchorPoint));
     }
     return ranges.length ? RangeSet.of(ranges, true) : Decoration.none;
   }
