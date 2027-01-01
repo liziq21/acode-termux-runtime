@@ -15,11 +15,11 @@ type EditorManagerApi = {
     direction: "horizontal" | "vertical";
     sourcePane?: EditorPane | null;
     createUntitled: false;
-    activate: true;
   }): Promise<EditorPane | null>;
   setActivePane(pane: EditorPane): EditorPane | null;
   closeEmptyPane(pane: EditorPane): boolean;
-  closePane(pane: EditorPane): boolean;
+  activeFile?: unknown;
+  getFilePane?(file: unknown): EditorPane | null;
 };
 
 const STYLE_ID = "termux-widget-preview-beside-style";
@@ -71,12 +71,13 @@ export class WidgetPreviewBesideView {
   private async createPane(url: string): Promise<void> {
     const manager = this.getManager();
     const direction = this.useVerticalSplit() ? "vertical" : "horizontal";
-    const sourcePane = manager.activePane ?? null;
+    const sourcePane = manager.activeFile
+      ? manager.getFilePane?.(manager.activeFile) ?? manager.activePane ?? null
+      : manager.activePane ?? null;
     const pane = await manager.createPane({
       direction,
       sourcePane,
       createUntitled: false,
-      activate: true,
     });
     if (this.disposed) {
       if (pane) manager.closeEmptyPane(pane);
@@ -186,9 +187,8 @@ export class WidgetPreviewBesideView {
     const manager = (globalThis as typeof globalThis & { editorManager?: EditorManagerApi }).editorManager;
     if (!manager || typeof manager.createPane !== "function" ||
         typeof manager.setActivePane !== "function" ||
-        typeof manager.closeEmptyPane !== "function" ||
-        typeof manager.closePane !== "function") {
-      throw new Error("当前 Acode 版本未提供兼容的 EditorManager.createPane/closePane API。");
+        typeof manager.closeEmptyPane !== "function") {
+      throw new Error("当前 Acode 版本未提供兼容的 EditorManager 分屏 API（createPane/setActivePane/closeEmptyPane）。");
     }
     return manager;
   }
@@ -225,12 +225,12 @@ export class WidgetPreviewBesideView {
     const manager = this.manager;
     if (!pane || !manager) return;
 
-    // Close the complete native editor window, not just its iframe. Acode's
-    // closePane() moves any files opened there into the adjacent pane before
-    // removing the window, so user tabs are never discarded.
+    // This pane is created with createUntitled:false and owns no EditorFiles.
+    // Use Acode's public closeEmptyPane API; closePane is an internal helper,
+    // not part of the plugin-facing EditorManager surface.
     this.clear();
     this.releasePaneReferences();
-    manager.closePane(pane);
+    manager.closeEmptyPane(pane);
   }
 
   private releasePaneReferences(): void {
