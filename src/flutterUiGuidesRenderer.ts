@@ -470,11 +470,15 @@ export function createTermuxFlutterUiGuidesExtension(options: UiGuidesOptions): 
       }
 
       tabSize(): number {
-        try {
-          const facet = EditorView.tabSize;
-          const value = facet && this.editor.state.facet ? this.editor.state.facet(facet) : 2;
-          return Number.isInteger(value) && value > 0 && value <= 32 ? value : 2;
-        } catch { return 2; }
+        // CanvasView owns the layout used by coordsAtPos() and Scene. Its
+        // LineLayouts.tabSize is the effective value after applying the
+        // CanvasView config override (config.tabSize ?? state.tabSize).
+        // EditorView.tabSize is not the source of truth here and may be
+        // absent, silently falling back to 2 while the rendered document
+        // uses another tab width.
+        const value = Number(this.editor.layouts?.tabSize ??
+          this.editor.state?.tabSize ?? this.editor.tabSize);
+        return Number.isInteger(value) && value > 0 && value <= 32 ? value : 2;
       }
 
       setOutline(outline: FlutterOutlineNode): void {
