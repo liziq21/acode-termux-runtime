@@ -2,11 +2,12 @@
  * Flutter UI Guides ported from Dart-Code's
  * extensions/dart/src/extension/decorations/flutter_ui_guides_decorations.ts.
  *
- * Dart-Code's zero-width TextEditorDecorationType.before is represented by
- * zero-width CodeMirror point widgets. DOM CodeMirror renders those widgets
- * inline; CanvasView omits zero-cell widgets from its scene, so this module
- * mirrors them in a clipped overlay positioned with CanvasView's geometry API.
- * Neither path reserves document columns or alters source text.
+ * DOM CodeMirror uses the original zero-width inline widget. CanvasView cannot
+ * draw an arbitrary zero-cell widget: its DOM-derived label is measured as a
+ * positive-width canvas label, while its native zero-width path only supports
+ * lint-point triangles. CanvasView therefore gets no guide widget decoration;
+ * the same guide strings are painted in a clipped, non-interactive DOM layer
+ * using CanvasView's public position geometry.
  */
 import { WidgetGuideTracker, type TrackedEdit } from "./flutterUiGuidesTracker";
 import type { DartAnalyzerFileTracker } from "./dartAnalyzerFileTracker";
@@ -52,6 +53,7 @@ type UiGuidesOptions = {
   controller: FlutterUiGuidesController;
 };
 type WidgetGuide = { start: LspPosition; end: LspPosition };
+type GuideLine = { from: number; text: string; identity: string };
 
 const NON_BREAKING_SPACE = "\u00a0";
 const VERTICAL_LINE = "│";
@@ -160,7 +162,7 @@ export function createTermuxFlutterUiGuidesExtension(options: UiGuidesOptions): 
   }
 
   /** Direct port of Dart-Code's buildDecorations() string composition. */
-  function buildDecorations(doc: any, tabSize: number, guides: WidgetGuide[]): any {
+  function buildGuideLines(doc: any, tabSize: number, guides: WidgetGuide[]): GuideLine[] {
     const guidesByLine = new Map<number, WidgetGuide[]>();
     for (const guide of guides) {
       for (let line = guide.start.line; line <= guide.end.line; line++) {
@@ -170,7 +172,7 @@ export function createTermuxFlutterUiGuidesExtension(options: UiGuidesOptions): 
       }
     }
 
-    const ranges: any[] = [];
+    const result: GuideLine[] = [];
     for (const [lineNumber, lineGuides] of guidesByLine) {
       const line = doc.line(lineNumber + 1);
       const firstGuideChar = Math.min(...lineGuides.map(g => Math.min(g.start.character, g.end.character)));
@@ -206,13 +208,22 @@ export function createTermuxFlutterUiGuidesExtension(options: UiGuidesOptions): 
       }
 
       const text = tabAdjusted.join("");
-      const identity = lineNumber + ":" + anchorPoint + ":" + text;
-      ranges.push(Decoration.widget({
-        widget: new GuideLineWidget(text, identity),
-        side: -1,
-      }).range(line.from + anchorPoint));
+      if (!text) continue;
+      result.push({
+        from: line.from + anchorPoint,
+        text,
+        identity: lineNumber + ":" + anchorPoint + ":" + text,
+      });
     }
-    return ranges.length ? RangeSet.of(ranges, true) : Decoration.none;
+    return result;
+  }
+
+  function buildDecorations(lines: GuideLine[]): any {
+    if (!lines.length) return Decoration.none;
+    return RangeSet.of(lines.map(line => Decoration.widget({
+      widget: new GuideLineWidget(line.text, line.identity),
+      side: -1,
+    }).range(line.from)), true);
   }
 
   // One analyzer subscription shared by all editor instances, as opposed to
@@ -258,12 +269,16 @@ export function createTermuxFlutterUiGuidesExtension(options: UiGuidesOptions): 
       tracker?: WidgetGuideTracker;
       unsubscribeConfiguration: () => void = () => {};
       renderGeneration = 0;
+      readonly isCanvasRenderer: boolean;
+      guideLines: GuideLine[] = [];
       overlay?: HTMLDivElement;
       overlayFrame = 0;
       overlayResizeObserver?: ResizeObserver;
       readonly overlayScrollHandler = () => this.scheduleOverlayRender();
 
       constructor(readonly editor: any) {
+        this.isCanvasRenderer = !!this.editor?.canvas &&
+          this.editor.canvas.nodeType === 1 && this.editor.canvas.tagName === "CANVAS";
         registerInstance(this);
         this.refreshUri();
         this.initializeOverlay();
@@ -273,10 +288,11 @@ export function createTermuxFlutterUiGuidesExtension(options: UiGuidesOptions): 
       }
 
       private initializeOverlay(): void {
-        // CanvasView deliberately ignores zero-cell inline widgets. Render the
-        // same zero-width decorations in a clipped DOM layer, positioned from
-        // CanvasView's public CodeMirror-compatible geometry API instead.
-        if (!this.editor?.scrollDOM || typeof this.editor.coordsAtPos !== "function" ||
+        // Identify CanvasView by its documented drawing-canvas property. A DOM
+        // EditorView also has scrollDOM/coordsAtPos, so geometry checks alone
+        // would incorrectly install a second renderer there.
+        if (!this.isCanvasRenderer || !this.editor?.scrollDOM ||
+            typeof this.editor.coordsAtPos !== "function" ||
             typeof this.editor.cellWidth !== "number" || typeof this.editor.lineHeight !== "number") return;
         const layer = document.createElement("div");
         layer.className = "cm-dart-flutter-ui-guides-layer";
@@ -301,54 +317,72 @@ export function createTermuxFlutterUiGuidesExtension(options: UiGuidesOptions): 
       private renderOverlay(): void {
         const layer = this.overlay;
         if (!layer || this.destroyed) return;
-        if (!this.enabled) { layer.replaceChildren(); return; }
-        const decorations = this.editor.state.field(decorationField, false);
-        if (!decorations) { layer.replaceChildren(); return; }
-        const doc = this.editor.state.doc;
-        const surface = this.editor.scrollDOM;
+        if (!this.enabled || !this.guideLines.length) { layer.replaceChildren(); return; }
+
+        const surface = this.editor.scrollDOM as HTMLElement;
         const surfaceRect = surface.getBoundingClientRect();
+        const layerRect = layer.getBoundingClientRect();
         const rootStyle = getComputedStyle(this.editor.dom ?? surface);
         const surfaceStyle = getComputedStyle(surface);
+        const themeForeground = this.editor.theme?.spec?.foreground;
         const color = rootStyle.getPropertyValue("--dart-flutter-ui-guides-color").trim() ||
           surfaceStyle.getPropertyValue("--dart-flutter-ui-guides-color").trim() ||
           rootStyle.getPropertyValue("--cm-flutter-ui-guides-color").trim() ||
           surfaceStyle.getPropertyValue("--cm-flutter-ui-guides-color").trim() ||
-          rootStyle.color || "#808080";
+          themeForeground || rootStyle.color || "#808080";
+
+        // CanvasView keeps its FontSpec on the view and exposes cellWidth and
+        // lineHeight in CSS pixels. Match both: ordinary DOM text advances can
+        // otherwise drift from CanvasView's device-pixel-rounded cell grid.
         const font = this.editor.font;
-        const fontFamily = font?.family || surfaceStyle.fontFamily || "monospace";
+        const fontFamily = typeof font?.family === "string" ? font.family : surfaceStyle.fontFamily;
         const fontSize = Number(font?.size) || parseFloat(surfaceStyle.fontSize) || 14;
-        const lineHeight = this.editor.lineHeight;
+        const cellWidth = Number(this.editor.cellWidth) || fontSize * 0.6;
+        const lineHeight = Number(this.editor.lineHeight) || fontSize * 1.4;
+        let letterSpacing = 0;
+        try {
+          const measureCanvas = document.createElement("canvas");
+          const context = measureCanvas.getContext("2d");
+          if (context) {
+            context.font = fontSize + "px " + fontFamily;
+            letterSpacing = cellWidth - context.measureText("M").width;
+          }
+        } catch { /* Keep the font's natural spacing if measurement is unavailable. */ }
+
         const fragment = document.createDocumentFragment();
-        decorations.between(0, doc.length, (from: number, _to: number, decoration: any) => {
-          const widget = decoration?.spec?.widget;
-          if (!(widget instanceof GuideLineWidget) || !widget.text) return;
+        for (const guide of this.guideLines) {
           let coords: any;
-          try { coords = this.editor.coordsAtPos(from, -1); } catch { return; }
-          if (!coords || coords.bottom < surfaceRect.top || coords.top > surfaceRect.bottom) return;
+          try { coords = this.editor.coordsAtPos(guide.from, -1); } catch { continue; }
+          if (!coords || coords.bottom < surfaceRect.top || coords.top > surfaceRect.bottom ||
+              coords.right < surfaceRect.left || coords.left > surfaceRect.right) continue;
+
           const item = document.createElement("span");
           item.className = "cm-dart-flutter-ui-guides";
-          item.textContent = widget.text;
-          item.style.cssText = [
-            "position:absolute",
-            "display:block",
-            "white-space:pre",
-            "pointer-events:none",
-            "user-select:none",
-            "font-style:normal",
-            "font-weight:normal",
-            "letter-spacing:0",
-            "margin:0",
-            "padding:0",
-            "opacity:.48",
-            "color:" + color,
-            "font-family:" + fontFamily,
-            "font-size:" + fontSize + "px",
-            "line-height:" + lineHeight + "px",
-            "left:" + (coords.left - surfaceRect.left) + "px",
-            "top:" + (coords.top - surfaceRect.top) + "px",
-          ].join(";");
+          item.textContent = guide.text;
+          Object.assign(item.style, {
+            position: "absolute",
+            display: "block",
+            boxSizing: "border-box",
+            whiteSpace: "pre",
+            overflow: "visible",
+            pointerEvents: "none",
+            userSelect: "none",
+            fontStyle: "normal",
+            fontWeight: "normal",
+            fontVariantLigatures: "none",
+            letterSpacing: letterSpacing + "px",
+            margin: "0",
+            padding: "0",
+            opacity: ".48",
+            color,
+            fontFamily,
+            fontSize: fontSize + "px",
+            lineHeight: lineHeight + "px",
+            left: (coords.left - layerRect.left) + "px",
+            top: (coords.top - layerRect.top) + "px",
+          } satisfies Partial<CSSStyleDeclaration>);
           fragment.appendChild(item);
-        });
+        }
         layer.replaceChildren(fragment);
       }
 
@@ -357,6 +391,7 @@ export function createTermuxFlutterUiGuidesExtension(options: UiGuidesOptions): 
       }
 
       private clearDecorations(): void {
+        this.guideLines = [];
         this.clearOverlay();
         if (!this.destroyed) this.editor.dispatch({ effects: setDecorations.of(Decoration.none) });
       }
@@ -416,13 +451,24 @@ export function createTermuxFlutterUiGuidesExtension(options: UiGuidesOptions): 
           return;
         }
         this.tracker?.trackDoc(this.editor.state.doc, guides);
-        const next = buildDecorations(this.editor.state.doc, this.tabSize(), guides);
-        if (generation === this.renderGeneration)
-          this.editor.dispatch({ effects: setDecorations.of(next) });
+        const lines = buildGuideLines(this.editor.state.doc, this.tabSize(), guides);
+        if (generation !== this.renderGeneration) return;
+        this.guideLines = lines;
+        const next = this.isCanvasRenderer ? Decoration.none : buildDecorations(lines);
+        this.editor.dispatch({ effects: setDecorations.of(next) });
+        this.scheduleOverlayRender();
       }
 
       update(update: any): void {
         this.refreshUri();
+        if (update.docChanged && this.isCanvasRenderer && this.guideLines.length) {
+          // Match CodeMirror's default widget mapping for the non-custom
+          // tracking mode. CanvasView has no guide decorations to map.
+          this.guideLines = this.guideLines.map(line => ({
+            ...line,
+            from: update.changes.mapPos(line.from, -1),
+          }));
+        }
         this.scheduleOverlayRender();
         if (!this.enabled || !update.docChanged) return;
 
@@ -444,8 +490,11 @@ export function createTermuxFlutterUiGuidesExtension(options: UiGuidesOptions): 
         const generation = ++this.renderGeneration;
         queueMicrotask(() => {
           if (this.destroyed || !this.tracker || generation !== this.renderGeneration) return;
-          const next = buildDecorations(this.editor.state.doc, this.tabSize(), guides);
+          const lines = buildGuideLines(this.editor.state.doc, this.tabSize(), guides);
+          this.guideLines = lines;
+          const next = this.isCanvasRenderer ? Decoration.none : buildDecorations(lines);
           this.editor.dispatch({ effects: setDecorations.of(next) });
+          this.scheduleOverlayRender();
         });
       }
 
