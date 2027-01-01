@@ -128,7 +128,11 @@ export function createTermuxFlutterUiGuidesExtension(options: UiGuidesOptions): 
   });
 
   class GuideLineWidget extends WidgetType {
-    constructor(readonly text: string, readonly identity: string) { super(); }
+    constructor(
+      readonly text: string,
+      readonly identity: string,
+      readonly anchorColumn: number,
+    ) { super(); }
 
     eq(other: GuideLineWidget): boolean {
       return this.identity === other.identity;
@@ -157,16 +161,14 @@ export function createTermuxFlutterUiGuidesExtension(options: UiGuidesOptions): 
       return element;
     }
 
-    // CanvasView's native label renderer paints text from the widget's
-    // anchor column; label.cells controls only the layout footprint. This is
-    // the important distinction from the former canvas-image implementation:
-    // keep the original text and native GlyphAtlas path, but reserve only a
-    // sub-cell footprint so following source text is not displaced.
+    // Dart-Code's before decoration has width: 0 and never participates in
+    // text layout. CanvasView currently emits text labels only when cells > 0,
+    // so use the smallest representable increment at this column rather than
+    // the former fixed 1/64-cell reservation. This keeps the label drawable
+    // while making its layout footprint effectively zero at every column.
     //
-    // A tiny positive width is required because CanvasView skips ordinary
-    // labels whose computed piece width is zero. Explicit cells also avoids
-    // measuring the glyph and cancelling its width with a negative padRight,
-    // which made the visual anchor depend on font/layout measurements.
+    // The label itself is still rendered by CanvasView's native GlyphAtlas
+    // path; no DOM overlay, measured glyph width, or negative padding is used.
     toCanvas(view: any): any {
       let color = "#808080";
       try {
@@ -181,7 +183,7 @@ export function createTermuxFlutterUiGuidesExtension(options: UiGuidesOptions): 
 
       return {
         text: this.text,
-        cells: 1 / 64,
+        cells: Number.EPSILON * Math.max(1, Math.abs(this.anchorColumn)),
         style: { color },
         key: "dart-flutter-ui-guides:" + color + ":" + this.identity,
       };
@@ -254,7 +256,7 @@ export function createTermuxFlutterUiGuidesExtension(options: UiGuidesOptions): 
       const text = tabAdjusted.join("");
       const identity = lineNumber + ":" + anchor + ":" + text;
       ranges.push(Decoration.widget({
-        widget: new GuideLineWidget(text, identity),
+        widget: new GuideLineWidget(text, identity, anchor),
         side: -1,
       }).range(line.from + anchor));
     }
