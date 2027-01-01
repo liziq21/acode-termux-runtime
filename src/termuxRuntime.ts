@@ -16,6 +16,11 @@ import { waitForDartAnalysisComplete } from "./dartAnalysisReadiness";
 
 const TERMUX_RUNTIME_ID = "termux";
 const DART_SERVER_ID = "dart-termux";
+let flutterUiGuidesCustomTracking = false;
+
+export function setFlutterUiGuidesCustomTracking(enabled: boolean): void {
+  flutterUiGuidesCustomTracking = enabled === true;
+}
 
 // Keep the Dart Analysis Server warm while the user temporarily views other files.
 // Acode's default client idle grace period is only 15 seconds.
@@ -1387,6 +1392,7 @@ export function registerTermuxDartServer(lsp: LspApi): void {
   });
   const flutterUiGuidesExtension = createTermuxFlutterUiGuidesExtension({
     getDocumentUri,
+    customTracking: flutterUiGuidesCustomTracking,
   });
   lsp.upsert(lsp.defineServer({
     id: DART_SERVER_ID,
