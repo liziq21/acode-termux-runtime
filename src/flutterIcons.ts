@@ -573,7 +573,7 @@ function makeExtension(): any {
             // document, so its DOMRect is empty; use the forwarded tap
             // coordinates as the tooltip anchor in that renderer.
             const rect = canvasView && event
-              ? { left: event.clientX, right: event.clientX, top: event.clientY, bottom: event.clientY }
+              ? { left: event.clientX, right: event.clientX, top: event.clientY, bottom: event.clientY, width: 0 }
               : span.getBoundingClientRect();
             tooltipAnchor = canvasView && event ? { x: event.clientX, y: event.clientY } : null;
             const bounds = panel.getBoundingClientRect();
