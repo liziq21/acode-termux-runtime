@@ -1,3 +1,9 @@
+## 0.1.256
+- Rebuild Flutter UI Guides around Dart-Code's dedicated WidgetGuideTracker and SingleDocumentPositionTracker semantics, including endpoint invalidation and immediate optional custom tracking.
+- Restore cached Flutter Outlines when Acode editor views attach or switch active files; observe switch-file/file-loaded and ignore inactive views.
+- Match upstream guide masking semantics so source-line length cannot extend the decoration character array; align CanvasView font and theme-color resolution with the DOM renderer.
+- Add the Dart-Code-compatible Flutter UI Guides custom-tracking setting (disabled by default).
+
 ## 0.1.255
 - Keep Flutter UI Guide zero-width decorations mapped through editor transactions, matching Dart-Code's optional WidgetGuideTracker behavior instead of dropping/rebuilding guides from stale outline offsets after every edit.
 - Restore Dart-Code's exact before-decoration horizontal margin.
