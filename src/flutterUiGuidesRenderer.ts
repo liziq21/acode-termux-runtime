@@ -271,6 +271,9 @@ export function createTermuxFlutterUiGuidesExtension(options: UiGuidesOptions): 
     ViewPlugin.fromClass(class {
     uri: string | null = null;
     destroyed = false;
+    // Invalidates deferred renders when a newer outline, document binding,
+    // edit transaction, or destroy supersedes their captured guide positions.
+    renderGeneration = 0;
 
     readonly manager = (globalThis as any).editorManager;
     readonly onActiveEditorChanged = (): void => this.refreshUri();
@@ -288,6 +291,7 @@ export function createTermuxFlutterUiGuidesExtension(options: UiGuidesOptions): 
     refreshUri(): void {
       const nextUri = options.getDocumentUri(this.editor);
       if (nextUri === this.uri) return;
+      this.renderGeneration++;
       unregister(this.uri, this);
       this.uri = nextUri;
       register(this.uri, this);
@@ -314,12 +318,13 @@ export function createTermuxFlutterUiGuidesExtension(options: UiGuidesOptions): 
 
     setOutline(outline: FlutterOutlineNode): void {
       if (this.destroyed || !this.uri || options.getDocumentUri(this.editor) !== this.uri) return;
+      const generation = ++this.renderGeneration;
       this.tracker?.clear();
       const guides = extractGuides(this.editor.state.doc, outline);
       if (!guides) return;
       this.tracker?.trackDoc(this.editor.state.doc, guides);
       const next = buildDecorations(this.editor.state.doc, this.tabSize(), guides);
-      if (next == null) return;
+      if (next == null || generation !== this.renderGeneration) return;
       this.editor.dispatch({ effects: setDecorations.of(next) });
     }
 
@@ -336,10 +341,14 @@ export function createTermuxFlutterUiGuidesExtension(options: UiGuidesOptions): 
         });
       });
       const guides = this.tracker.update(update.state.doc, edits);
+      const generation = ++this.renderGeneration;
       // ViewPlugin updates run inside CodeMirror's update cycle; dispatching
       // here would be re-entrant. Apply the recomputed guides afterwards.
+      // A later edit or Outline can supersede this snapshot before the
+      // microtask runs, so only the newest generation may write decorations.
       queueMicrotask(() => {
-        if (this.destroyed || this.editor.destroyed || !this.tracker) return;
+        if (this.destroyed || this.editor.destroyed || !this.tracker ||
+            generation !== this.renderGeneration) return;
         const doc = this.editor.state.doc;
         const next = buildDecorations(doc, this.tabSize(), guides);
         if (next != null) this.editor.dispatch({ effects: setDecorations.of(next) });
@@ -348,6 +357,7 @@ export function createTermuxFlutterUiGuidesExtension(options: UiGuidesOptions): 
 
     destroy(): void {
       this.destroyed = true;
+      this.renderGeneration++;
       this.manager?.off?.("switch-file", this.onActiveEditorChanged);
       this.manager?.off?.("file-loaded", this.onActiveEditorChanged);
       unregister(this.uri, this);
