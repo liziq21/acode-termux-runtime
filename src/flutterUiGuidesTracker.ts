@@ -35,32 +35,58 @@ function positionAt(doc: any, offset: number): TrackedPosition {
   return { line: line.number - 1, character: bounded - line.from };
 }
 
-/** Single-document offset/position mapping with Dart-Code's endpoint semantics. */
-export class SingleDocumentPositionTracker {
-  private readonly positions = new Map<TrackedPosition, number>();
+/** Tracks original offsets to their current offsets for one document. */
+export class SingleDocumentOffsetTracker {
+  private document: any;
+  private readonly offsets = new Map<number, number>();
 
   clear(): void {
-    this.positions.clear();
+    this.document = undefined;
+    this.offsets.clear();
+  }
+
+  trackDoc(doc: any, offsets: readonly number[]): void {
+    this.document = doc;
+    this.offsets.clear();
+    for (const offset of offsets) this.offsets.set(offset, offset);
+  }
+
+  update(doc: any, edits: readonly TrackedEdit[]): Map<number, number> {
+    if (doc !== this.document) return new Map();
+    for (const [originalOffset, currentOffset] of this.offsets) {
+      const nextOffset = updateOffset(currentOffset, edits);
+      if (nextOffset === undefined) this.offsets.delete(originalOffset);
+      else this.offsets.set(originalOffset, nextOffset);
+    }
+    return new Map(this.offsets);
+  }
+}
+
+/** Single-document position mapping layered on the offset tracker. */
+export class SingleDocumentPositionTracker {
+  private readonly tracker = new SingleDocumentOffsetTracker();
+  private readonly positionMap = new Map<TrackedPosition, number>();
+
+  clear(): void {
+    this.positionMap.clear();
+    this.tracker.clear();
   }
 
   trackDoc(doc: any, positions: readonly TrackedPosition[]): void {
-    this.positions.clear();
+    this.positionMap.clear();
     for (const position of positions) {
       const offset = offsetAt(doc, position);
-      if (offset !== undefined) this.positions.set(position, offset);
+      if (offset !== undefined) this.positionMap.set(position, offset);
     }
+    this.tracker.trackDoc(doc, [...this.positionMap.values()]);
   }
 
   update(doc: any, edits: readonly TrackedEdit[]): Map<TrackedPosition, TrackedPosition> {
+    const offsets = this.tracker.update(doc, edits);
     const updated = new Map<TrackedPosition, TrackedPosition>();
-    for (const [original, currentOffset] of this.positions) {
-      const nextOffset = updateOffset(currentOffset, edits);
-      if (nextOffset === undefined) {
-        this.positions.delete(original);
-      } else {
-        this.positions.set(original, nextOffset);
-        updated.set(original, positionAt(doc, nextOffset));
-      }
+    for (const [originalPosition, originalOffset] of this.positionMap) {
+      const nextOffset = offsets.get(originalOffset);
+      if (nextOffset !== undefined) updated.set(originalPosition, positionAt(doc, nextOffset));
     }
     return updated;
   }
