@@ -156,52 +156,6 @@ export function createTermuxFlutterUiGuidesExtension(options: UiGuidesOptions): 
       return element;
     }
 
-    /**
-     * CanvasView does not render DOM inside the text surface. Draw the guide
-     * glyphs through its documented native inline-widget hook instead.
-     *
-     * The widget remains zero-cell: guide strokes are an overlay anchored at
-     * the source column and must not participate in document layout.
-     */
-    toCanvas(editor: any): any {
-      let color = "#808080";
-      try {
-        const root = editor?.dom;
-        const scroller = editor?.scrollDOM ?? root;
-        if (root) {
-          const rootStyle = getComputedStyle(root);
-          const scrollerStyle = scroller ? getComputedStyle(scroller) : rootStyle;
-          color = rootStyle.getPropertyValue("--dart-flutter-ui-guides-color").trim() ||
-            scrollerStyle.getPropertyValue("--dart-flutter-ui-guides-color").trim() ||
-            rootStyle.getPropertyValue("--cm-flutter-ui-guides-color").trim() ||
-            scrollerStyle.getPropertyValue("--cm-flutter-ui-guides-color").trim() ||
-            rootStyle.color || color;
-        }
-      } catch { /* Detached views retain the neutral fallback. */ }
-      const text = this.text;
-      return {
-        text: "",
-        cells: 0,
-        style: { color },
-        key: "dart-flutter-ui-guides:" + color + ":" + this.identity,
-        draw: (cx: CanvasRenderingContext2D, _width: number, height: number) => {
-          const metrics = cx.measureText("M");
-          const cellWidth = metrics.width || 8;
-          const baseline = (height - (metrics.actualBoundingBoxAscent + metrics.actualBoundingBoxDescent)) / 2 +
-            metrics.actualBoundingBoxAscent;
-          cx.save();
-          cx.fillStyle = color;
-          cx.textBaseline = "alphabetic";
-          for (let index = 0; index < text.length; index++) {
-            const glyph = text[index];
-            if (glyph !== NON_BREAKING_SPACE)
-              cx.fillText(glyph, index * cellWidth, baseline);
-          }
-          cx.restore();
-        },
-      };
-    }
-
     ignoreEvent(): boolean { return true; }
   }
 
@@ -304,16 +258,106 @@ export function createTermuxFlutterUiGuidesExtension(options: UiGuidesOptions): 
       tracker?: WidgetGuideTracker;
       unsubscribeConfiguration: () => void = () => {};
       renderGeneration = 0;
+      overlay?: HTMLDivElement;
+      overlayFrame = 0;
+      overlayResizeObserver?: ResizeObserver;
+      readonly overlayScrollHandler = () => this.scheduleOverlayRender();
 
       constructor(readonly editor: any) {
         registerInstance(this);
         this.refreshUri();
+        this.initializeOverlay();
         this.unsubscribeConfiguration = options.controller.subscribe(configuration => {
           this.configure(configuration.enabled, configuration.customTracking);
         });
       }
 
+      private initializeOverlay(): void {
+        // CanvasView deliberately ignores zero-cell inline widgets. Render the
+        // same zero-width decorations in a clipped DOM layer, positioned from
+        // CanvasView's public CodeMirror-compatible geometry API instead.
+        if (!this.editor?.scrollDOM || typeof this.editor.coordsAtPos !== "function" ||
+            typeof this.editor.cellWidth !== "number" || typeof this.editor.lineHeight !== "number") return;
+        const layer = document.createElement("div");
+        layer.className = "cm-dart-flutter-ui-guides-layer";
+        layer.setAttribute("aria-hidden", "true");
+        layer.style.cssText = "position:absolute;inset:0;overflow:hidden;pointer-events:none;user-select:none;z-index:4;";
+        this.editor.scrollDOM.appendChild(layer);
+        this.overlay = layer;
+        this.editor.scrollDOM.addEventListener("scroll", this.overlayScrollHandler, { passive: true });
+        window.addEventListener("resize", this.overlayScrollHandler, { passive: true });
+        this.overlayResizeObserver = new ResizeObserver(this.overlayScrollHandler);
+        this.overlayResizeObserver.observe(this.editor.scrollDOM);
+      }
+
+      private scheduleOverlayRender(): void {
+        if (!this.overlay || this.destroyed || this.overlayFrame) return;
+        this.overlayFrame = requestAnimationFrame(() => {
+          this.overlayFrame = 0;
+          this.renderOverlay();
+        });
+      }
+
+      private renderOverlay(): void {
+        const layer = this.overlay;
+        if (!layer || this.destroyed) return;
+        if (!this.enabled) { layer.replaceChildren(); return; }
+        const decorations = this.editor.state.field(decorationField, false);
+        if (!decorations) { layer.replaceChildren(); return; }
+        const doc = this.editor.state.doc;
+        const surface = this.editor.scrollDOM;
+        const surfaceRect = surface.getBoundingClientRect();
+        const rootStyle = getComputedStyle(this.editor.dom ?? surface);
+        const surfaceStyle = getComputedStyle(surface);
+        const color = rootStyle.getPropertyValue("--dart-flutter-ui-guides-color").trim() ||
+          surfaceStyle.getPropertyValue("--dart-flutter-ui-guides-color").trim() ||
+          rootStyle.getPropertyValue("--cm-flutter-ui-guides-color").trim() ||
+          surfaceStyle.getPropertyValue("--cm-flutter-ui-guides-color").trim() ||
+          rootStyle.color || "#808080";
+        const font = this.editor.font;
+        const fontFamily = font?.family || surfaceStyle.fontFamily || "monospace";
+        const fontSize = Number(font?.size) || parseFloat(surfaceStyle.fontSize) || 14;
+        const lineHeight = this.editor.lineHeight;
+        const fragment = document.createDocumentFragment();
+        decorations.between(0, doc.length, (from: number, _to: number, decoration: any) => {
+          const widget = decoration?.spec?.widget;
+          if (!(widget instanceof GuideLineWidget) || !widget.text) return;
+          let coords: any;
+          try { coords = this.editor.coordsAtPos(from, -1); } catch { return; }
+          if (!coords || coords.bottom < surfaceRect.top || coords.top > surfaceRect.bottom) return;
+          const item = document.createElement("span");
+          item.className = "cm-dart-flutter-ui-guides";
+          item.textContent = widget.text;
+          item.style.cssText = [
+            "position:absolute",
+            "display:block",
+            "white-space:pre",
+            "pointer-events:none",
+            "user-select:none",
+            "font-style:normal",
+            "font-weight:normal",
+            "letter-spacing:0",
+            "margin:0",
+            "padding:0",
+            "opacity:.48",
+            "color:" + color,
+            "font-family:" + fontFamily,
+            "font-size:" + fontSize + "px",
+            "line-height:" + lineHeight + "px",
+            "left:" + (coords.left - surfaceRect.left) + "px",
+            "top:" + (coords.top - surfaceRect.top) + "px",
+          ].join(";");
+          fragment.appendChild(item);
+        });
+        layer.replaceChildren(fragment);
+      }
+
+      private clearOverlay(): void {
+        if (this.overlay) this.overlay.replaceChildren();
+      }
+
       private clearDecorations(): void {
+        this.clearOverlay();
         if (!this.destroyed) this.editor.dispatch({ effects: setDecorations.of(Decoration.none) });
       }
 
@@ -379,6 +423,7 @@ export function createTermuxFlutterUiGuidesExtension(options: UiGuidesOptions): 
 
       update(update: any): void {
         this.refreshUri();
+        this.scheduleOverlayRender();
         if (!this.enabled || !update.docChanged) return;
 
         if (!this.customTracking || !this.tracker) {
@@ -410,6 +455,12 @@ export function createTermuxFlutterUiGuidesExtension(options: UiGuidesOptions): 
         unregisterInstance(this);
         this.tracker?.clear();
         this.unsubscribeConfiguration();
+        if (this.overlayFrame) cancelAnimationFrame(this.overlayFrame);
+        this.editor.scrollDOM?.removeEventListener("scroll", this.overlayScrollHandler);
+        window.removeEventListener("resize", this.overlayScrollHandler);
+        this.overlayResizeObserver?.disconnect();
+        this.overlay?.remove();
+        this.overlay = undefined;
         this.uri = null;
       }
     }),
