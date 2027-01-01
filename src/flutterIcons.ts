@@ -501,7 +501,8 @@ function makeExtension(): any {
         // and the detached tooltip when the widget is destroyed.
         private cleanupTooltip: (() => void) | null = null;
 
-        toDOM(): HTMLElement {
+        toDOM(view: any): HTMLElement {
+          const canvasView = !!view?.canvas;
           const span = document.createElement("span");
           span.className = "tr-flutter-icon tr-flutter-icon--" + ref.kind.toLowerCase();
           span.textContent = String.fromCodePoint(ref.codepoint);
@@ -565,7 +566,13 @@ function makeExtension(): any {
             panel.append(preview, details);
             document.body.append(panel);
             tooltip = panel;
-            const rect = span.getBoundingClientRect();
+            // CanvasView creates this DOM node lazily only while forwarding
+            // a tap to the widget. It is intentionally not attached to the
+            // document, so its DOMRect is empty; use the forwarded tap
+            // coordinates as the tooltip anchor in that renderer.
+            const rect = canvasView && event
+              ? { left: event.clientX, right: event.clientX, top: event.clientY, bottom: event.clientY }
+              : span.getBoundingClientRect();
             const bounds = panel.getBoundingClientRect();
             const margin = 8;
             let left = rect.left + (rect.width - bounds.width) / 2;
@@ -584,6 +591,17 @@ function makeExtension(): any {
             }
           };
           span.addEventListener("pointerenter", event => showTooltip(event as PointerEvent));
+          // CanvasView forwards widget taps as synthetic mousedown/click
+          // events to the lazily-created DOM widget (not pointer events).
+          // Preserve the same touch preview interaction as the DOM renderer.
+          if (canvasView) {
+            span.addEventListener("click", event => {
+              event.preventDefault();
+              event.stopPropagation();
+              if (tooltip) hideTooltip();
+              else showTooltip(event as MouseEvent, true);
+            });
+          }
           span.addEventListener("pointerleave", event => {
             if ((event as PointerEvent).pointerType !== "touch") hideTooltip();
           });
