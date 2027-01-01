@@ -173,7 +173,7 @@ export async function openDstermTerminal(
     ...(settings.fontFamily.trim() ? { fontFamily: settings.fontFamily.trim() } : {}),
   };
   let ui: AcodeTerminalInstance;
-  let restoreSidebar: (() => void) | void;
+  let restoreSidebar: (() => void) | void = undefined;
   try {
     restoreSidebar = beforeCreateUi?.();
     ui = await terminalApi.createLocal(terminalOptions);
