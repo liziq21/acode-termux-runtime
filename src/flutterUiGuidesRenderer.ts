@@ -267,8 +267,15 @@ export function createTermuxFlutterUiGuidesExtension(options: UiGuidesOptions): 
       unregister(this.uri, this);
       this.uri = nextUri;
       register(this.uri, this);
-      // Wait for the authoritative outline notification for this document.
-      // Dispatching from a ViewPlugin update/constructor would be re-entrant.
+      // The analyzer's file tracker retains the last outline per document.
+      // Reapply it when a view is created or rebound, just like Dart-Code's
+      // buildForTextEditor() on active-editor changes.
+      const cached = nextUri ? outlinesByUri.get(nextUri) : undefined;
+      if (cached) {
+        queueMicrotask(() => {
+          if (!this.destroyed && this.uri === nextUri) this.setOutline(cached);
+        });
+      }
     }
 
     tabSize(): number {
