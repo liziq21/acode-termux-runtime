@@ -121,6 +121,45 @@ export function createTermuxCodeLensExtension(options: CodeLensOptions): any {
       return wrapper;
     }
 
+    toCanvas(view: any): any {
+      // Acode's CanvasView asks widgets for a canvas representation instead
+      // of calling toDOM(). Keep the same compact outlined Run affordance in
+      // both renderers; the CodeLens remains anchored after the declaration's
+      // leading indentation by the shared decoration position below.
+      let color = "#858585";
+      try {
+        if (view?.dom) color = getComputedStyle(view.dom).getPropertyValue("--cm-lsp-code-lens-color").trim() ||
+          getComputedStyle(view.dom).color || color;
+      } catch { /* Retain the neutral fallback when theme lookup is unavailable. */ }
+      const label = "Run";
+      return {
+        text: "",
+        cells: 2.5,
+        key: "dart-code-lens:" + color + ":" + this.identity,
+        draw: (cx: any, width: number, height: number) => {
+          const boxHeight = Math.max(1, height * 0.66);
+          const boxY = (height - boxHeight) / 2;
+          cx.save();
+          cx.strokeStyle = color;
+          cx.fillStyle = color;
+          cx.lineWidth = Math.max(1, height * 0.045);
+          cx.globalAlpha = 0.78;
+          if (typeof cx.roundRect === "function") {
+            cx.beginPath();
+            cx.roundRect(1, boxY, Math.max(1, width - 2), boxHeight, Math.max(1, height * 0.12));
+            cx.stroke();
+          } else {
+            cx.strokeRect(1, boxY, Math.max(1, width - 2), boxHeight);
+          }
+          cx.font = "600 " + Math.max(1, Math.round(height * 0.46)) + "px sans-serif";
+          cx.textAlign = "center";
+          cx.textBaseline = "middle";
+          cx.fillText(label, width / 2, height / 2);
+          cx.restore();
+        },
+      };
+    }
+
     ignoreEvent(): boolean { return true; }
   }
 
