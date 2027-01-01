@@ -1,3 +1,6 @@
+## 0.1.258
+- Clear tracked Widget Guide endpoints and old decorations whenever an EditorView is rebound to a different document, preventing guides from the previous tab leaking into a document that has no cached Flutter Outline.
+
 ## 0.1.257
 - Prevent deferred Flutter UI Guide renders from applying obsolete guide positions after a newer edit, Outline publication, editor rebind, or view destruction.
 - Include newly created editor tabs in the Acode editor lifecycle notifications used to restore the active document's Flutter Outline.
