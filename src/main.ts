@@ -93,12 +93,15 @@ function applyDstermSettings(): void {
   setDstermRuntimeOptions({ ...dstermSettings, token });
 }
 function restartActiveDartLspAfterSettingsChange(reconfigureServer = false): void {
+  const lsp = acode.require("lsp");
+  // Extension instances are captured in the registered server definition.
+  // Refresh that definition even when no Dart editor is active, otherwise a
+  // later connection would keep the previous UI Guides configuration.
+  if (reconfigureServer) registerTermuxDartServer(lsp);
   if (!isActiveDartEditorDocument()) {
     console.info("[Termux Runtime] DSTerm settings saved; they will apply to the next Dart LSP connection");
     return;
   }
-  const lsp = acode.require("lsp");
-  if (reconfigureServer) registerTermuxDartServer(lsp);
   void restartTermuxDartLsp(lsp).catch(error => {
     console.error("[Termux Runtime] Could not apply changed plugin settings to the active Dart LSP", error);
   });
