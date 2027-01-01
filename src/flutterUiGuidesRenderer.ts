@@ -350,56 +350,71 @@ export function createTermuxFlutterUiGuidesExtension(options: UiGuidesOptions): 
           surfaceStyle.getPropertyValue("--cm-flutter-ui-guides-color").trim() ||
           themeForeground || rootStyle.color || "#808080";
 
-        // Match CanvasView's GlyphAtlas inputs. GlyphAtlas rasterizes with
-        // fontString(metrics.spec, dpr), places each glyph at its cell origin,
-        // and uses metrics.baselineDev for the row baseline. Drawing each
-        // character at that same origin avoids browser flex centering and
-        // reproduces the atlas's actualBoundingBox-based glyph placement.
+        // Use CanvasView's own glyph atlas rather than re-rasterizing text
+        // with this overlay's Canvas2D context. Scene positions atlas glyphs
+        // at cellOrigin + glyph.ox/oy and advances by glyph.cells. A direct
+        // fillText() call has different ink bounds/bearings even with the same
+        // font and baseline, which is the source of the visible guide offset.
         const metrics = this.editor.metrics;
-        const font = metrics?.spec ?? this.editor.font;
-        const fontFamily = typeof font?.family === "string" ? font.family : surfaceStyle.fontFamily;
-        const fontSize = Number(font?.size) || parseFloat(surfaceStyle.fontSize) || 14;
-        const cellWidth = Number(metrics?.cellWidth ?? this.editor.cellWidth) || fontSize * 0.6;
-        const lineHeight = Number(metrics?.lineHeight ?? this.editor.lineHeight) || fontSize * 1.4;
-        const baseline = Number.isFinite(metrics?.baselineDev)
-          ? metrics.baselineDev / dpr
-          : (lineHeight + fontSize) / 2;
-
-        context.font = `normal ${fontSize}px ${fontFamily}`;
-        context.textAlign = "left";
-        context.textBaseline = "alphabetic";
-        context.direction = "ltr";
-        context.globalAlpha = 0.48;
-        context.fillStyle = color;
-
+        const cellWidth = Number(metrics?.cellWidth ?? this.editor.cellWidth) || 1;
         const atlas = this.editor.atlas;
+        const atlasSource = atlas?.source;
+        if (!atlas || typeof atlas.glyph !== "function" || !atlasSource) return;
+
+        context.globalAlpha = 0.48;
+        const tintedGlyphs = new Map<string, HTMLCanvasElement>();
+        const tintGlyph = (character: string, glyph: any): HTMLCanvasElement | null => {
+          const cached = tintedGlyphs.get(character);
+          if (cached) return cached;
+          if (!(glyph.w > 0 && glyph.h > 0)) return null;
+
+          const bitmap = document.createElement("canvas");
+          bitmap.width = glyph.w;
+          bitmap.height = glyph.h;
+          const bitmapContext = bitmap.getContext("2d");
+          if (!bitmapContext) return null;
+          bitmapContext.drawImage(
+            atlasSource,
+            glyph.u, glyph.v, glyph.w, glyph.h,
+            0, 0, glyph.w, glyph.h,
+          );
+          bitmapContext.globalCompositeOperation = "source-in";
+          bitmapContext.fillStyle = color;
+          bitmapContext.fillRect(0, 0, glyph.w, glyph.h);
+          tintedGlyphs.set(character, bitmap);
+          return bitmap;
+        };
+
         for (const guide of this.guideLines) {
           let coords: any;
           try { coords = this.editor.coordsAtPos(guide.from, -1); } catch { continue; }
           if (!coords || coords.bottom < overlayRect.top || coords.top > overlayRect.bottom ||
               coords.right < overlayRect.left || coords.left > overlayRect.right) continue;
 
-          // CanvasView virtualizes scrolling: scrollDOM does not move its
-          // children with scrollTop/scrollLeft. coordsAtPos() already includes
-          // contentLeft and the virtual scroll offsets. Convert viewport
-          // coordinates into this canvas's own CSS-pixel coordinate space.
-          // Keep Dart-Code's original before-decoration margin (0 1px 0 -1px).
+          // coordsAtPos() already includes CanvasView's contentLeft and
+          // virtual scroll offsets. Convert viewport coordinates into this
+          // overlay's CSS-pixel space. Keep Dart-Code's -1px left margin.
           const x0 = (coords.left - overlayRect.left) * scaleX - 1;
           const y0 = (coords.top - overlayRect.top) * scaleY;
           let x = x0;
           for (const character of guide.text) {
-            // CanvasView's ox/oy are offsets for the *rasterized atlas
-            // bitmap slot*, not offsets for Canvas2D.fillText's pen origin.
-            // fillText already positions the glyph from its alphabetic
-            // baseline, so applying those bearings here double-shifts the ink.
-            // Keep CanvasView's measured cell advance for Unicode glyphs.
-            const cells = typeof atlas?.cellsOf === "function"
-              ? atlas.cellsOf(character)
-              : 1;
-            if (character !== NON_BREAKING_SPACE) {
-              context.fillText(character, x, y0 + baseline);
+            if (character === NON_BREAKING_SPACE) {
+              x += atlas.cellsOf(character) * cellWidth;
+              continue;
             }
-            x += cells * cellWidth;
+
+            const glyph = atlas.glyph(0, character);
+            const bitmap = tintGlyph(character, glyph);
+            if (bitmap) {
+              // This is the same placement used by Scene.emitContent():
+              // cell origin plus the atlas bearing, in CSS pixels.
+              context.drawImage(
+                bitmap,
+                x + glyph.ox, y0 + glyph.oy,
+                glyph.w / dpr, glyph.h / dpr,
+              );
+            }
+            x += (Number(glyph?.cells) || atlas.cellsOf(character) || 1) * cellWidth;
           }
         }
         context.globalAlpha = 1;
