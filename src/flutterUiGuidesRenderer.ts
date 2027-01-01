@@ -157,11 +157,16 @@ export function createTermuxFlutterUiGuidesExtension(options: UiGuidesOptions): 
       return element;
     }
 
-    // CanvasView renders non-drawing widget labels through the same
-    // LineLayouts + GlyphAtlas path as document text. Keep the label's
-    // logical width below one cell, while its text is painted from the
-    // anchor position. This is the closest equivalent of VS Code's
-    // zero-width before decoration and avoids a separately rasterized font.
+    // CanvasView's native label renderer paints text from the widget's
+    // anchor column; label.cells controls only the layout footprint. This is
+    // the important distinction from the former canvas-image implementation:
+    // keep the original text and native GlyphAtlas path, but reserve only a
+    // sub-cell footprint so following source text is not displaced.
+    //
+    // A tiny positive width is required because CanvasView skips ordinary
+    // labels whose computed piece width is zero. Explicit cells also avoids
+    // measuring the glyph and cancelling its width with a negative padRight,
+    // which made the visual anchor depend on font/layout measurements.
     toCanvas(view: any): any {
       let color = "#808080";
       try {
@@ -174,16 +179,9 @@ export function createTermuxFlutterUiGuidesExtension(options: UiGuidesOptions): 
         }
       } catch { /* Keep a visible fallback for detached CanvasViews. */ }
 
-      // Use the same measured width CanvasView uses when laying out labels.
-      // This matters when a fallback font gives a box-drawing glyph a
-      // non-default cell width. The label itself is still painted from its
-      // anchor through GlyphAtlas; only its layout contribution is cancelled.
-      const textWidth = Number.isFinite(view?.layouts?.width?.(this.text))
-        ? view.layouts.width(this.text) : this.text.length;
-      const logicalRemainder = 1 / 64;
       return {
         text: this.text,
-        padRight: -textWidth + logicalRemainder,
+        cells: 1 / 64,
         style: { color },
         key: "dart-flutter-ui-guides:" + color + ":" + this.identity,
       };
