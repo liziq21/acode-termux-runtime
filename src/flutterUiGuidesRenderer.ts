@@ -288,24 +288,23 @@ export function createTermuxFlutterUiGuidesExtension(options: UiGuidesOptions): 
       }
 
       private initializeOverlay(): void {
-        // Identify CanvasView by its documented drawing-canvas property. A DOM
-        // EditorView also has scrollDOM/coordsAtPos, so geometry checks alone
-        // would incorrectly install a second renderer there.
+        // Identify CanvasView by its drawing-canvas property. Draw guides
+        // into a transparent 2D canvas using the same font metrics and
+        // baseline as CanvasView's GlyphAtlas renderer.
         if (!this.isCanvasRenderer || !this.editor?.scrollDOM ||
             typeof this.editor.coordsAtPos !== "function" ||
             typeof this.editor.cellWidth !== "number" || typeof this.editor.lineHeight !== "number") return;
-        const layer = document.createElement("div");
+        const layer = document.createElement("canvas");
         layer.className = "cm-dart-flutter-ui-guides-layer";
         layer.setAttribute("aria-hidden", "true");
-        layer.style.cssText = "position:absolute;inset:0;overflow:hidden;pointer-events:none;user-select:none;z-index:4;";
+        layer.style.cssText = "position:absolute;inset:0;width:100%;height:100%;overflow:hidden;pointer-events:none;user-select:none;z-index:4;";
         this.editor.scrollDOM.appendChild(layer);
-        this.overlay = layer;
+        this.overlay = layer as any;
         this.editor.scrollDOM.addEventListener("scroll", this.overlayScrollHandler, { passive: true });
         window.addEventListener("resize", this.overlayScrollHandler, { passive: true });
         this.overlayResizeObserver = new ResizeObserver(this.overlayScrollHandler);
         this.overlayResizeObserver.observe(this.editor.scrollDOM);
       }
-
       private scheduleOverlayRender(): void {
         if (!this.overlay || this.destroyed || this.overlayFrame) return;
         this.overlayFrame = requestAnimationFrame(() => {
@@ -315,13 +314,26 @@ export function createTermuxFlutterUiGuidesExtension(options: UiGuidesOptions): 
       }
 
       private renderOverlay(): void {
-        const layer = this.overlay;
-        if (!layer || this.destroyed) return;
-        if (!this.enabled || !this.guideLines.length) { layer.replaceChildren(); return; }
-
+        const canvas = this.overlay as unknown as HTMLCanvasElement | undefined;
+        if (!canvas || this.destroyed) return;
         const surface = this.editor.scrollDOM as HTMLElement;
         const surfaceRect = surface.getBoundingClientRect();
-        const layerRect = layer.getBoundingClientRect();
+        const width = Math.max(1, surface.clientWidth);
+        const height = Math.max(1, surface.clientHeight);
+        const dpr = Number(this.editor.dpr) || window.devicePixelRatio || 1;
+        const backingWidth = Math.max(1, Math.round(width * dpr));
+        const backingHeight = Math.max(1, Math.round(height * dpr));
+        if (canvas.width !== backingWidth || canvas.height !== backingHeight) {
+          canvas.width = backingWidth;
+          canvas.height = backingHeight;
+        }
+
+        const context = canvas.getContext("2d");
+        if (!context) return;
+        context.setTransform(dpr, 0, 0, dpr, 0, 0);
+        context.clearRect(0, 0, width, height);
+        if (!this.enabled || !this.guideLines.length) return;
+
         const rootStyle = getComputedStyle(this.editor.dom ?? surface);
         const surfaceStyle = getComputedStyle(surface);
         const themeForeground = this.editor.theme?.spec?.foreground;
@@ -331,81 +343,49 @@ export function createTermuxFlutterUiGuidesExtension(options: UiGuidesOptions): 
           surfaceStyle.getPropertyValue("--cm-flutter-ui-guides-color").trim() ||
           themeForeground || rootStyle.color || "#808080";
 
-        // CanvasView lays out text on a fixed cell grid. Its measured cell
-        // width is the authoritative horizontal unit; measuring "M" and
-        // applying letter-spacing to a whole DOM string is not equivalent
-        // (especially for box-drawing glyphs and fallback fonts).
+        // Match CanvasView's GlyphAtlas inputs. GlyphAtlas rasterizes with
+        // fontString(metrics.spec, dpr), places each glyph at its cell origin,
+        // and uses metrics.baselineDev for the row baseline. Drawing each
+        // character at that same origin avoids browser flex centering and
+        // reproduces the atlas's actualBoundingBox-based glyph placement.
         const metrics = this.editor.metrics;
         const font = metrics?.spec ?? this.editor.font;
         const fontFamily = typeof font?.family === "string" ? font.family : surfaceStyle.fontFamily;
         const fontSize = Number(font?.size) || parseFloat(surfaceStyle.fontSize) || 14;
         const cellWidth = Number(metrics?.cellWidth ?? this.editor.cellWidth) || fontSize * 0.6;
         const lineHeight = Number(metrics?.lineHeight ?? this.editor.lineHeight) || fontSize * 1.4;
+        const baseline = Number.isFinite(metrics?.baselineDev)
+          ? metrics.baselineDev / dpr
+          : (lineHeight + fontSize) / 2;
 
-        const fragment = document.createDocumentFragment();
+        context.font = `normal ${fontSize}px ${fontFamily}`;
+        context.textAlign = "left";
+        context.textBaseline = "alphabetic";
+        context.direction = "ltr";
+        context.globalAlpha = 0.48;
+        context.fillStyle = color;
+
         for (const guide of this.guideLines) {
           let coords: any;
           try { coords = this.editor.coordsAtPos(guide.from, -1); } catch { continue; }
           if (!coords || coords.bottom < surfaceRect.top || coords.top > surfaceRect.bottom ||
               coords.right < surfaceRect.left || coords.left > surfaceRect.right) continue;
 
-          const item = document.createElement("span");
-          item.className = "cm-dart-flutter-ui-guides";
-          Object.assign(item.style, {
-            position: "absolute",
-            display: "flex",
-            flexDirection: "row",
-            flexWrap: "nowrap",
-            boxSizing: "border-box",
-            whiteSpace: "pre",
-            overflow: "visible",
-            pointerEvents: "none",
-            userSelect: "none",
-            fontStyle: "normal",
-            fontWeight: "normal",
-            fontVariantLigatures: "none",
-            letterSpacing: "0",
-            margin: "0",
-            padding: "0",
-            opacity: ".48",
-            color,
-            fontFamily,
-            fontSize: fontSize + "px",
-            lineHeight: lineHeight + "px",
-            // Dart-Code's zero-width before decoration uses margin-left:-1px.
-            left: (coords.left - layerRect.left - 1) + "px",
-            top: (coords.top - layerRect.top) + "px",
-          } satisfies Partial<CSSStyleDeclaration>);
-
-          // Give every Unicode guide character exactly one CanvasView cell.
-          // This prevents glyph advance differences from accumulating into
-          // horizontal drift or an overlong line. Centering each glyph in its
-          // cell mirrors CanvasView's cell-based glyph placement.
-          for (const character of Array.from(guide.text)) {
-            const cell = document.createElement("span");
-            cell.textContent = character;
-            Object.assign(cell.style, {
-              display: "inline-flex",
-              flex: "0 0 " + cellWidth + "px",
-              width: cellWidth + "px",
-              height: lineHeight + "px",
-              boxSizing: "border-box",
-              justifyContent: "center",
-              alignItems: "center",
-              margin: "0",
-              padding: "0",
-              lineHeight: lineHeight + "px",
-              font: "normal " + fontSize + "px " + fontFamily,
-              letterSpacing: "0",
-              whiteSpace: "pre",
-            } satisfies Partial<CSSStyleDeclaration>);
-            item.appendChild(cell);
+          // coordsAtPos returns the origin of the first character cell.
+          // The -1px offset preserves Dart-Code's before-decoration margin.
+          const x0 = coords.left - surfaceRect.left - 1;
+          const y0 = coords.top - surfaceRect.top;
+          const chars = Array.from(guide.text);
+          for (let index = 0; index < chars.length; index++) {
+            const character = chars[index];
+            // CanvasView's scene renderer advances by cellWidth and applies
+            // the atlas glyph's bearing internally. fillText at the cell
+            // origin has the same bearing semantics; do not center the ink.
+            context.fillText(character, x0 + index * cellWidth, y0 + baseline);
           }
-          fragment.appendChild(item);
         }
-        layer.replaceChildren(fragment);
+        context.globalAlpha = 1;
       }
-
       private clearOverlay(): void {
         if (this.overlay) this.overlay.replaceChildren();
       }
