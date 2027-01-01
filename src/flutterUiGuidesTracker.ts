@@ -52,7 +52,9 @@ export class SingleDocumentOffsetTracker {
   }
 
   update(doc: any, edits: readonly TrackedEdit[]): Map<number, number> {
-    if (doc !== this.document) return new Map();
+    // CodeMirror replaces its immutable Text value after each transaction;
+    // the owning ViewPlugin scopes this tracker to one document/view.
+    this.document = doc;
     for (const [originalOffset, currentOffset] of this.offsets) {
       const nextOffset = updateOffset(currentOffset, edits);
       if (nextOffset === undefined) this.offsets.delete(originalOffset);
