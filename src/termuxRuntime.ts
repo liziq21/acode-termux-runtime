@@ -16,7 +16,12 @@ import { waitForDartAnalysisComplete } from "./dartAnalysisReadiness";
 
 const TERMUX_RUNTIME_ID = "termux";
 const DART_SERVER_ID = "dart-termux";
+let flutterUiGuidesEnabled = false;
 let flutterUiGuidesCustomTracking = false;
+
+export function setFlutterUiGuidesEnabled(enabled: boolean): void {
+  flutterUiGuidesEnabled = enabled === true;
+}
 
 export function setFlutterUiGuidesCustomTracking(enabled: boolean): void {
   flutterUiGuidesCustomTracking = enabled === true;
@@ -1390,10 +1395,12 @@ export function registerTermuxDartServer(lsp: LspApi): void {
   const closingLabelsExtension = createTermuxClosingLabelsExtension({
     getDocumentUri,
   });
-  const flutterUiGuidesExtension = createTermuxFlutterUiGuidesExtension({
-    getDocumentUri,
-    customTracking: flutterUiGuidesCustomTracking,
-  });
+  const flutterUiGuidesExtension = flutterUiGuidesEnabled
+    ? createTermuxFlutterUiGuidesExtension({
+        getDocumentUri,
+        customTracking: flutterUiGuidesCustomTracking,
+      })
+    : undefined;
   lsp.upsert(lsp.defineServer({
     id: DART_SERVER_ID,
     label: "Dart / Flutter (Termux)",
@@ -1426,7 +1433,7 @@ export function registerTermuxDartServer(lsp: LspApi): void {
         inlayHintsExtension,
         semanticTokensExtension,
         closingLabelsExtension,
-        flutterUiGuidesExtension,
+        ...(flutterUiGuidesExtension ? [flutterUiGuidesExtension] : []),
         {
           clientCapabilities: {
             workspace: {
