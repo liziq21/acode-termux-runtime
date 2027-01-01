@@ -141,14 +141,12 @@ export function createTermuxCodeLensExtension(options: CodeLensOptions): any {
       let fontSize = 14;
       let fontFamily = "monospace";
       let cellWidth = 8.4;
-      let lineHeight = 18;
       try {
         if (view?.dom) {
           const style = getComputedStyle(view.contentDOM ?? view.dom);
           fontSize = Number.parseFloat(style.fontSize) || fontSize;
           fontFamily = style.fontFamily || fontFamily;
           cellWidth = Number(view.defaultCharacterWidth) || cellWidth;
-          lineHeight = Number(view.defaultLineHeight) || lineHeight;
         }
       } catch { /* Keep safe editor-metric fallbacks for detached views. */ }
       // DOM CSS: button font-size=.68em, min-width=2.5em and
