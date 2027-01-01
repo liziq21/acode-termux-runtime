@@ -33,6 +33,7 @@ export class WidgetPreviewBesideView {
   private pane: EditorPane | null = null;
   private host: HTMLElement | null = null;
   private frame: HTMLIFrameElement | null = null;
+  private closeAction: HTMLLIElement | null = null;
   private observer: MutationObserver | null = null;
   private manager: EditorManagerApi | null = null;
   private disposed = false;
@@ -102,21 +103,38 @@ export class WidgetPreviewBesideView {
     paneRoot?.classList.add("widget-preview-beside-active");
     this.installStyles();
 
+    // Acode's native pane toolbar is the pane tab list. Add the close action
+    // there as a native tile instead of drawing a second toolbar over the
+    // preview content.
+    const closeAction = document.createElement("li");
+    closeAction.className = "tile widget-preview-beside-close";
+    closeAction.title = "关闭 Flutter Widget Preview 窗口，不停止预览服务";
+    closeAction.setAttribute("role", "button");
+    closeAction.setAttribute("tabindex", "0");
+    closeAction.setAttribute("aria-label", "关闭 Flutter Widget Preview 窗口");
+    const closeIcon = document.createElement("span");
+    closeIcon.className = "icon clearclose";
+    const closeLabel = document.createElement("span");
+    closeLabel.className = "text";
+    closeLabel.textContent = "关闭窗口";
+    closeAction.append(closeIcon, closeLabel);
+    closeAction.addEventListener("click", event => {
+      event.preventDefault();
+      event.stopPropagation();
+      this.close();
+    });
+    closeAction.addEventListener("keydown", event => {
+      if (event.key !== "Enter" && event.key !== " ") return;
+      event.preventDefault();
+      event.stopPropagation();
+      this.close();
+    });
+    pane.tabList.append(closeAction);
+    this.closeAction = closeAction;
+
     const host = document.createElement("section");
     host.className = "widget-preview-beside-host";
     host.setAttribute("aria-label", "Flutter Widget Preview");
-    const header = document.createElement("header");
-    header.className = "widget-preview-beside-header";
-    const title = document.createElement("span");
-    title.textContent = "Flutter Widget Preview";
-    const close = document.createElement("button");
-    close.type = "button";
-    close.className = "btn";
-    close.textContent = "关闭窗口";
-    close.title = "关闭 Flutter Widget Preview 窗口，不停止预览服务";
-    close.setAttribute("aria-label", "关闭 Flutter Widget Preview 窗口");
-    close.addEventListener("click", () => this.close());
-    header.append(title, close);
 
     const frame = document.createElement("iframe");
     frame.title = "Flutter Widget Preview";
@@ -134,7 +152,7 @@ export class WidgetPreviewBesideView {
     for (const eventName of ["pointerdown", "pointerup", "wheel", "touchstart", "touchmove"]) {
       frame.addEventListener(eventName, event => event.stopPropagation(), { passive: true });
     }
-    host.append(header, frame);
+    host.append(frame);
     pane.content.append(host);
     this.host = host;
     this.frame = frame;
@@ -190,8 +208,8 @@ export class WidgetPreviewBesideView {
     style.textContent = `
       .editor-pane.widget-preview-beside-pane > .editor-pane-content { min-width:0; min-height:0; }
       .widget-preview-beside-host { display:flex; flex:1 1 auto; flex-direction:column; min-width:0; min-height:0; width:100%; height:100%; overflow:hidden; }
-      .widget-preview-beside-header { display:flex; flex:0 0 auto; align-items:center; justify-content:space-between; gap:8px; min-height:36px; padding:4px 8px; box-sizing:border-box; border-bottom:1px solid var(--border-color, #8885); color:var(--text-color, inherit); font-size:12px; }
-      .widget-preview-beside-header button { flex:0 0 auto; padding:3px 9px; font-size:12px; }
+      .editor-pane-tabs > .widget-preview-beside-close { order:9999; flex:0 0 auto; min-width:0 !important; max-width:none !important; margin-left:auto; cursor:pointer; }
+      .editor-pane-tabs > .widget-preview-beside-close:focus-visible { outline:2px solid var(--active-color); outline-offset:-2px; }
       @media (max-width:720px) {
         .editor-pane-root.widget-preview-beside-active .editor-pane { display:flex !important; min-width:0; min-height:0; }
         .editor-pane-root.widget-preview-beside-active .editor-pane-split { display:flex !important; min-width:100%; min-height:100%; }
@@ -229,6 +247,8 @@ export class WidgetPreviewBesideView {
     pane?.element.closest(".editor-pane-root")?.classList.remove("widget-preview-beside-active");
     this.frame = null;
     this.host = null;
+    this.closeAction?.remove();
+    this.closeAction = null;
     this.pane = null;
     this.manager = null;
     this.originalTabListHidden = false;
