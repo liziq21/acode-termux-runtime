@@ -138,43 +138,55 @@ export function createTermuxCodeLensExtension(options: CodeLensOptions): any {
         }
       } catch { /* Retain the CodeMirror CodeLens base-theme fallback. */ }
       const actionCount = Math.max(1, this.actions.length);
-      // Match the DOM button's 2.5em minimum width at .68em font size,
-      // its horizontal padding/border, the .35em flex gap, and the
-      // wrapper's trailing 1ch margin.
-      const buttonCells = 1.7;
-      const gapCells = 0.35;
-      const trailingCells = 1;
-      const buttonsCells = buttonCells * actionCount + gapCells * (actionCount - 1);
-      const totalCells = buttonsCells + trailingCells;
+      let fontSize = 14;
+      let fontFamily = "monospace";
+      let cellWidth = 8.4;
+      let lineHeight = 18;
+      try {
+        if (view?.dom) {
+          const style = getComputedStyle(view.contentDOM ?? view.dom);
+          fontSize = Number.parseFloat(style.fontSize) || fontSize;
+          fontFamily = style.fontFamily || fontFamily;
+          cellWidth = Number(view.defaultCharacterWidth) || cellWidth;
+          lineHeight = Number(view.defaultLineHeight) || lineHeight;
+        }
+      } catch { /* Keep safe editor-metric fallbacks for detached views. */ }
+      // DOM CSS: button font-size=.68em, min-width=2.5em and
+      // height=1.35em; wrapper margin-right=1ch. Canvas cells are
+      // character cells, not CSS ems, so convert measured CSS pixels.
+      const buttonFontSize = fontSize * 0.68;
+      const buttonWidth = buttonFontSize * 2.5;
+      const buttonHeight = buttonFontSize * 1.35;
+      const trailingWidth = cellWidth;
+      const totalWidth = buttonWidth * actionCount + trailingWidth;
+      const totalCells = totalWidth / cellWidth;
       return {
         text: "",
         cells: totalCells,
-        key: "dart-code-lens:" + color + ":" + this.identity,
+        key: "dart-code-lens:" + color + ":" + fontFamily + ":" + fontSize + ":" + cellWidth + ":" + this.identity,
         draw: (cx: any, width: number, height: number) => {
-          const scale = width / totalCells;
-          const actionWidth = buttonCells * scale;
-          const gapWidth = gapCells * scale;
-          const boxHeight = Math.max(1, height * 0.9);
+          const scale = width / totalWidth;
+          const actionWidth = buttonWidth * scale;
+          const boxHeight = Math.max(1, buttonHeight * scale);
           const boxY = (height - boxHeight) / 2;
           cx.save();
           cx.strokeStyle = color;
           cx.fillStyle = color;
-          cx.lineWidth = Math.max(1, height * 0.045);
+          cx.lineWidth = Math.max(1, scale);
           cx.globalAlpha = 0.78;
-          cx.font = "600 " + Math.max(1, Math.round(height * 0.68)) + "px sans-serif";
+          cx.font = "600 " + buttonFontSize * scale + "px " + fontFamily;
           cx.textAlign = "center";
           cx.textBaseline = "middle";
           for (let index = 0; index < actionCount; index++) {
-            const boxX = index * (actionWidth + gapWidth);
-            const boxWidth = actionWidth * 0.96;
+            const boxX = index * actionWidth;
             if (typeof cx.roundRect === "function") {
               cx.beginPath();
-              cx.roundRect(boxX + 1, boxY, Math.max(1, boxWidth - 2), boxHeight, Math.max(1, height * 0.12));
+              cx.roundRect(boxX + scale / 2, boxY, Math.max(1, actionWidth - scale), boxHeight, 3 * scale);
               cx.stroke();
             } else {
-              cx.strokeRect(boxX + 1, boxY, Math.max(1, boxWidth - 2), boxHeight);
+              cx.strokeRect(boxX + scale / 2, boxY, Math.max(1, actionWidth - scale), boxHeight);
             }
-            cx.fillText("Run", boxX + boxWidth / 2, height / 2);
+            cx.fillText("Run", boxX + actionWidth / 2, height / 2);
           }
           cx.restore();
         },
