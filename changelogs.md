@@ -1,3 +1,6 @@
+## 0.1.247
+- Match Dart-Code Widget Preview theme handling by selecting Acode surface/text colors per preview location (editor/Beside versus sidebar), observing the resolved Acode theme, and synchronizing only when the relevant surface background changes. Remove the incorrect shared sidebar-palette mapping and iframe background override.
+
 ## 0.1.246
 - Move the Beside preview close action into Acode's native editor-pane tab/action strip; remove the duplicate close control from the preview content area. Use a native tile with keyboard activation and preserve the preview service when closing the pane.
 
