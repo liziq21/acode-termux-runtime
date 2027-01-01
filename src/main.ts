@@ -102,10 +102,18 @@ function restartActiveDartLspAfterSettingsChange(): void {
   });
 }
 function handlePluginSettingChange(key: string, value: unknown): void {
-  if (key === "flutterUiGuidesEnabled") {\n    dstermSettings.flutterUiGuidesEnabled = value === true;\n    persistDstermSettings();\n    setFlutterUiGuidesEnabled(dstermSettings.flutterUiGuidesEnabled);\n    restartActiveDartLspAfterSettingsChange();\n    return;\n  }\n  if (key === "flutterUiGuidesCustomTracking") {
+  if (key === "flutterUiGuidesEnabled") {
+    dstermSettings.flutterUiGuidesEnabled = value === true;
+    persistDstermSettings();
+    setFlutterUiGuidesEnabled(dstermSettings.flutterUiGuidesEnabled);
+    restartActiveDartLspAfterSettingsChange();
+    return;
+  }
+  if (key === "flutterUiGuidesCustomTracking") {
     dstermSettings.flutterUiGuidesCustomTracking = value === true;
     persistDstermSettings();
-    setFlutterUiGuidesEnabled(dstermSettings.flutterUiGuidesEnabled);\n  setFlutterUiGuidesCustomTracking(dstermSettings.flutterUiGuidesCustomTracking);
+    setFlutterUiGuidesEnabled(dstermSettings.flutterUiGuidesEnabled);
+  setFlutterUiGuidesCustomTracking(dstermSettings.flutterUiGuidesCustomTracking);
     restartActiveDartLspAfterSettingsChange();
     return;
   }
