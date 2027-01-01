@@ -131,29 +131,35 @@ export function createTermuxCodeLensExtension(options: CodeLensOptions): any {
         if (view?.dom) color = getComputedStyle(view.dom).getPropertyValue("--cm-lsp-code-lens-color").trim() ||
           getComputedStyle(view.dom).color || color;
       } catch { /* Retain the neutral fallback when theme lookup is unavailable. */ }
-      const label = "Run";
+      const actionCount = Math.max(1, this.actions.length);
+      // Match the DOM button's 2.5em minimum width at .68em font size,
+      // its horizontal padding/border, the .35em flex gap, and the
+      // wrapper's trailing 1ch margin.
+      const buttonCells = 2.3;
+      const gapCells = 0.35;
+      const trailingCells = 1;
+      const buttonsCells = buttonCells * actionCount + gapCells * (actionCount - 1);
+      const totalCells = buttonsCells + trailingCells;
       return {
         text: "",
-        // The drawn button occupies most of the widget; the remaining cells
-        // reproduce the DOM wrapper's trailing 1ch margin.
-        cells: 3.8 * Math.max(1, this.actions.length) + 1,
+        cells: totalCells,
         key: "dart-code-lens:" + color + ":" + this.identity,
         draw: (cx: any, width: number, height: number) => {
-          const actionCount = Math.max(1, this.actions.length);
-          const buttonAreaWidth = width * (3.8 * actionCount) / (3.8 * actionCount + 1);
-          const actionWidth = buttonAreaWidth / actionCount;
-          const boxHeight = Math.max(1, height * 0.66);
+          const scale = width / totalCells;
+          const actionWidth = buttonCells * scale;
+          const gapWidth = gapCells * scale;
+          const boxHeight = Math.max(1, height * 0.9);
           const boxY = (height - boxHeight) / 2;
           cx.save();
           cx.strokeStyle = color;
           cx.fillStyle = color;
           cx.lineWidth = Math.max(1, height * 0.045);
           cx.globalAlpha = 0.78;
-          cx.font = "600 " + Math.max(1, Math.round(height * 0.52)) + "px sans-serif";
+          cx.font = "600 " + Math.max(1, Math.round(height * 0.68)) + "px sans-serif";
           cx.textAlign = "center";
           cx.textBaseline = "middle";
           for (let index = 0; index < actionCount; index++) {
-            const boxX = index * actionWidth;
+            const boxX = index * (actionWidth + gapWidth);
             const boxWidth = actionWidth * 0.96;
             if (typeof cx.roundRect === "function") {
               cx.beginPath();
@@ -162,7 +168,7 @@ export function createTermuxCodeLensExtension(options: CodeLensOptions): any {
             } else {
               cx.strokeRect(boxX + 1, boxY, Math.max(1, boxWidth - 2), boxHeight);
             }
-            cx.fillText(label, boxX + boxWidth / 2, height / 2);
+            cx.fillText("Run", boxX + boxWidth / 2, height / 2);
           }
           cx.restore();
         },
