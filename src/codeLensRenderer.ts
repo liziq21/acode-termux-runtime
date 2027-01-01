@@ -85,7 +85,7 @@ export function createTermuxCodeLensExtension(options: CodeLensOptions): any {
     toDOM(): HTMLSpanElement {
       const wrapper = document.createElement("span");
       wrapper.className = "cm-dart-code-lens-inline";
-      wrapper.style.cssText = "display:inline-flex;align-items:center;vertical-align:-0.12em;margin-right:1ch;white-space:nowrap;line-height:1";
+      wrapper.style.cssText = "display:inline-flex;align-items:center;vertical-align:-0.12em;margin-right:.25em;white-space:nowrap;line-height:1";
       for (const action of this.actions) {
         const button = document.createElement("button");
         button.type = "button";
@@ -155,7 +155,7 @@ export function createTermuxCodeLensExtension(options: CodeLensOptions): any {
       const buttonFontSize = fontSize * 0.68;
       const buttonWidth = buttonFontSize * 2.5;
       const buttonHeight = buttonFontSize * 1.35;
-      const trailingWidth = cellWidth;
+      const trailingWidth = fontSize * 0.25;
       const totalWidth = buttonWidth * actionCount + trailingWidth;
       const totalCells = totalWidth / cellWidth;
       return {
@@ -207,7 +207,7 @@ export function createTermuxCodeLensExtension(options: CodeLensOptions): any {
       if (validPosition(doc, item.range.start) == null) continue;
       const line = doc.line(item.range.start.line + 1);
       // Insert after all leading spaces/tabs and before the declaration.
-      // The widget contributes exactly one character-width of trailing gap.
+      // Keep the widget at the indentation boundary; only a compact quarter-em gap follows it.
       const firstCodeCharacter = line.text.search(/\S/);
       if (firstCodeCharacter < 0) continue;
       const position = line.from + firstCodeCharacter;
@@ -215,8 +215,8 @@ export function createTermuxCodeLensExtension(options: CodeLensOptions): any {
       // first code character. For indented declarations, anchoring after the
       // final indentation character avoids Acode's inline syntax-span boundary
       // swallowing the widget at the token start while preserving this visual position.
-      const widgetPosition = firstCodeCharacter > 0 ? position - 1 : position;
-      const widgetSide = firstCodeCharacter > 0 ? 1 : -1;
+      const widgetPosition = position;
+      const widgetSide = -1;
       const title = item.command.title.trim().slice(0, MAX_COMMAND_TITLE_LENGTH);
       const action: CodeLensAction = {
         title,
