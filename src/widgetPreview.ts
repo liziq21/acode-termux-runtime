@@ -16,7 +16,7 @@ type SidebarAppsApi = {
   remove(id: string): void;
 };
 type CommandsApi = {
-  addCommand(descriptor: { name: string; description: string; exec: (view: any) => boolean | void }): void;
+  addCommand(descriptor: { name: string; description: string; requiresView?: boolean; exec: (view: any) => boolean | void }): void;
   removeCommand(name: string): void;
 };
 const SHOW_PREVIEW_COMMAND = "flutter.showWidgetPreview";
