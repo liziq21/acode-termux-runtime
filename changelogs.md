@@ -1,3 +1,6 @@
+## 0.1.254
+- Match Dart-Code's zero-width Flutter UI Guide decoration semantics: DOM guides render with zero layout width and CanvasView guides reserve zero character cells, preventing guide strings from shifting source text.
+
 ## 0.1.253
 - Replace the non-Dart-Code SVG Flutter UI Guides approximation with Dart-Code's per-line zero-width before decorations. Port its NEW_INSTANCE/direct-child extraction, Unicode tree composition, source-text masking, tab expansion, and document-snapshot validation; provide a CanvasView text-cell representation as well as DOM rendering.
 - Read the active CodeMirror document tab-size facet when expanding guide columns.
