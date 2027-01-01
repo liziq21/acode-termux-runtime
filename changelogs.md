@@ -1,3 +1,6 @@
+## 0.1.265
+- Prevent a deferred cached Flutter Outline from overwriting a newer Outline publication after an editor rebind; cached renders now obey the same generation ordering as other deferred guide updates.
+
 ## 0.1.264
 - Flutter UI Guides settings now take effect immediately. The Analyzer Outline subscription and optional edit-position tracker are created and disposed by a runtime controller without restarting or re-registering the Dart Analysis Server.
 - Keep a lightweight CodeMirror host installed with the Dart client while the actual UI Guides manager follows the live settings and shared Analyzer FileTracker.
