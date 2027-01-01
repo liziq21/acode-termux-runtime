@@ -1,3 +1,7 @@
+## 0.1.264
+- Flutter UI Guides settings now take effect immediately. The Analyzer Outline subscription and optional edit-position tracker are created and disposed by a runtime controller without restarting or re-registering the Dart Analysis Server.
+- Keep a lightweight CodeMirror host installed with the Dart client while the actual UI Guides manager follows the live settings and shared Analyzer FileTracker.
+
 - Move Flutter Outline ownership into a shared Dart Analyzer file tracker with `onFlutterOutline()` and `getFlutterOutlineFor()`, removing the renderer-local Outline cache and notification handler.
 - Route Flutter Outline publications through the shared LSP notification layer, matching Dart-Code's Analyzer/FileTracker separation.
 
