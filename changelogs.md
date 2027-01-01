@@ -1,3 +1,6 @@
+## 0.1.260
+- Clear stale Flutter UI Guide decorations when a newly published Outline does not match the current document snapshot, instead of leaving guides from the previous Outline visible.
+
 ## 0.1.259
 - Port Dart-Code's `previewFlutterUiGuides` master switch (default disabled) and keep custom tracking as its independent opt-in setting.
 - Re-register the Dart LSP server definition before restarting after either UI Guides setting changes, ensuring the recreated client receives the updated extension configuration.
