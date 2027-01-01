@@ -1,3 +1,6 @@
+## 0.1.268
+- Scale Flutter UI Guide widget glyphs in device pixels, matching CanvasView's DPR-scaled raster dimensions and font metrics.
+
 ## 0.1.267
 - Align each Flutter UI guide glyph to its own CanvasView character cell instead of relying on whole-string Canvas text metrics.
 
