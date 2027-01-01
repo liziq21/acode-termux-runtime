@@ -174,15 +174,16 @@ export function createTermuxFlutterUiGuidesExtension(options: UiGuidesOptions): 
         }
       } catch { /* Keep a visible fallback for detached CanvasViews. */ }
 
-      // The guide alphabet consists only of single-cell BMP characters
-      // (NBSP and box-drawing glyphs). CanvasView computes the actual text
-      // width from LineLayouts; subtract it again so the widget contributes
-      // only a tiny positive width needed by its point-widget renderer.
-      // The label itself is drawn natively by GlyphAtlas, not by draw().
+      // Use the same measured width CanvasView uses when laying out labels.
+      // This matters when a fallback font gives a box-drawing glyph a
+      // non-default cell width. The label itself is still painted from its
+      // anchor through GlyphAtlas; only its layout contribution is cancelled.
+      const textWidth = Number.isFinite(view?.layouts?.width?.(this.text))
+        ? view.layouts.width(this.text) : this.text.length;
       const logicalRemainder = 1 / 64;
       return {
         text: this.text,
-        padRight: -this.text.length + logicalRemainder,
+        padRight: -textWidth + logicalRemainder,
         style: { color },
         key: "dart-flutter-ui-guides:" + color + ":" + this.identity,
       };
