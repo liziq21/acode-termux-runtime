@@ -112,8 +112,7 @@ function handlePluginSettingChange(key: string, value: unknown): void {
   if (key === "flutterUiGuidesCustomTracking") {
     dstermSettings.flutterUiGuidesCustomTracking = value === true;
     persistDstermSettings();
-    setFlutterUiGuidesEnabled(dstermSettings.flutterUiGuidesEnabled);
-  setFlutterUiGuidesCustomTracking(dstermSettings.flutterUiGuidesCustomTracking);
+    setFlutterUiGuidesCustomTracking(dstermSettings.flutterUiGuidesCustomTracking);
     restartActiveDartLspAfterSettingsChange();
     return;
   }
@@ -239,6 +238,7 @@ function handlePluginSettingChange(key: string, value: unknown): void {
 function createPluginSettings(settings: PluginSettingsApi) {
   pluginSettingsApi = settings;
   dstermSettings = readInitialDstermSettings(settings);
+  setFlutterUiGuidesEnabled(dstermSettings.flutterUiGuidesEnabled);
   setFlutterUiGuidesCustomTracking(dstermSettings.flutterUiGuidesCustomTracking);
   const savedMappings = settings.value?.[plugin.id]?.dartTestFileMappings;
   if (savedMappings && typeof savedMappings === "object" && !Array.isArray(savedMappings)) {
@@ -261,7 +261,8 @@ function createPluginSettings(settings: PluginSettingsApi) {
       { key: "allowTokenLoggingRisk", text: "确认 DSTerm 服务端已脱敏请求 Header", info: "只有确认服务端不会记录 X-Dsterm-Loopback 的值后，才允许发送长期 Token。", checkbox: dstermSettings.allowTokenLoggingRisk, value: dstermSettings.allowTokenLoggingRisk, category: "安全" },
       { key: "allowUnauthenticated", text: "允许无 Token 的本机访问（不安全）", info: "仅在 DSTerm 未启用 Token 时使用；明确接受本机跨应用访问风险。", checkbox: dstermSettings.allowUnauthenticated, value: dstermSettings.allowUnauthenticated, category: "安全" },
       { key: "flutterIconInline", text: "Dart / Flutter 图标内联预览", info: "在 Icons.* 和 Symbols.* 引用后显示实际 Material 图标；使用项目 Flutter SDK 与 material_symbols_icons 字体。", checkbox: dstermSettings.flutterIconInline, value: dstermSettings.flutterIconInline, category: "Dart / Flutter" },
-      { key: "flutterUiGuidesEnabled", text: "Flutter UI Guides", info: "启用 Flutter Widget 树辅助线；对应 Dart-Code 的 dart.previewFlutterUiGuides，默认关闭。修改后重启当前 Dart Analysis Server 生效。", checkbox: dstermSettings.flutterUiGuidesEnabled, value: dstermSettings.flutterUiGuidesEnabled, category: "Dart / Flutter" },\n      { key: "flutterUiGuidesCustomTracking", text: "Flutter UI Guides · 实时位置跟踪", info: "编辑时立即跟踪 Widget 辅助线端点，减少等待下一次 Flutter Outline 的延迟；与 Dart-Code 的 previewFlutterUiGuidesCustomTracking 对应。修改后重启当前 Dart Analysis Server 生效。", checkbox: dstermSettings.flutterUiGuidesCustomTracking, value: dstermSettings.flutterUiGuidesCustomTracking, category: "Dart / Flutter" },
+      { key: "flutterUiGuidesEnabled", text: "Flutter UI Guides", info: "启用 Flutter Widget 树辅助线；对应 Dart-Code 的 dart.previewFlutterUiGuides，默认关闭。修改后重启当前 Dart Analysis Server 生效。", checkbox: dstermSettings.flutterUiGuidesEnabled, value: dstermSettings.flutterUiGuidesEnabled, category: "Dart / Flutter" },
+      { key: "flutterUiGuidesCustomTracking", text: "Flutter UI Guides · 实时位置跟踪", info: "编辑时立即跟踪 Widget 辅助线端点，减少等待下一次 Flutter Outline 的延迟；与 Dart-Code 的 previewFlutterUiGuidesCustomTracking 对应。修改后重启当前 Dart Analysis Server 生效。", checkbox: dstermSettings.flutterUiGuidesCustomTracking, value: dstermSettings.flutterUiGuidesCustomTracking, category: "Dart / Flutter" },
       { key: "widgetPreviewStartStrategy", text: "Widget Preview · 启动策略", info: "延迟启动仅在打开预览入口时启动；提前启动会在插件加载时尝试启动当前活动 Dart 文件所属 Flutter 项目的预览。", select: [["startLazily", "按需启动（推荐）"], ["startEagerly", "插件加载时提前启动"]] as const, value: dstermSettings.widgetPreviewStartStrategy, category: "Dart / Flutter" },
       { key: "widgetPreviewLocation", text: "Widget Preview · 显示位置", info: "Beside 使用 Acode 原生编辑器分屏显示预览；手机窄屏自动采用上下分屏。修改后下次打开预览时生效。", select: [["sidebar", "侧边栏"], ["beside", "编辑器旁（Beside）"]] as const, value: dstermSettings.widgetPreviewLocation, category: "Dart / Flutter" },
       { key: "widgetPreviewDtdUrl", text: "Widget Preview · DTD 地址", info: "可选。传递给 Flutter Widget Preview 的 --dtd-url；仅接受本机 ws:// 或 wss:// loopback URI（保留路径和 authCode）。留空时插件通过 DSTerm 启动 DTD，并由 Acode Dart LSP Client 执行 dart/connectToDtd；随后将 URI 传给 Flutter CLI。", prompt: "DTD WebSocket URI（留空自动启动）", promptType: "url", value: dstermSettings.widgetPreviewDtdUrl, category: "Dart / Flutter" },
