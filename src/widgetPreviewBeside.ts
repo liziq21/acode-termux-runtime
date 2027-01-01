@@ -30,6 +30,7 @@ const STYLE_ID = "termux-widget-preview-beside-style";
  */
 export class WidgetPreviewBesideView {
   private pane: EditorPane | null = null;
+  private sourcePane: EditorPane | null = null;
   private host: HTMLElement | null = null;
   private frame: HTMLIFrameElement | null = null;
   private observer: MutationObserver | null = null;
@@ -69,9 +70,10 @@ export class WidgetPreviewBesideView {
   private async createPane(url: string): Promise<void> {
     const manager = this.getManager();
     const direction = this.useVerticalSplit() ? "vertical" : "horizontal";
+    const sourcePane = manager.activePane ?? null;
     const pane = await manager.createPane({
       direction,
-      sourcePane: manager.activePane,
+      sourcePane,
       createUntitled: false,
       activate: true,
     });
@@ -88,6 +90,7 @@ export class WidgetPreviewBesideView {
     }
 
     this.manager = manager;
+    this.sourcePane = sourcePane;
     this.pane = pane;
     pane.element.classList.add("widget-preview-beside-pane");
     this.originalTabListHidden = pane.tabList.hidden;
@@ -110,8 +113,9 @@ export class WidgetPreviewBesideView {
     const close = document.createElement("button");
     close.type = "button";
     close.className = "btn";
-    close.textContent = "关闭";
-    close.setAttribute("aria-label", "关闭 Flutter Widget Preview 分屏");
+    close.textContent = "关闭预览";
+    close.title = "关闭 Flutter Widget Preview，不停止预览服务";
+    close.setAttribute("aria-label", "关闭 Flutter Widget Preview 视图");
     close.addEventListener("click", () => this.close());
     header.append(title, close);
 
@@ -201,13 +205,20 @@ export class WidgetPreviewBesideView {
   close(): void {
     const pane = this.pane;
     const manager = this.manager;
+    const sourcePane = this.sourcePane;
     if (!pane || !manager) return;
-    if (pane.files.length) {
-      // Never close a pane after another feature/user has put files in it.
-      this.releasePaneReferences();
-      return;
-    }
-    if (manager.closeEmptyPane(pane)) this.releasePaneReferences();
+
+    // Stop rendering before detaching the host. Closing a preview is a view
+    // operation only: the Flutter CLI and its loopback server remain alive.
+    this.clear();
+    const isEmpty = pane.files.length === 0;
+    this.releasePaneReferences();
+
+    // Acode only exposes closeEmptyPane for panes without files. If another
+    // feature (for example the native Terminal API) has since placed a tab in
+    // this pane, preserve that tab and simply remove our preview surface.
+    if (isEmpty) manager.closeEmptyPane(pane);
+    if (sourcePane?.element.isConnected) manager.setActivePane(sourcePane);
   }
 
   private releasePaneReferences(): void {
@@ -226,6 +237,7 @@ export class WidgetPreviewBesideView {
     this.host = null;
     this.pane = null;
     this.manager = null;
+    this.sourcePane = null;
     this.originalTabListHidden = false;
     this.originalEditorHidden = false;
     this.originalContentStyle = "";
