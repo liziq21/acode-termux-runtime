@@ -15,6 +15,7 @@ type EditorManagerApi = {
     direction: "horizontal" | "vertical";
     sourcePane?: EditorPane | null;
     createUntitled: false;
+    activate: false;
   }): Promise<EditorPane | null>;
   setActivePane(pane: EditorPane): EditorPane | null;
   closeEmptyPane(pane: EditorPane): boolean;
@@ -78,6 +79,11 @@ export class WidgetPreviewBesideView {
       direction,
       sourcePane,
       createUntitled: false,
+      // A preview pane must not replace the code editor as Acode's active
+      // pane. createPane() activates new panes by default, even when they
+      // do not create an untitled file; that clears manager.activeFile and
+      // switches the global editor/LSP context to this empty pane.
+      activate: false,
     });
     if (this.disposed) {
       if (pane) manager.closeEmptyPane(pane);
