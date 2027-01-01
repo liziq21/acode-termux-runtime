@@ -115,6 +115,7 @@ export async function openDstermTerminal(
   cwd?: string,
   settings: DstermTerminalSettings = DEFAULT_TERMINAL_SETTINGS,
   initialCommand?: string,
+  beforeCreateUi?: () => void,
 ): Promise<void> {
   // Validate before allocating an Acode terminal or registering a theme. An
   // invalid command must not leave UI resources behind.
@@ -132,11 +133,23 @@ export async function openDstermTerminal(
     throw new Error("当前 Acode 版本没有提供 createLocal Terminal API。");
   }
 
+  // Validate DSTerm and allocate its PTY before Acode creates a visible tab.
+  const status = await client.getStatus();
+  const initialCwd = cwd && cwd.startsWith("/") ? cwd : status.home;
+  const pid = await client.createTerminal(80, 24, initialCwd);
+  let ticket: string;
+  try {
+    ticket = await client.createTerminalTicket(pid);
+  } catch (error) {
+    await client.terminateTerminal(pid).catch(() => undefined);
+    throw error;
+  }
+
   let registeredThemeName: string | null = null;
   if (settings.theme === "termux") {
     let termuxTheme = parseTermuxColorsProperties("");
     try {
-      const colorFile = await client.readRuntimeFile((await client.getStatus()).home + "/.termux/colors.properties", 16384);
+      const colorFile = await client.readRuntimeFile(status.home + "/.termux/colors.properties", 16384);
       termuxTheme = parseTermuxColorsProperties(new TextDecoder().decode(colorFile));
       logger.info("terminal", "loaded Termux colors.properties");
     } catch (error) {
@@ -157,9 +170,13 @@ export async function openDstermTerminal(
   };
   let ui: AcodeTerminalInstance;
   try {
+    beforeCreateUi?.();
     ui = await terminalApi.createLocal(terminalOptions);
   } catch (error) {
     if (registeredThemeName) terminalApi.themes?.unregister?.(registeredThemeName, "liziq.termux-runtime");
+    await client.terminateTerminal(pid).catch(cleanupError => {
+      logger.warn("terminal", "could not clean up PTY after Acode terminal creation failed", cleanupError);
+    });
     throw error;
   }
   // Acode's createLocal() writes a local-only banner before returning. Clear
@@ -175,6 +192,7 @@ export async function openDstermTerminal(
   const xterm = ui.component?.terminal;
   if (!xterm || typeof xterm.onData !== "function" || typeof xterm.onResize !== "function" || typeof xterm.write !== "function") {
     releaseUnattachedTerminal();
+    void client.terminateTerminal(pid).catch(() => undefined);
     throw new Error("Acode TerminalComponent 未公开可用的 xterm 实例；为避免连接错误的 Alpine 后端，已停止创建会话。");
   }
 
@@ -189,7 +207,6 @@ export async function openDstermTerminal(
     throw error;
   }
 
-  let pid: number | null = null;
   let socket: WebSocket | null = null;
   let disposed = false;
   let processExited = false;
@@ -221,7 +238,7 @@ export async function openDstermTerminal(
     }
   });
   const resizeSubscription = xterm.onResize(size => {
-    if (disposed || pid === null) return;
+    if (disposed) return;
     if (resizeTimer) clearTimeout(resizeTimer);
     resizeTimer = setTimeout(() => {
       resizeTimer = null;
@@ -241,7 +258,7 @@ export async function openDstermTerminal(
       dataSubscription.dispose();
       resizeSubscription.dispose();
       try { socket?.close(1000, "plugin-unloaded"); } catch { /* already closed */ }
-      if (pid !== null && !processExited) {
+      if (!processExited) {
         try { await client.terminateTerminal(pid); }
         catch (error) { logger.warn("terminal", "PTY termination during cleanup failed", error); }
       }
@@ -250,10 +267,6 @@ export async function openDstermTerminal(
   activeBridges.add(bridge);
 
   try {
-    const status = await client.getStatus();
-    const initialCwd = cwd && cwd.startsWith("/") ? cwd : status.home;
-    pid = await client.createTerminal(xterm.cols || 80, xterm.rows || 24, initialCwd);
-    const ticket = await client.createTerminalTicket(pid);
     socket = new WebSocket(toWebSocketUrl(client.baseUrl, pid, ticket));
     socket.binaryType = "arraybuffer";
     socket.addEventListener("open", () => {
