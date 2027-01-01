@@ -4,6 +4,7 @@ import { getActiveWidgetPreviewProject } from "./projectInspector";
 import { waitForActiveDartLspReady } from "./dartAnalysisReadiness";
 import { disposeSharedWidgetPreviewDtd, ensureSharedWidgetPreviewDtd } from "./widgetPreviewDtd";
 import { WidgetPreviewBesideView } from "./widgetPreviewBeside";
+import { registerWidgetPreviewCommand } from "./widgetPreviewCommand";
 import { observePreviewTheme, readPreviewTheme, sendPreviewTheme, themedPreviewUrl, type PreviewThemeLocation } from "./widgetPreviewTheme";
 
 type Logger = {
@@ -15,11 +16,6 @@ type SidebarAppsApi = {
   add(icon: string, id: string, title: string, init: (container: HTMLElement) => void, prepend: boolean, onSelected: (container: HTMLElement) => void): void;
   remove(id: string): void;
 };
-type CommandsApi = {
-  addCommand(descriptor: { name: string; description: string; requiresView?: boolean; exec: (view: any) => boolean | void }): void;
-  removeCommand(name: string): void;
-};
-const SHOW_PREVIEW_COMMAND = "flutter.showWidgetPreview";
 const SIDEBAR_ID = "termux-widget-preview";
 
 function describeStartupError(error: unknown): { message: string; details: string } {
@@ -157,82 +153,63 @@ export class FlutterWidgetPreview {
   private stopDtdMonitor: (() => void) | undefined;
   /** Serialize teardown with subsequent retries so old process groups cannot overlap a new session. */
   private cleanupPromise: Promise<void> | null = null;
-  private commands: CommandsApi | undefined;
+  private unregisterShowCommand: (() => void) | undefined;
   private readonly besideView = new WidgetPreviewBesideView();
   private previewReadyPromise: Promise<string | null> | null = null;
   private resolvePreviewReady: ((url: string | null) => void) | undefined;
 
-  constructor(private readonly apps: SidebarAppsApi, private readonly logger: Logger, private readonly integrationOptions: IntegrationOptionsProvider = () => ({})) {
-    if (typeof this.apps?.add !== "function" || typeof this.apps?.remove !== "function") {
-      throw new Error('Acode "sidebarApps" API is unavailable or incomplete.');
+  constructor(private readonly apps: SidebarAppsApi | null, private readonly logger: Logger, private readonly integrationOptions: IntegrationOptionsProvider = () => ({})) {
+    // Sidebar UI and command registration are independent capabilities. The
+    // Beside surface must remain available even if Acode's sidebar app API or
+    // its DOM integration is unavailable.
+    if (this.apps && typeof this.apps.add === "function" && typeof this.apps.remove === "function") {
+      try {
+        this.apps.remove(SIDEBAR_ID);
+      } catch { /* no previous entry */ }
+      try {
+        this.apps.add("remove_red_eyevisibility", SIDEBAR_ID, "Widget Preview",
+          container => this.initializeView(container), false,
+          () => {
+            if (this.integrationOptions().location === "beside") {
+              void this.showBeside();
+              return;
+            }
+            this.besideView.close();
+            if (this.previewUrl && this.frame) {
+              this.frame.src = themedPreviewUrl(this.previewUrl, this.previewThemeLocation());
+              this.frame.hidden = false;
+              this.setStatus("预览服务已启动：" + this.previewUrl);
+              this.setBusy(true);
+            } else if (!this.previewStarted && !this.starting) {
+              if (isActiveDartEditorDocument()) void this.start();
+              else this.setStatus("打开 Flutter 项目中的 Dart 文件后，Widget Preview 将自动启动。");
+            }
+          });
+        const selector = '#sidebar .app-icons-container [data-action="sidebar-app"][data-id="' + SIDEBAR_ID + '"]';
+        if (document.querySelector(selector)) {
+          this.logger.info("widget-preview", "verified sidebar icon in Acode DOM", { id: SIDEBAR_ID });
+        } else {
+          this.logger.warn("widget-preview", "Acode sidebarApps.add() returned, but the Widget Preview icon is not currently present in the sidebar DOM");
+        }
+      } catch (error) {
+        this.logger.warn("widget-preview", "could not register the optional Widget Preview sidebar app", error);
+      }
+    } else {
+      this.logger.warn("widget-preview", "Acode sidebarApps API is unavailable; the Beside preview remains available");
     }
 
-    // The sidebar entry is the feature's primary UI. It must not depend on
-    // optional command registration or any other Acode command API.
-    // Remove a stale entry left by an interrupted plugin reload before adding
-    // this instance. Acode identifies sidebar apps by id; keeping one owner
-    // avoids duplicate Widget Preview entries.
-    try { this.apps.remove(SIDEBAR_ID); } catch { /* no previous entry */ }
-    this.apps.add("remove_red_eyevisibility", SIDEBAR_ID, "Widget Preview",
-      container => this.initializeView(container), false,
-      container => {
-        if (this.integrationOptions().location === "beside") {
-          void this.showBeside();
-          return;
-        }
-        this.besideView.close();
-        if (this.previewUrl && this.frame) {
-          this.frame.src = themedPreviewUrl(this.previewUrl, this.previewThemeLocation());
-          this.frame.hidden = false;
-          this.setStatus("预览服务已启动：" + this.previewUrl);
-          this.setBusy(true);
-        } else if (!this.previewStarted && !this.starting) {
-          if (isActiveDartEditorDocument()) void this.start();
-          else this.setStatus("打开 Flutter 项目中的 Dart 文件后，Widget Preview 将自动启动。");
-        }
-      });
+    // Register the workspace command regardless of optional sidebar UI state.
+    this.unregisterShowCommand = registerWidgetPreviewCommand(
+      () => this.show(),
+      this.logger,
+    );
 
-    // Acode's Sidebar Apps implementation installs a [data-action="sidebar-app"]
-    // icon into #sidebar .app-icons-container. Verify the actual DOM result.
-    const selector = '#sidebar .app-icons-container [data-action="sidebar-app"][data-id="' + SIDEBAR_ID + '"]';
-    const icon = document.querySelector(selector);
-    if (!icon) {
-      throw new Error("Acode sidebarApps.add() returned, but the Widget Preview sidebar icon was not installed in the sidebar DOM.");
-    }
-    this.logger.info("widget-preview", "verified sidebar icon in Acode DOM", { id: SIDEBAR_ID });
-    // Follow Acode's applied theme, including its System theme watcher. Do not
-    // infer the app theme from CSS classes or OS preference alone.
     this.stopThemeTracking = observePreviewTheme(this.previewThemeLocation(), theme => {
       if (!this.previewUrl) return;
       this.besideView.updateTheme(theme);
       if (this.frame) sendPreviewTheme(this.frame, theme);
     });
-    // Preserve Dart-Code's flutter.showWidgetPreview entry point through
-    // Acode's native command registry. The command reveals the existing
-    // Sidebar App instead of creating a second preview surface.
-    try {
-      const commands = acode.require("commands") as CommandsApi;
-      if (typeof commands?.addCommand === "function" && typeof commands?.removeCommand === "function") {
-        this.commands = commands;
-        commands.addCommand({
-          name: SHOW_PREVIEW_COMMAND,
-          description: "Flutter: Show Widget Preview",
-          // This is a workspace command, not an editor command. Acode defaults
-          // external commands to requiresView:true, which makes the command
-          // silently fail when invoked from the command palette without an
-          // active CodeMirror view (for example while another pane is focused).
-          requiresView: false,
-          exec: () => this.show(),
-        });
-      } else {
-        this.logger.warn("widget-preview", "Acode Commands API is unavailable; Widget Preview remains accessible from the sidebar");
-      }
-    } catch (error) {
-      this.logger.warn("widget-preview", "could not register Flutter Widget Preview command", error);
-    }
     if (this.integrationOptions().startStrategy === "startEagerly") {
-      // Match Dart-Code's opt-in eager startup. The default remains lazy so
-      // merely enabling the plugin does not spawn a Flutter Web build.
       queueMicrotask(() => {
         if (!this.disposed) void this.start();
       });
@@ -901,15 +878,12 @@ export class FlutterWidgetPreview {
     this.besideView.dispose();
     await this.stop();
     await dtdCleanup;
-    if (this.commands) {
-      try { this.commands.removeCommand(SHOW_PREVIEW_COMMAND); }
-      catch (error) { this.logger.warn("widget-preview", "could not unregister Widget Preview command", error); }
-      this.commands = undefined;
-    }
-    try { this.apps.remove(SIDEBAR_ID); } catch { /* unloading */ }
+    this.unregisterShowCommand?.();
+    this.unregisterShowCommand = undefined;
+    try { this.apps?.remove(SIDEBAR_ID); } catch { /* unloading */ }
   }
 }
 
-export function registerFlutterWidgetPreview(apps: SidebarAppsApi, logger: Logger, integrationOptions?: IntegrationOptionsProvider): FlutterWidgetPreview {
+export function registerFlutterWidgetPreview(apps: SidebarAppsApi | null, logger: Logger, integrationOptions?: IntegrationOptionsProvider): FlutterWidgetPreview {
   return new FlutterWidgetPreview(apps, logger, integrationOptions);
 }
