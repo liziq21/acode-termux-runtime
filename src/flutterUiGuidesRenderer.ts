@@ -344,7 +344,12 @@ export function createTermuxFlutterUiGuidesExtension(options: UiGuidesOptions): 
       const cached = this.enabled && nextUri ? options.fileTracker.getFlutterOutlineFor(nextUri) : null;
       if (cached) {
         queueMicrotask(() => {
-          if (!this.destroyed && this.uri === nextUri) this.setOutline(cached);
+          // A newer Outline publication, configuration change, document edit,
+          // or subsequent rebind supersedes this cached snapshot. Without the
+          // generation check an older cached Outline can overwrite a newer
+          // publication that arrived before this microtask runs.
+          if (!this.destroyed && this.uri === nextUri &&
+              generation === this.renderGeneration) this.setOutline(cached);
         });
       }
     }
