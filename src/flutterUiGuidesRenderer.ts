@@ -399,9 +399,9 @@ export function createTermuxFlutterUiGuidesExtension(options: UiGuidesOptions): 
               letterSpacing: "0",
               whiteSpace: "pre",
             } satisfies Partial<CSSStyleDeclaration>);
-            fragment.appendChild(item);
             item.appendChild(cell);
           }
+          fragment.appendChild(item);
         }
         layer.replaceChildren(fragment);
       }
