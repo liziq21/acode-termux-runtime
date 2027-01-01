@@ -2,12 +2,11 @@
  * Flutter UI Guides ported from Dart-Code's
  * extensions/dart/src/extension/decorations/flutter_ui_guides_decorations.ts.
  *
- * DOM CodeMirror uses the original zero-width inline widget. CanvasView cannot
- * draw an arbitrary zero-cell widget: its DOM-derived label is measured as a
- * positive-width canvas label, while its native zero-width path only supports
- * lint-point triangles. CanvasView therefore gets no guide widget decoration;
- * the same guide strings are painted in a clipped, non-interactive DOM layer
- * using CanvasView's public position geometry.
+ * Each guide is a zero-length CodeMirror widget at its document anchor. Its
+ * CanvasView label explicitly has zero cells, so it draws from that anchor
+ * without advancing the document's text layout. CanvasView's Scene must draw
+ * non-empty zero-cell labels for this path to be visible; the current published
+ * CanvasView 0.0.21 does not yet do that (its emitContent skips cells === 0).
  */
 import { WidgetGuideTracker, type TrackedEdit } from "./flutterUiGuidesTracker";
 import type { DartAnalyzerFileTracker } from "./dartAnalyzerFileTracker";
