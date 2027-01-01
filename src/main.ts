@@ -347,22 +347,25 @@ class AcodePlugin {
         });
       });
 
-      try {
-        this.widgetPreview = registerFlutterWidgetPreview(this.sidebarApps, logs, () => ({
-          dtdUrl: dstermSettings.widgetPreviewDtdUrl,
-          devToolsServerUri: dstermSettings.widgetPreviewDevToolsUrl,
-          startStrategy: dstermSettings.widgetPreviewStartStrategy,
-          location: dstermSettings.widgetPreviewLocation,
-          connectToDtd: (uri: string, filePath: string) => connectTermuxDartLspToDtd(lsp, uri, filePath),
-          monitorDtdConnection: (uri: string, filePath: string) => monitorTermuxDartLspDtd(lsp, uri, error => logs.warn("widget-preview", "Dart Analysis Server DTD reconnection failed; will retry", error), filePath),
-        }));
-        logs.info("ui", "registered Flutter Widget Preview sidebar app", { id: "termux-widget-preview" });
-      } catch (error) {
-        this.widgetPreview = null;
-        logs.error("ui", "could not register Flutter Widget Preview sidebar app", error);
-      }
     } else {
-      logs.error("ui", "Flutter Widget Preview was not registered because Acode sidebarApps is unavailable.");
+      logs.error("ui", "Acode sidebarApps is unavailable; the Termux and Widget Preview sidebar entries cannot be displayed.");
+    }
+
+    // Widget Preview's command and native Beside pane do not depend on the
+    // optional sidebarApps integration.
+    try {
+      this.widgetPreview = registerFlutterWidgetPreview(this.sidebarApps, logs, () => ({
+        dtdUrl: dstermSettings.widgetPreviewDtdUrl,
+        devToolsServerUri: dstermSettings.widgetPreviewDevToolsUrl,
+        startStrategy: dstermSettings.widgetPreviewStartStrategy,
+        location: dstermSettings.widgetPreviewLocation,
+        connectToDtd: (uri: string, filePath: string) => connectTermuxDartLspToDtd(lsp, uri, filePath),
+        monitorDtdConnection: (uri: string, filePath: string) => monitorTermuxDartLspDtd(lsp, uri, error => logs.warn("widget-preview", "Dart Analysis Server DTD reconnection failed; will retry", error), filePath),
+      }));
+      logs.info("ui", "registered Flutter Widget Preview integration", { command: "flutter.showWidgetPreview" });
+    } catch (error) {
+      this.widgetPreview = null;
+      logs.error("ui", "could not initialize Flutter Widget Preview", error);
     }
 
     setRuntimeUi({ toast, alert, select });
