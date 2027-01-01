@@ -292,10 +292,18 @@ export function createTermuxFlutterUiGuidesExtension(options: UiGuidesOptions): 
     refreshUri(): void {
       const nextUri = options.getDocumentUri(this.editor);
       if (nextUri === this.uri) return;
-      this.renderGeneration++;
+      const generation = ++this.renderGeneration;
+      // A reused EditorView can now represent a different document. Never let
+      // endpoints from the previous document survive when the new URI has no
+      // cached Outline (or while its next Outline is still in flight).
+      this.tracker?.clear();
       unregister(this.uri, this);
       this.uri = nextUri;
       register(this.uri, this);
+      queueMicrotask(() => {
+        if (this.destroyed || generation !== this.renderGeneration) return;
+        this.editor.dispatch({ effects: setDecorations.of(Decoration.none) });
+      });
       // The analyzer's file tracker retains the last outline per document.
       // Reapply it when a view is created or rebound, just like Dart-Code's
       // buildForTextEditor() on active-editor changes.
