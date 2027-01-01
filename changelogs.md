@@ -1,3 +1,8 @@
+## 0.1.251
+- Fix CodeLens Canvas sizing by converting the DOM button's CSS-pixel dimensions into CanvasView character cells using the editor's measured font and cell width; use the same font family, font size, height, border and spacing as the DOM control.
+- Remove completed DSTerm terminal tabs through the Acode EditorFile.remove() lifecycle. terminal.close(id) only disposes the component and intentionally leaves its tab in place; the file removal now triggers Acode's normal close handler, disposal, and tab-list removal.
+- Synchronize package.json, package-lock.json, and plugin.json versions so Acode's plugin manifest advertises the actual release version.
+
 ## 0.1.250
 - Keep Dart CodeLens Run controls aligned and similarly sized in Acode's DOM and CanvasView renderers; use the matching light/dark CodeLens colors and preserve click-to-run through CanvasView's lazy DOM event forwarding.
 - Make Flutter icon previews behave consistently in CanvasView: preserve the loaded icon font drawing, open the touch tooltip at the forwarded tap coordinates, and allow repeated taps or outside taps to dismiss it.
