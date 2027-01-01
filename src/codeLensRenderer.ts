@@ -92,7 +92,7 @@ export function createTermuxCodeLensExtension(options: CodeLensOptions): any {
         button.className = "cm-dart-code-lens";
         button.title = action.title;
         button.setAttribute("aria-label", action.title);
-        button.style.cssText = "display:inline-flex;align-items:center;justify-content:center;min-width:2.5em;height:1.35em;padding:0 .35em;margin:0;border:1px solid currentColor;border-radius:3px;background:transparent;color:var(--cm-lsp-code-lens-color,#858585);font:inherit;font-size:.68em;font-weight:600;letter-spacing:.01em;opacity:.78;cursor:pointer;vertical-align:middle;line-height:1";
+        button.style.cssText = "display:inline-flex;align-items:center;justify-content:center;box-sizing:border-box;min-width:2.5em;height:1.35em;padding:0 .35em;margin:0;border:1px solid currentColor;border-radius:3px;background:transparent;color:var(--cm-lsp-code-lens-color,#858585);font:inherit;font-size:.68em;font-weight:600;letter-spacing:.01em;opacity:.78;cursor:pointer;vertical-align:middle;line-height:1";
         // Use an explicit Run label instead of a lone play triangle. A triangle
         // beside the gutter can be mistaken for CodeMirror's fold control.
         // Plain text also avoids SVG rendering issues in Acode's embedded editor.
@@ -141,7 +141,7 @@ export function createTermuxCodeLensExtension(options: CodeLensOptions): any {
       // Match the DOM button's 2.5em minimum width at .68em font size,
       // its horizontal padding/border, the .35em flex gap, and the
       // wrapper's trailing 1ch margin.
-      const buttonCells = 2.3;
+      const buttonCells = 1.7;
       const gapCells = 0.35;
       const trailingCells = 1;
       const buttonsCells = buttonCells * actionCount + gapCells * (actionCount - 1);
