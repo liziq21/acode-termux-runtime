@@ -329,10 +329,19 @@ export function createTermuxFlutterUiGuidesExtension(options: UiGuidesOptions): 
       if (this.destroyed || !this.uri || options.getDocumentUri(this.editor) !== this.uri) return;
       const generation = ++this.renderGeneration;
       this.tracker?.clear();
-      const guides = extractGuides(this.editor.state.doc, outline);
-      if (!guides) return;
-      this.tracker?.trackDoc(this.editor.state.doc, guides);
-      const next = buildDecorations(this.editor.state.doc, this.tabSize(), guides);
+      const doc = this.editor.state.doc;
+      const guides = extractGuides(doc, outline);
+      if (!guides) {
+        // An Outline can arrive while the editor document has already moved
+        // beyond the analyzer snapshot. Do not leave decorations from the
+        // previous Outline visible against the newer source text.
+        if (generation === this.renderGeneration) {
+          this.editor.dispatch({ effects: setDecorations.of(Decoration.none) });
+        }
+        return;
+      }
+      this.tracker?.trackDoc(doc, guides);
+      const next = buildDecorations(doc, this.tabSize(), guides);
       if (next == null || generation !== this.renderGeneration) return;
       this.editor.dispatch({ effects: setDecorations.of(next) });
     }
