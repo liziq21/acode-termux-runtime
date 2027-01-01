@@ -142,20 +142,34 @@ export function createTermuxFlutterUiGuidesExtension(options: UiGuidesOptions): 
 
     // CanvasView does not call WidgetType.toDOM(). Its widget contract accepts
     // a text/cell representation, preserving the exact Unicode guide glyphs.
-    toCanvas(): any {
+    toCanvas(view: any): any {
+      let color = "#808080";
+      let fontFamily = "monospace";
+      let fontSize = 14;
+      try {
+        if (view?.dom) {
+          const rootStyle = getComputedStyle(view.dom);
+          const contentStyle = getComputedStyle(view.contentDOM ?? view.dom);
+          color = rootStyle.getPropertyValue("--dart-flutter-ui-guides-color").trim() ||
+            rootStyle.getPropertyValue("--cm-flutter-ui-guides-color").trim() ||
+            contentStyle.color || color;
+          fontFamily = contentStyle.fontFamily || fontFamily;
+          fontSize = Number.parseFloat(contentStyle.fontSize) || fontSize;
+        }
+      } catch { /* Keep a visible fallback for detached CanvasViews. */ }
       return {
         // Match VS Code's renderOptions.before.width = "0": guides are
         // paint-only and must not reserve character cells in CanvasView.
         text: "",
         cells: 0,
-        key: "dart-flutter-ui-guides:" + this.identity,
+        key: "dart-flutter-ui-guides:" + color + ":" + fontFamily + ":" + fontSize + ":" + this.identity,
         draw: (cx: any, _width: number, height: number) => {
           if (!this.text) return;
           cx.save();
-          cx.font = "normal " + height + "px monospace";
+          cx.font = "normal " + fontSize + "px " + fontFamily;
           cx.textAlign = "left";
           cx.textBaseline = "middle";
-          cx.fillStyle = "#808080";
+          cx.fillStyle = color;
           cx.globalAlpha = 0.48;
           cx.fillText(this.text, 0, height / 2);
           cx.restore();
