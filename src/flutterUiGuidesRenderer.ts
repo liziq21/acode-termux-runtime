@@ -9,6 +9,26 @@
 import { WidgetGuideTracker, type TrackedEdit } from "./flutterUiGuidesTracker";
 import type { DartAnalyzerFileTracker } from "./dartAnalyzerFileTracker";
 
+export type FlutterUiGuidesConfiguration = { enabled: boolean; customTracking: boolean };
+/** Owns the live lifecycle of the Flutter UI Guides manager. */
+export class FlutterUiGuidesController {
+  enabled = false;
+  customTracking = false;
+  private readonly listeners = new Set<(configuration: FlutterUiGuidesConfiguration) => void>();
+  configure(enabled: boolean, customTracking: boolean): void {
+    enabled = enabled === true; customTracking = customTracking === true;
+    if (this.enabled === enabled && this.customTracking === customTracking) return;
+    this.enabled = enabled; this.customTracking = customTracking;
+    const configuration = { enabled, customTracking };
+    for (const listener of [...this.listeners]) {
+      try { listener(configuration); } catch (error) { console.error('[Flutter UI Guides] Configuration listener failed', error); }
+    }
+  }
+  subscribe(listener: (configuration: FlutterUiGuidesConfiguration) => void): () => void {
+    this.listeners.add(listener); listener({ enabled: this.enabled, customTracking: this.customTracking });
+    return () => this.listeners.delete(listener);
+  }
+}
 type LspPosition = { line: number; character: number };
 type FlutterOutlineNode = {
   kind?: string;
@@ -17,7 +37,7 @@ type FlutterOutlineNode = {
   children?: FlutterOutlineNode[];
 };
 type FlutterOutlineParams = { uri: string; outline: FlutterOutlineNode };
-type UiGuidesOptions = { getDocumentUri: (view: any) => string | null; fileTracker: DartAnalyzerFileTracker; customTracking?: boolean };
+type UiGuidesOptions = { getDocumentUri: (view: any) => string | null; fileTracker: DartAnalyzerFileTracker; controller: FlutterUiGuidesController };
 type WidgetGuide = { start: LspPosition; end: LspPosition };
 
 const MAX_OUTLINE_NODES = 20000;
@@ -106,7 +126,6 @@ export function createTermuxFlutterUiGuidesExtension(options: UiGuidesOptions): 
     },
     provide: (field: any) => EditorView.decorations.from(field),
   });
-  const customTracking = options.customTracking === true;
 
   class GuideLineWidget extends WidgetType {
     constructor(readonly text: string, readonly identity: string) { super(); }
@@ -254,22 +273,46 @@ export function createTermuxFlutterUiGuidesExtension(options: UiGuidesOptions): 
     ViewPlugin.fromClass(class {
     uri: string | null = null;
     destroyed = false;
-    // Invalidates deferred renders when a newer outline, document binding,
-    // edit transaction, or destroy supersedes their captured guide positions.
+    enabled = false;
+    customTracking = false;
+    tracker?: WidgetGuideTracker;
+    unsubscribeFlutterOutline?: () => void;
+    unsubscribeConfiguration: () => void = () => {};
     renderGeneration = 0;
-
     readonly manager = (globalThis as any).editorManager;
     readonly onActiveEditorChanged = (): void => this.refreshUri();
 
     constructor(readonly editor: any) {
       this.refreshUri();
-      // Acode may reuse EditorViews while switching tabs. Unlike a CodeMirror
-      // document transaction, that transition does not guarantee a ViewPlugin
-      // update, so observe the same manager lifecycle as Dart-Code's active
-      // TextEditor listener.
-      for (const event of ["switch-file", "file-loaded", "new-file"]) {
-        this.manager?.on?.(event, this.onActiveEditorChanged);
+      for (const event of ["switch-file", "file-loaded", "new-file"]) this.manager?.on?.(event, this.onActiveEditorChanged);
+      this.unsubscribeConfiguration = options.controller.subscribe(configuration => {
+        this.configure(configuration.enabled, configuration.customTracking);
+      });
+    }
+
+    configure(enabled: boolean, customTracking: boolean): void {
+      if (this.enabled === enabled && this.customTracking === customTracking) return;
+      this.enabled = enabled;
+      this.customTracking = customTracking;
+      const generation = ++this.renderGeneration;
+      this.tracker?.clear();
+      this.tracker = enabled && customTracking ? new WidgetGuideTracker() : undefined;
+      if (enabled && !this.unsubscribeFlutterOutline) {
+        this.unsubscribeFlutterOutline = options.fileTracker.onFlutterOutline(change => {
+          if (!this.destroyed && this.enabled && change.uri === this.uri) this.setOutline(change.outline);
+        });
+      } else if (!enabled && this.unsubscribeFlutterOutline) {
+        this.unsubscribeFlutterOutline();
+        this.unsubscribeFlutterOutline = undefined;
       }
+      if (!enabled) {
+        queueMicrotask(() => {
+          if (!this.destroyed && generation === this.renderGeneration) this.editor.dispatch({ effects: setDecorations.of(Decoration.none) });
+        });
+        return;
+      }
+      const cached = this.uri ? options.fileTracker.getFlutterOutlineFor(this.uri) : null;
+      if (cached) this.setOutline(cached);
     }
 
     refreshUri(): void {
@@ -288,7 +331,7 @@ export function createTermuxFlutterUiGuidesExtension(options: UiGuidesOptions): 
       // The analyzer's file tracker retains the last outline per document.
       // Reapply it when a view is created or rebound, just like Dart-Code's
       // buildForTextEditor() on active-editor changes.
-      const cached = nextUri ? options.fileTracker.getFlutterOutlineFor(nextUri) : null;
+      const cached = this.enabled && nextUri ? options.fileTracker.getFlutterOutlineFor(nextUri) : null;
       if (cached) {
         queueMicrotask(() => {
           if (!this.destroyed && this.uri === nextUri) this.setOutline(cached);
@@ -304,13 +347,9 @@ export function createTermuxFlutterUiGuidesExtension(options: UiGuidesOptions): 
       } catch { return 2; }
     }
 
-    readonly tracker = customTracking ? new WidgetGuideTracker() : undefined;
-    readonly unsubscribeFlutterOutline = options.fileTracker.onFlutterOutline(change => {
-      if (!this.destroyed && change.uri === this.uri) this.setOutline(change.outline);
-    });
 
     setOutline(outline: FlutterOutlineNode): void {
-      if (this.destroyed || !this.uri || options.getDocumentUri(this.editor) !== this.uri) return;
+      if (this.destroyed || !this.enabled || !this.uri || options.getDocumentUri(this.editor) !== this.uri) return;
       const generation = ++this.renderGeneration;
       this.tracker?.clear();
       const guides = extractGuides(this.editor.state.doc, outline);
@@ -323,7 +362,7 @@ export function createTermuxFlutterUiGuidesExtension(options: UiGuidesOptions): 
 
     update(update: any): void {
       this.refreshUri();
-      if (!customTracking || !this.tracker || !update.docChanged) return;
+      if (!this.enabled || !this.customTracking || !this.tracker || !update.docChanged) return;
 
       const edits: TrackedEdit[] = [];
       update.changes.iterChanges((fromA: number, toA: number, _fromB: number, _toB: number, inserted: any) => {
@@ -355,7 +394,9 @@ export function createTermuxFlutterUiGuidesExtension(options: UiGuidesOptions): 
         this.manager?.off?.(event, this.onActiveEditorChanged);
       }
       this.tracker?.clear();
-      this.unsubscribeFlutterOutline();
+      this.unsubscribeFlutterOutline?.();
+      this.unsubscribeFlutterOutline = undefined;
+      this.unsubscribeConfiguration();
       this.uri = null;
     }
     }),
