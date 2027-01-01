@@ -271,7 +271,7 @@ export function createTermuxFlutterUiGuidesExtension(options: UiGuidesOptions): 
       renderGeneration = 0;
       readonly isCanvasRenderer: boolean;
       guideLines: GuideLine[] = [];
-      overlay?: HTMLDivElement;
+      overlay?: HTMLCanvasElement;
       overlayFrame = 0;
       overlayResizeObserver?: ResizeObserver;
       readonly overlayScrollHandler = () => this.scheduleOverlayRender();
@@ -299,7 +299,7 @@ export function createTermuxFlutterUiGuidesExtension(options: UiGuidesOptions): 
         layer.setAttribute("aria-hidden", "true");
         layer.style.cssText = "position:absolute;inset:0;width:100%;height:100%;overflow:hidden;pointer-events:none;user-select:none;z-index:4;";
         this.editor.scrollDOM.appendChild(layer);
-        this.overlay = layer as any;
+        this.overlay = layer;
         this.editor.scrollDOM.addEventListener("scroll", this.overlayScrollHandler, { passive: true });
         window.addEventListener("resize", this.overlayScrollHandler, { passive: true });
         this.overlayResizeObserver = new ResizeObserver(this.overlayScrollHandler);
@@ -314,7 +314,7 @@ export function createTermuxFlutterUiGuidesExtension(options: UiGuidesOptions): 
       }
 
       private renderOverlay(): void {
-        const canvas = this.overlay as unknown as HTMLCanvasElement | undefined;
+        const canvas = this.overlay;
         if (!canvas || this.destroyed) return;
         const surface = this.editor.scrollDOM as HTMLElement;
         const surfaceRect = surface.getBoundingClientRect();
