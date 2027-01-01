@@ -284,8 +284,9 @@ export function createTermuxFlutterUiGuidesExtension(options: UiGuidesOptions): 
       // document transaction, that transition does not guarantee a ViewPlugin
       // update, so observe the same manager lifecycle as Dart-Code's active
       // TextEditor listener.
-      this.manager?.on?.("switch-file", this.onActiveEditorChanged);
-      this.manager?.on?.("file-loaded", this.onActiveEditorChanged);
+      for (const event of ["switch-file", "file-loaded", "new-file"]) {
+        this.manager?.on?.(event, this.onActiveEditorChanged);
+      }
     }
 
     refreshUri(): void {
@@ -358,8 +359,9 @@ export function createTermuxFlutterUiGuidesExtension(options: UiGuidesOptions): 
     destroy(): void {
       this.destroyed = true;
       this.renderGeneration++;
-      this.manager?.off?.("switch-file", this.onActiveEditorChanged);
-      this.manager?.off?.("file-loaded", this.onActiveEditorChanged);
+      for (const event of ["switch-file", "file-loaded", "new-file"]) {
+        this.manager?.off?.(event, this.onActiveEditorChanged);
+      }
       unregister(this.uri, this);
       this.tracker?.clear();
       this.uri = null;
