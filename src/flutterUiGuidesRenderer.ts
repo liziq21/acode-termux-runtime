@@ -365,29 +365,38 @@ export function createTermuxFlutterUiGuidesExtension(options: UiGuidesOptions): 
         context.globalAlpha = 0.48;
         context.fillStyle = color;
 
+        const atlas = this.editor.atlas;
         for (const guide of this.guideLines) {
           let coords: any;
           try { coords = this.editor.coordsAtPos(guide.from, -1); } catch { continue; }
           if (!coords || coords.bottom < surfaceRect.top || coords.top > surfaceRect.bottom ||
               coords.right < surfaceRect.left || coords.left > surfaceRect.right) continue;
 
-          // coordsAtPos returns the origin of the first character cell.
-          // The -1px offset preserves Dart-Code's before-decoration margin.
+          // coordsAtPos returns viewport coordinates; convert them to the
+          // overlay's scrollDOM-local CSS-pixel coordinates.
           const x0 = coords.left - surfaceRect.left - 1;
           const y0 = coords.top - surfaceRect.top;
-          const chars = Array.from(guide.text);
-          for (let index = 0; index < chars.length; index++) {
-            const character = chars[index];
-            // CanvasView's scene renderer advances by cellWidth and applies
-            // the atlas glyph's bearing internally. fillText at the cell
-            // origin has the same bearing semantics; do not center the ink.
-            context.fillText(character, x0 + index * cellWidth, y0 + baseline);
+          let x = x0;
+          for (const character of guide.text) {
+            // CanvasView does not advance every Unicode glyph by exactly one
+            // cell. LineLayouts asks GlyphAtlas.cellsOf() for non-ASCII
+            // graphemes (including box-drawing characters); Scene then uses
+            // that fractional cell count before placing the next glyph.
+            // Reuse the same measurement or every guide segment drifts.
+            context.fillText(character, x, y0 + baseline);
+            const cells = typeof atlas?.cellsOf === "function"
+              ? atlas.cellsOf(character)
+              : 1;
+            x += cells * cellWidth;
           }
         }
         context.globalAlpha = 1;
       }
       private clearOverlay(): void {
-        if (this.overlay) this.overlay.replaceChildren();
+        const canvas = this.overlay;
+        if (!canvas) return;
+        const context = canvas.getContext("2d");
+        if (context) context.clearRect(0, 0, canvas.width, canvas.height);
       }
 
       private clearDecorations(): void {
