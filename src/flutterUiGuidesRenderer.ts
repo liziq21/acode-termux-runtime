@@ -6,6 +6,8 @@
  * Dart-Code's guide extraction and per-line zero-width "before" decorations;
  * it does not approximate the guides with editor-coordinate SVG paths.
  */
+import { WidgetGuideTracker, type TrackedEdit } from "./flutterUiGuidesTracker";
+
 type LspPosition = { line: number; character: number };
 type FlutterOutlineNode = {
   kind?: string;
@@ -14,7 +16,7 @@ type FlutterOutlineNode = {
   children?: FlutterOutlineNode[];
 };
 type FlutterOutlineParams = { uri: string; outline: FlutterOutlineNode };
-type UiGuidesOptions = { getDocumentUri: (view: any) => string | null };
+type UiGuidesOptions = { getDocumentUri: (view: any) => string | null; customTracking?: boolean };
 type WidgetGuide = { start: LspPosition; end: LspPosition };
 
 const MAX_CACHED_DOCUMENTS = 64;
@@ -105,6 +107,7 @@ export function createTermuxFlutterUiGuidesExtension(options: UiGuidesOptions): 
     provide: (field: any) => EditorView.decorations.from(field),
   });
   const outlinesByUri = new Map<string, FlutterOutlineNode>();
+  const customTracking = options.customTracking === true;
   const viewsByUri = new Map<string, Set<any>>();
 
   class GuideLineWidget extends WidgetType {
@@ -276,24 +279,46 @@ export function createTermuxFlutterUiGuidesExtension(options: UiGuidesOptions): 
       } catch { return 2; }
     }
 
+    readonly tracker = customTracking ? new WidgetGuideTracker() : undefined;
+
     setOutline(outline: FlutterOutlineNode): void {
       if (this.destroyed) return;
+      this.tracker?.clear();
       const guides = extractGuides(this.editor.state.doc, outline);
       if (!guides) return;
+      this.tracker?.trackDoc(this.editor.state.doc, guides);
       const next = buildDecorations(this.editor.state.doc, this.tabSize(), guides);
       if (next == null) return;
       this.editor.dispatch({ effects: setDecorations.of(next) });
     }
 
-    update(_update: any): void {
+    update(update: any): void {
       this.refreshUri();
-      // StateField maps ranges through edits, matching Dart-Code's
-      // SingleDocumentPositionTracker and OpenOpen decoration behavior.
+      if (!customTracking || !this.tracker || !update.docChanged) return;
+
+      const edits: TrackedEdit[] = [];
+      update.changes.iterChanges((fromA: number, toA: number, _fromB: number, _toB: number, inserted: any) => {
+        edits.push({
+          rangeOffset: fromA,
+          rangeLength: toA - fromA,
+          textLength: inserted.length,
+        });
+      });
+      const guides = this.tracker.update(update.state.doc, edits);
+      // ViewPlugin updates run inside CodeMirror's update cycle; dispatching
+      // here would be re-entrant. Apply the recomputed guides afterwards.
+      queueMicrotask(() => {
+        if (this.destroyed || this.editor.destroyed || !this.tracker) return;
+        const doc = this.editor.state.doc;
+        const next = buildDecorations(doc, this.tabSize(), guides);
+        if (next != null) this.editor.dispatch({ effects: setDecorations.of(next) });
+      });
     }
 
     destroy(): void {
       this.destroyed = true;
       unregister(this.uri, this);
+      this.tracker?.clear();
       this.uri = null;
     }
     }),
