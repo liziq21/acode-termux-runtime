@@ -210,9 +210,10 @@ export function createTermuxFlutterUiGuidesExtension(options: UiGuidesOptions): 
 
       // Do not draw over any source text.
       const firstCodeChar = firstNonWhitespace(doc, lineNumber);
-      for (let column = firstCodeChar; column < line.length; column++) {
-        chars[column] = NON_BREAKING_SPACE;
-      }
+      // Match VS Code's Array.fill(): mask only guide cells that already
+      // exist. Extending the array to the source line length adds phantom
+      // decoration columns and can affect CanvasView's visual measurement.
+      chars.fill(NON_BREAKING_SPACE, firstCodeChar, line.length);
       chars.splice(0, anchor);
 
       const tabAdjusted: string[] = [];
