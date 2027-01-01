@@ -92,12 +92,14 @@ function applyDstermSettings(): void {
   const token = getDstermStoredToken();
   setDstermRuntimeOptions({ ...dstermSettings, token });
 }
-function restartActiveDartLspAfterSettingsChange(): void {
+function restartActiveDartLspAfterSettingsChange(reconfigureServer = false): void {
   if (!isActiveDartEditorDocument()) {
     console.info("[Termux Runtime] DSTerm settings saved; they will apply to the next Dart LSP connection");
     return;
   }
-  void restartTermuxDartLsp(acode.require("lsp")).catch(error => {
+  const lsp = acode.require("lsp");
+  if (reconfigureServer) registerTermuxDartServer(lsp);
+  void restartTermuxDartLsp(lsp).catch(error => {
     console.error("[Termux Runtime] Could not apply changed plugin settings to the active Dart LSP", error);
   });
 }
@@ -106,14 +108,14 @@ function handlePluginSettingChange(key: string, value: unknown): void {
     dstermSettings.flutterUiGuidesEnabled = value === true;
     persistDstermSettings();
     setFlutterUiGuidesEnabled(dstermSettings.flutterUiGuidesEnabled);
-    restartActiveDartLspAfterSettingsChange();
+    restartActiveDartLspAfterSettingsChange(true);
     return;
   }
   if (key === "flutterUiGuidesCustomTracking") {
     dstermSettings.flutterUiGuidesCustomTracking = value === true;
     persistDstermSettings();
     setFlutterUiGuidesCustomTracking(dstermSettings.flutterUiGuidesCustomTracking);
-    restartActiveDartLspAfterSettingsChange();
+    restartActiveDartLspAfterSettingsChange(true);
     return;
   }
   if (key === "widgetPreviewStartStrategy") {
