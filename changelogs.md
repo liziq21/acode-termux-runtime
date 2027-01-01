@@ -1,3 +1,6 @@
+## 0.1.248
+- Fix TypeScript definite-assignment failure in DSTerm terminal UI setup by initializing the optional sidebar restoration callback before the guarded Acode UI creation call.
+
 ## 0.1.247
 - Match Dart-Code Widget Preview theme handling by selecting Acode surface/text colors per preview location (editor/Beside versus sidebar), observing the resolved Acode theme, and synchronizing only when the relevant surface background changes. Remove the incorrect shared sidebar-palette mapping and iframe background override.
 
