@@ -217,6 +217,11 @@ export class FlutterWidgetPreview {
         commands.addCommand({
           name: SHOW_PREVIEW_COMMAND,
           description: "Flutter: Show Widget Preview",
+          // This is a workspace command, not an editor command. Acode defaults
+          // external commands to requiresView:true, which makes the command
+          // silently fail when invoked from the command palette without an
+          // active CodeMirror view (for example while another pane is focused).
+          requiresView: false,
           exec: () => this.show(),
         });
       } else {
