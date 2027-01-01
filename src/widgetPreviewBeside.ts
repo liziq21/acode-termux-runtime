@@ -142,12 +142,12 @@ export class WidgetPreviewBesideView {
     frame.referrerPolicy = "no-referrer";
     frame.setAttribute("sandbox", "allow-scripts allow-same-origin allow-forms allow-pointer-lock allow-modals");
     frame.allow = "clipboard-read; clipboard-write; fullscreen; cross-origin-isolated";
-    frame.style.cssText = "display:block;flex:1 1 auto;min-width:0;min-height:0;width:100%;height:100%;border:0;background:var(--background-color,transparent);pointer-events:auto;touch-action:auto;";
+    frame.style.cssText = "display:block;flex:1 1 auto;min-width:0;min-height:0;width:100%;height:100%;border:0;background:transparent;pointer-events:auto;touch-action:auto;";
     frame.addEventListener("focus", () => {
       if (this.pane === pane) manager.setActivePane(pane);
     });
     frame.addEventListener("load", () => {
-      this.updateTheme(readPreviewTheme());
+      this.updateTheme(readPreviewTheme("editor"));
     });
     for (const eventName of ["pointerdown", "pointerup", "wheel", "touchstart", "touchmove"]) {
       frame.addEventListener(eventName, event => event.stopPropagation(), { passive: true });
