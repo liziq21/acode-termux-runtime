@@ -1,3 +1,6 @@
+## 0.1.261
+- Restore Dart-Code's exact behavior for Outlines whose document length does not match the current editor snapshot: clear tracking and skip the render without forcibly clearing existing decorations.
+
 ## 0.1.260
 - Clear stale Flutter UI Guide decorations when a newly published Outline does not match the current document snapshot, instead of leaving guides from the previous Outline visible.
 
