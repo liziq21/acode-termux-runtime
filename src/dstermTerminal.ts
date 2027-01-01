@@ -15,9 +15,14 @@ type XtermLike = {
   focus?(): void;
 };
 
+type AcodeTerminalFile = {
+  _skipTerminalCloseConfirm?: boolean;
+  remove?: (force?: boolean, options?: { ignorePinned?: boolean }) => Promise<boolean> | boolean;
+};
 type AcodeTerminalInstance = {
   id: string;
   container?: HTMLElement;
+  file?: AcodeTerminalFile;
   component: { terminal?: XtermLike; destroy?: () => void };
 };
 
@@ -29,7 +34,8 @@ type TerminalTheme = {
 type AcodeTerminalApi = {
   createLocal(options: Record<string, unknown>): Promise<AcodeTerminalInstance>;
   clear?(id: string): void;
-  close(id: string): void;
+  close(id: string): void | Promise<void>;
+  get?(id: string): AcodeTerminalInstance | null;
   themes?: {
     register(name: string, theme: TerminalTheme, pluginId: string): void;
     unregister?(name: string, pluginId: string): void;
@@ -188,8 +194,27 @@ export async function openDstermTerminal(
   // Acode's createLocal() writes a local-only banner before returning. Clear
   // the actual xterm instance owned by this terminal (rather than relying on
   // terminalApi.clear(id), whose manager lookup can race tab registration).
-  const releaseUnattachedTerminal = (): void => {
-    try { terminalApi.close(ui.id); } catch { /* already closed */ }
+  const removeTerminalTab = async (): Promise<void> => {
+    // terminal.close(id) only disposes the TerminalComponent; Acode's
+    // TerminalManager.closeTerminal(id) defaults removeTab=false, leaving a
+    // grey, dead EditorFile tab. Remove the EditorFile itself instead. Its
+    // close event invokes Acode's normal terminal cleanup and map removal.
+    const terminalFile = ui.file ?? terminalApi.get?.(ui.id)?.file;
+    if (terminalFile && typeof terminalFile.remove === "function") {
+      terminalFile._skipTerminalCloseConfirm = true;
+      const removed = await terminalFile.remove(true, { ignorePinned: true });
+      if (removed === false) throw new Error("Acode refused to remove the completed terminal tab.");
+      return;
+    }
+    throw new Error("Acode did not expose the EditorFile.remove() API for the terminal tab.");
+  };
+  const releaseUnattachedTerminal = async (): Promise<void> => {
+    try {
+      await removeTerminalTab();
+    } catch (error) {
+      logger.warn("terminal", "could not remove unattached Acode terminal tab", error);
+      try { await terminalApi.close(ui.id); } catch { /* already disposed */ }
+    }
     if (registeredThemeName) {
       terminalApi.themes?.unregister?.(registeredThemeName, "liziq.termux-runtime");
       registeredThemeName = null;
@@ -197,7 +222,7 @@ export async function openDstermTerminal(
   };
   const xterm = ui.component?.terminal;
   if (!xterm || typeof xterm.onData !== "function" || typeof xterm.onResize !== "function" || typeof xterm.write !== "function") {
-    releaseUnattachedTerminal();
+    await releaseUnattachedTerminal();
     if (typeof restoreSidebar === "function") restoreSidebar();
     void client.terminateTerminal(terminalPid).catch(() => undefined);
     throw new Error("Acode TerminalComponent 未公开可用的 xterm 实例；为避免连接错误的 Alpine 后端，已停止创建会话。");
@@ -210,7 +235,7 @@ export async function openDstermTerminal(
     (xterm as any).clear?.();
     xterm.write("\x1b[H\x1b[2J\x1b[3J");
   } catch (error) {
-    releaseUnattachedTerminal();
+    await releaseUnattachedTerminal();
     throw error;
   }
 
@@ -299,10 +324,9 @@ export async function openDstermTerminal(
             // A completed PTY is no longer a usable terminal session. Close
             // its Acode tab as well; the tab-removal observer below performs
             // the same idempotent bridge cleanup used for a user-closed tab.
-            try { terminalApi.close(ui.id); }
-            catch (error) {
-              logger.warn("terminal", "could not close Acode terminal tab after PTY exit", error);
-            }
+            void removeTerminalTab().catch(error => {
+              logger.error("terminal", "could not remove Acode terminal tab after PTY exit", error);
+            });
             socket?.close(1000, "process-exited");
           } else if (message.type === "command_exit") {
             // DSTerm strips the shell's OSC 633 prompt marker and reports it as
@@ -352,7 +376,10 @@ export async function openDstermTerminal(
   } catch (error) {
     await bridge.stop();
     activeBridges.delete(bridge);
-    terminalApi.close(ui.id);
+    await removeTerminalTab().catch(removeError => {
+      logger.warn("terminal", "could not remove Acode terminal tab after bridge setup failed", removeError);
+      return terminalApi.close(ui.id);
+    });
     if (typeof restoreSidebar === "function") restoreSidebar();
     throw error;
   }
