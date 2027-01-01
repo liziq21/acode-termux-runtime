@@ -1,3 +1,6 @@
+## 0.1.257
+- Prevent deferred Flutter UI Guide renders from applying obsolete guide positions after a newer edit, Outline publication, editor rebind, or view destruction.
+
 ## 0.1.256
 - Rebuild Flutter UI Guides around Dart-Code's dedicated WidgetGuideTracker and SingleDocumentPositionTracker semantics, including endpoint invalidation and immediate optional custom tracking.
 - Restore cached Flutter Outlines when Acode editor views attach or switch active files; observe switch-file/file-loaded and ignore inactive views.
