@@ -31,7 +31,6 @@ const STYLE_ID = "termux-widget-preview-beside-style";
  */
 export class WidgetPreviewBesideView {
   private pane: EditorPane | null = null;
-  private sourcePane: EditorPane | null = null;
   private host: HTMLElement | null = null;
   private frame: HTMLIFrameElement | null = null;
   private observer: MutationObserver | null = null;
@@ -91,7 +90,6 @@ export class WidgetPreviewBesideView {
     }
 
     this.manager = manager;
-    this.sourcePane = sourcePane;
     this.pane = pane;
     pane.element.classList.add("widget-preview-beside-pane");
     this.originalTabListHidden = pane.tabList.hidden;
@@ -170,8 +168,9 @@ export class WidgetPreviewBesideView {
     const manager = (globalThis as typeof globalThis & { editorManager?: EditorManagerApi }).editorManager;
     if (!manager || typeof manager.createPane !== "function" ||
         typeof manager.setActivePane !== "function" ||
-        typeof manager.closeEmptyPane !== "function") {
-      throw new Error("当前 Acode 版本未提供兼容的 EditorManager.createPane/closeEmptyPane API。");
+        typeof manager.closeEmptyPane !== "function" ||
+        typeof manager.closePane !== "function") {
+      throw new Error("当前 Acode 版本未提供兼容的 EditorManager.createPane/closePane API。");
     }
     return manager;
   }
@@ -232,7 +231,6 @@ export class WidgetPreviewBesideView {
     this.host = null;
     this.pane = null;
     this.manager = null;
-    this.sourcePane = null;
     this.originalTabListHidden = false;
     this.originalEditorHidden = false;
     this.originalContentStyle = "";
