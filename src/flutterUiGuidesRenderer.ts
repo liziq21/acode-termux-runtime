@@ -240,7 +240,7 @@ export function createTermuxFlutterUiGuidesExtension(options: UiGuidesOptions): 
 
     tabSize(): number {
       try {
-        const facet = EditorView.tabSize;
+        const facet = state.EditorState?.tabSize;
         const value = facet && this.editor.state.facet ? this.editor.state.facet(facet) : 2;
         return Number.isInteger(value) && value > 0 && value <= 32 ? value : 2;
       } catch { return 2; }
