@@ -9,22 +9,21 @@ import { createTermuxCodeLensExtension } from "./codeLensRenderer";
 import { parseDartLaunchTemplates, parseDartTestLaunchTemplates } from "./dartLaunchConfig";
 import { openDstermTerminal } from "./dstermTerminal";
 import { createTermuxClosingLabelsExtension } from "./closingLabelsRenderer";
-import { createTermuxFlutterUiGuidesExtension } from "./flutterUiGuidesRenderer";
+import { createTermuxFlutterUiGuidesExtension, FlutterUiGuidesController } from "./flutterUiGuidesRenderer";
 import { createTermuxSemanticTokensExtension } from "./semanticTokensRenderer";
 import { DartAnalysisLifecycle } from "./dartAnalysisLifecycle";
 import { waitForDartAnalysisComplete } from "./dartAnalysisReadiness";
 
 const TERMUX_RUNTIME_ID = "termux";
 const DART_SERVER_ID = "dart-termux";
-let flutterUiGuidesEnabled = false;
-let flutterUiGuidesCustomTracking = false;
+const flutterUiGuidesController = new FlutterUiGuidesController();
 
 export function setFlutterUiGuidesEnabled(enabled: boolean): void {
-  flutterUiGuidesEnabled = enabled === true;
+  flutterUiGuidesController.configure(enabled === true, flutterUiGuidesController.customTracking);
 }
 
 export function setFlutterUiGuidesCustomTracking(enabled: boolean): void {
-  flutterUiGuidesCustomTracking = enabled === true;
+  flutterUiGuidesController.configure(flutterUiGuidesController.enabled, enabled === true);
 }
 
 // Keep the Dart Analysis Server warm while the user temporarily views other files.
@@ -1393,13 +1392,13 @@ export function registerTermuxDartServer(lsp: LspApi): void {
   const closingLabelsExtension = createTermuxClosingLabelsExtension({
     getDocumentUri,
   });
-  const flutterUiGuidesExtension = flutterUiGuidesEnabled
-    ? createTermuxFlutterUiGuidesExtension({
-        getDocumentUri,
-        customTracking: flutterUiGuidesCustomTracking,
-        fileTracker: dartAnalyzerFileTracker,
-      })
-    : undefined;
+  // Install the CodeMirror host once. The controller owns the live manager
+  // lifecycle, so changing UI Guides settings never restarts the Dart client.
+  const flutterUiGuidesExtension = createTermuxFlutterUiGuidesExtension({
+    getDocumentUri,
+    fileTracker: dartAnalyzerFileTracker,
+    controller: flutterUiGuidesController,
+  });
   lsp.upsert(lsp.defineServer({
     id: DART_SERVER_ID,
     label: "Dart / Flutter (Termux)",
@@ -1432,7 +1431,7 @@ export function registerTermuxDartServer(lsp: LspApi): void {
         inlayHintsExtension,
         semanticTokensExtension,
         closingLabelsExtension,
-        ...(flutterUiGuidesExtension ? [flutterUiGuidesExtension] : []),
+        flutterUiGuidesExtension,
         {
           clientCapabilities: {
             workspace: {
