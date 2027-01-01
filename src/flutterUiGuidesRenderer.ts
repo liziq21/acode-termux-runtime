@@ -105,6 +105,7 @@ function extractGuides(doc: any, outline: FlutterOutlineNode): WidgetGuide[] | n
 
 export function createTermuxFlutterUiGuidesExtension(options: UiGuidesOptions): any {
   const acodeApi = (globalThis as any).acode;
+  const state = acodeApi?.require?.("@codemirror/state");
   const view = acodeApi?.require?.("@codemirror/view");
   if (!view?.ViewPlugin) {
     throw new Error("Acode shared CodeMirror modules are unavailable; cannot install Flutter UI Guides.");
