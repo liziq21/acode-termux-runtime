@@ -19,6 +19,7 @@ type EditorManagerApi = {
   }): Promise<EditorPane | null>;
   setActivePane(pane: EditorPane): EditorPane | null;
   closeEmptyPane(pane: EditorPane): boolean;
+  closePane(pane: EditorPane): boolean;
 };
 
 const STYLE_ID = "termux-widget-preview-beside-style";
@@ -96,7 +97,7 @@ export class WidgetPreviewBesideView {
     this.originalTabListHidden = pane.tabList.hidden;
     this.originalEditorHidden = pane.editorContainer.hidden;
     this.originalContentStyle = pane.content.style.cssText;
-    pane.tabList.hidden = true;
+    // Keep Acode's native pane tab/action strip visible.
     pane.editorContainer.hidden = true;
     pane.content.style.cssText += ";display:flex;flex:1 1 auto;min-width:0;min-height:0;overflow:hidden;";
     const paneRoot = pane.element.closest(".editor-pane-root");
@@ -113,9 +114,9 @@ export class WidgetPreviewBesideView {
     const close = document.createElement("button");
     close.type = "button";
     close.className = "btn";
-    close.textContent = "关闭预览";
-    close.title = "关闭 Flutter Widget Preview，不停止预览服务";
-    close.setAttribute("aria-label", "关闭 Flutter Widget Preview 视图");
+    close.textContent = "关闭窗口";
+    close.title = "关闭 Flutter Widget Preview 窗口，不停止预览服务";
+    close.setAttribute("aria-label", "关闭 Flutter Widget Preview 窗口");
     close.addEventListener("click", () => this.close());
     header.append(title, close);
 
@@ -205,20 +206,14 @@ export class WidgetPreviewBesideView {
   close(): void {
     const pane = this.pane;
     const manager = this.manager;
-    const sourcePane = this.sourcePane;
     if (!pane || !manager) return;
 
-    // Stop rendering before detaching the host. Closing a preview is a view
-    // operation only: the Flutter CLI and its loopback server remain alive.
+    // Close the complete native editor window, not just its iframe. Acode's
+    // closePane() moves any files opened there into the adjacent pane before
+    // removing the window, so user tabs are never discarded.
     this.clear();
-    const isEmpty = pane.files.length === 0;
     this.releasePaneReferences();
-
-    // Acode only exposes closeEmptyPane for panes without files. If another
-    // feature (for example the native Terminal API) has since placed a tab in
-    // this pane, preserve that tab and simply remove our preview surface.
-    if (isEmpty) manager.closeEmptyPane(pane);
-    if (sourcePane?.element.isConnected) manager.setActivePane(sourcePane);
+    manager.closePane(pane);
   }
 
   private releasePaneReferences(): void {
