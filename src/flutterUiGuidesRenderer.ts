@@ -374,19 +374,29 @@ export function createTermuxFlutterUiGuidesExtension(options: UiGuidesOptions): 
 
           // coordsAtPos returns viewport coordinates; convert them to the
           // overlay's scrollDOM-local CSS-pixel coordinates.
-          const x0 = coords.left - surfaceRect.left - 1;
-          const y0 = coords.top - surfaceRect.top;
+          // scrollDOM is the scrolling content layer. Its absolutely
+          // positioned children move with scrollLeft/scrollTop, whereas
+          // coordsAtPos() is viewport-relative. Convert into the layer's
+          // content coordinates (not merely its visible client rectangle).
+          const x0 = coords.left - surfaceRect.left + surface.scrollLeft;
+          const y0 = coords.top - surfaceRect.top + surface.scrollTop;
           let x = x0;
           for (const character of guide.text) {
-            // CanvasView does not advance every Unicode glyph by exactly one
-            // cell. LineLayouts asks GlyphAtlas.cellsOf() for non-ASCII
-            // graphemes (including box-drawing characters); Scene then uses
-            // that fractional cell count before placing the next glyph.
-            // Reuse the same measurement or every guide segment drifts.
-            context.fillText(character, x, y0 + baseline);
-            const cells = typeof atlas?.cellsOf === "function"
-              ? atlas.cellsOf(character)
-              : 1;
+            // Use the very same GlyphEntry that CanvasView's Scene renderer
+            // uses: its bearing offsets and cell advance are part of the
+            // glyph placement contract. cellsOf() alone omits the glyph's
+            // ox/oy bearings, which made the overlay ink sit to the right.
+            const glyph = typeof atlas?.glyph === "function"
+              ? atlas.glyph(0, character)
+              : null;
+            const cells = Number.isFinite(glyph?.cells)
+              ? glyph.cells
+              : (typeof atlas?.cellsOf === "function" ? atlas.cellsOf(character) : 1);
+            const ox = Number(glyph?.ox) || 0;
+            const oy = Number(glyph?.oy) || 0;
+            if (character !== NON_BREAKING_SPACE && glyph?.w !== 0) {
+              context.fillText(character, x + ox, y0 + baseline + oy);
+            }
             x += cells * cellWidth;
           }
         }
