@@ -1,3 +1,6 @@
+## 0.1.267
+- Align each Flutter UI guide glyph to its own CanvasView character cell instead of relying on whole-string Canvas text metrics.
+
 ## 0.1.266
 - Keep Flutter UI Guides visually overlaid without reserving inline cells in CanvasView; retain the full offscreen raster width while cancelling its layout contribution.
 
