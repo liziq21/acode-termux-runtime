@@ -346,6 +346,7 @@ export async function openDstermTerminal(
     await bridge.stop();
     activeBridges.delete(bridge);
     terminalApi.close(ui.id);
+    if (typeof restoreSidebar === "function") restoreSidebar();
     throw error;
   }
 }
