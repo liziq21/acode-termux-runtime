@@ -323,10 +323,11 @@ export function createTermuxFlutterUiGuidesExtension(options: UiGuidesOptions): 
         // own rendered box as the coordinate origin rather than scrollDOM's
         // getBoundingClientRect().
         const overlayRect = canvas.getBoundingClientRect();
-        const width = Math.max(1, canvas.clientWidth || overlayRect.width);
-        const height = Math.max(1, canvas.clientHeight || overlayRect.height);
-        const scaleX = overlayRect.width > 0 ? width / overlayRect.width : 1;
-        const scaleY = overlayRect.height > 0 ? height / overlayRect.height : 1;
+        // Keep the canvas coordinate space in CSS pixels. clientWidth and
+        // clientHeight are integer-rounded and introduce a small scale error
+        // that accumulates across long guide runs.
+        const width = Math.max(1, overlayRect.width || canvas.clientWidth);
+        const height = Math.max(1, overlayRect.height || canvas.clientHeight);
         const dpr = Number(this.editor.dpr) || window.devicePixelRatio || 1;
         const backingWidth = Math.max(1, Math.round(width * dpr));
         const backingHeight = Math.max(1, Math.round(height * dpr));
@@ -394,8 +395,8 @@ export function createTermuxFlutterUiGuidesExtension(options: UiGuidesOptions): 
           // coordsAtPos() already includes CanvasView's contentLeft and
           // virtual scroll offsets. Convert viewport coordinates into this
           // overlay's CSS-pixel space. Keep Dart-Code's -1px left margin.
-          const x0 = (coords.left - overlayRect.left) * scaleX - 1;
-          const y0 = (coords.top - overlayRect.top) * scaleY;
+          const x0 = coords.left - overlayRect.left - 1;
+          const y0 = coords.top - overlayRect.top;
           let x = x0;
           for (const character of guide.text) {
             if (character === NON_BREAKING_SPACE) {
