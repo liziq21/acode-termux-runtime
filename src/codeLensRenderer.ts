@@ -136,11 +136,12 @@ export function createTermuxCodeLensExtension(options: CodeLensOptions): any {
         text: "",
         // The drawn button occupies most of the widget; the remaining cells
         // reproduce the DOM wrapper's trailing 1ch margin.
-        cells: 2.8 * Math.max(1, this.actions.length),
+        cells: 3.8 * Math.max(1, this.actions.length) + 1,
         key: "dart-code-lens:" + color + ":" + this.identity,
         draw: (cx: any, width: number, height: number) => {
           const actionCount = Math.max(1, this.actions.length);
-          const actionWidth = width / actionCount;
+          const buttonAreaWidth = width * (3.8 * actionCount) / (3.8 * actionCount + 1);
+          const actionWidth = buttonAreaWidth / actionCount;
           const boxHeight = Math.max(1, height * 0.66);
           const boxY = (height - boxHeight) / 2;
           cx.save();
@@ -148,12 +149,12 @@ export function createTermuxCodeLensExtension(options: CodeLensOptions): any {
           cx.fillStyle = color;
           cx.lineWidth = Math.max(1, height * 0.045);
           cx.globalAlpha = 0.78;
-          cx.font = "600 " + Math.max(1, Math.round(height * 0.46)) + "px sans-serif";
+          cx.font = "600 " + Math.max(1, Math.round(height * 0.52)) + "px sans-serif";
           cx.textAlign = "center";
           cx.textBaseline = "middle";
           for (let index = 0; index < actionCount; index++) {
             const boxX = index * actionWidth;
-            const boxWidth = actionWidth * 0.7;
+            const boxWidth = actionWidth * 0.96;
             if (typeof cx.roundRect === "function") {
               cx.beginPath();
               cx.roundRect(boxX + 1, boxY, Math.max(1, boxWidth - 2), boxHeight, Math.max(1, height * 0.12));
