@@ -186,15 +186,27 @@ export function createTermuxFlutterUiGuidesExtension(options: UiGuidesOptions): 
         cells: this.text.length,
         padRight: -this.text.length + Number.EPSILON * Math.max(1, this.text.length),
         key: "dart-flutter-ui-guides:" + color + ":" + fontFamily + ":" + fontSize + ":" + this.identity,
-        draw: (cx: any, _width: number, height: number) => {
+        draw: (cx: any, width: number, height: number) => {
           if (!this.text) return;
+          // CanvasView lays the image out in fixed character cells. Drawing
+          // the whole string with fillText() lets font fallback/box-glyph
+          // metrics accumulate horizontal drift relative to those cells.
+          // Center each guide glyph in its own cell so its origin is derived
+          // from the same grid as the editor's text columns.
+          const cellWidth = width / this.text.length;
+          if (!(cellWidth > 0) || !Number.isFinite(cellWidth)) return;
           cx.save();
           cx.font = "normal " + fontSize + "px " + fontFamily;
-          cx.textAlign = "left";
+          cx.textAlign = "center";
           cx.textBaseline = "middle";
           cx.fillStyle = color;
           cx.globalAlpha = 0.48;
-          cx.fillText(this.text, 0, height / 2);
+          for (let index = 0; index < this.text.length; index++) {
+            const character = this.text[index];
+            if (character !== NON_BREAKING_SPACE) {
+              cx.fillText(character, (index + 0.5) * cellWidth, height / 2);
+            }
+          }
           cx.restore();
         },
       };
