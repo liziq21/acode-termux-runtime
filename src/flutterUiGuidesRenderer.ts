@@ -290,7 +290,7 @@ export function createTermuxFlutterUiGuidesExtension(options: UiGuidesOptions): 
     readonly tracker = customTracking ? new WidgetGuideTracker() : undefined;
 
     setOutline(outline: FlutterOutlineNode): void {
-      if (this.destroyed) return;
+      if (this.destroyed || !this.uri || options.getDocumentUri(this.editor) !== this.uri) return;
       this.tracker?.clear();
       const guides = extractGuides(this.editor.state.doc, outline);
       if (!guides) return;
