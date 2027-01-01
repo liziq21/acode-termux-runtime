@@ -134,9 +134,12 @@ export function createTermuxCodeLensExtension(options: CodeLensOptions): any {
       const label = "Run";
       return {
         text: "",
-        cells: 2.5,
+        // The drawn button occupies most of the widget; the remaining cells
+        // reproduce the DOM wrapper's trailing 1ch margin.
+        cells: 2.8,
         key: "dart-code-lens:" + color + ":" + this.identity,
         draw: (cx: any, width: number, height: number) => {
+          const boxWidth = width * 0.7;
           const boxHeight = Math.max(1, height * 0.66);
           const boxY = (height - boxHeight) / 2;
           cx.save();
@@ -146,15 +149,15 @@ export function createTermuxCodeLensExtension(options: CodeLensOptions): any {
           cx.globalAlpha = 0.78;
           if (typeof cx.roundRect === "function") {
             cx.beginPath();
-            cx.roundRect(1, boxY, Math.max(1, width - 2), boxHeight, Math.max(1, height * 0.12));
+            cx.roundRect(1, boxY, Math.max(1, boxWidth - 2), boxHeight, Math.max(1, height * 0.12));
             cx.stroke();
           } else {
-            cx.strokeRect(1, boxY, Math.max(1, width - 2), boxHeight);
+            cx.strokeRect(1, boxY, Math.max(1, boxWidth - 2), boxHeight);
           }
           cx.font = "600 " + Math.max(1, Math.round(height * 0.46)) + "px sans-serif";
           cx.textAlign = "center";
           cx.textBaseline = "middle";
-          cx.fillText(label, width / 2, height / 2);
+          cx.fillText(label, boxWidth / 2, height / 2);
           cx.restore();
         },
       };
