@@ -1,3 +1,6 @@
+## 0.1.246
+- Move the Beside preview close action into Acode's native editor-pane tab/action strip; remove the duplicate close control from the preview content area. Use a native tile with keyboard activation and preserve the preview service when closing the pane.
+
 ## 0.1.245
 - Close Beside with Acode's native editorManager.closePane() API, closing the whole editor window and allowing Acode to move any tabs opened there into an adjacent pane. Keep Acode's native pane tab/action strip visible.
 - Preflight DSTerm status, PTY allocation, and terminal ticket before creating Acode's terminal tab. Hide the sidebar immediately before terminal.createLocal(); call hide(true) for docked/tablet mode. Restore the sidebar and clean up the PTY if Acode cannot create the terminal UI.
