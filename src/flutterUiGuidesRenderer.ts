@@ -244,7 +244,7 @@ export function createTermuxFlutterUiGuidesExtension(options: UiGuidesOptions): 
       // use a negative canvas/DOM pad to paint at the original Dart-Code column.
       // The widget still reserves exactly zero document cells.
       const anchorShift = anchorPoint < line.length ? 1 : 0;
-      const identity = lineNumber + ":" + anchorPoint + ":" + text;
+      const identity = lineNumber + ":" + anchorPoint + ":" + anchorShift + ":" + text;
       ranges.push(Decoration.widget({
         widget: new GuideLineWidget(text, identity, anchorShift),
         side: -1,
