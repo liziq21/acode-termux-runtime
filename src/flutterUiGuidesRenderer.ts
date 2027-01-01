@@ -2,34 +2,42 @@
  * Flutter UI Guides ported from Dart-Code's
  * extensions/dart/src/extension/decorations/flutter_ui_guides_decorations.ts.
  *
- * Dart Analysis Server owns the Flutter Outline tree. This module ports
- * Dart-Code's guide extraction and zero-width before-decoration semantics.
- * CanvasView draws the decoration in a clipped overlay anchored by coordsAtPos,
- * so the guide text never participates in document layout.
+ * Dart-Code's zero-width TextEditorDecorationType.before is represented by a
+ * zero-width CodeMirror point widget. CanvasView's native widget renderer
+ * draws its glyphs with the editor GlyphAtlas while the widget reserves zero
+ * cells, so the guides use the editor's actual font metrics without changing
+ * text layout. The DOM editor uses the equivalent width:0 before widget.
  */
 import { WidgetGuideTracker, type TrackedEdit } from "./flutterUiGuidesTracker";
 import type { DartAnalyzerFileTracker } from "./dartAnalyzerFileTracker";
 
 export type FlutterUiGuidesConfiguration = { enabled: boolean; customTracking: boolean };
-/** Owns the live lifecycle of the Flutter UI Guides manager. */
+
 export class FlutterUiGuidesController {
   enabled = false;
   customTracking = false;
   private readonly listeners = new Set<(configuration: FlutterUiGuidesConfiguration) => void>();
+
   configure(enabled: boolean, customTracking: boolean): void {
-    enabled = enabled === true; customTracking = customTracking === true;
+    enabled = enabled === true;
+    customTracking = customTracking === true;
     if (this.enabled === enabled && this.customTracking === customTracking) return;
-    this.enabled = enabled; this.customTracking = customTracking;
+    this.enabled = enabled;
+    this.customTracking = customTracking;
     const configuration = { enabled, customTracking };
     for (const listener of [...this.listeners]) {
-      try { listener(configuration); } catch (error) { console.error('[Flutter UI Guides] Configuration listener failed', error); }
+      try { listener(configuration); }
+      catch (error) { console.error("[Flutter UI Guides] Configuration listener failed", error); }
     }
   }
+
   subscribe(listener: (configuration: FlutterUiGuidesConfiguration) => void): () => void {
-    this.listeners.add(listener); listener({ enabled: this.enabled, customTracking: this.customTracking });
+    this.listeners.add(listener);
+    listener({ enabled: this.enabled, customTracking: this.customTracking });
     return () => this.listeners.delete(listener);
   }
 }
+
 type LspPosition = { line: number; character: number };
 type FlutterOutlineNode = {
   kind?: string;
@@ -38,7 +46,11 @@ type FlutterOutlineNode = {
   children?: FlutterOutlineNode[];
 };
 type FlutterOutlineParams = { uri: string; outline: FlutterOutlineNode };
-type UiGuidesOptions = { getDocumentUri: (view: any) => string | null; fileTracker: DartAnalyzerFileTracker; controller: FlutterUiGuidesController };
+type UiGuidesOptions = {
+  getDocumentUri: (view: any) => string | null;
+  fileTracker: DartAnalyzerFileTracker;
+  controller: FlutterUiGuidesController;
+};
 type WidgetGuide = { start: LspPosition; end: LspPosition };
 
 const NON_BREAKING_SPACE = "\u00a0";
@@ -65,16 +77,14 @@ function firstNonWhitespace(doc: any, lineNumber: number): number {
   return index < 0 ? text.length : index;
 }
 
-/** Mirrors Dart-Code's recursive NEW_INSTANCE -> direct-child guide extraction. */
+/** Same NEW_INSTANCE -> direct-child extraction as Dart-Code. */
 function extractGuides(doc: any, outline: FlutterOutlineNode): WidgetGuide[] | null {
   if (!outline?.range?.end) return null;
   const outlineEnd = offsetFromPosition(doc, outline.range.end);
   if (outlineEnd !== doc.length) return null;
 
   const guides: WidgetGuide[] = [];
-  const stack: FlutterOutlineNode[] = [outline];
-  while (stack.length) {
-    const node = stack.pop()!;
+  const visit = (node: FlutterOutlineNode): void => {
     const children = Array.isArray(node.children) ? node.children : [];
     if (node.kind === "NEW_INSTANCE" && node.codeRange?.start) {
       const parentLine = node.codeRange.start.line;
@@ -91,11 +101,9 @@ function extractGuides(doc: any, outline: FlutterOutlineNode): WidgetGuide[] | n
         }
       }
     }
-    for (let index = children.length - 1; index >= 0; index--) {
-      const child = children[index];
-      if (child && typeof child === "object") stack.push(child);
-    }
-  }
+    for (const child of children) if (child && typeof child === "object") visit(child);
+  };
+  visit(outline);
   return guides;
 }
 
@@ -103,23 +111,85 @@ export function createTermuxFlutterUiGuidesExtension(options: UiGuidesOptions): 
   const acodeApi = (globalThis as any).acode;
   const state = acodeApi?.require?.("@codemirror/state");
   const view = acodeApi?.require?.("@codemirror/view");
-  if (!view?.ViewPlugin) {
+  if (!state?.StateEffect || !state?.RangeSet || !state?.EditorState ||
+      !view?.Decoration || !view?.ViewPlugin || !view?.WidgetType || !view?.EditorView) {
     throw new Error("Acode shared CodeMirror modules are unavailable; cannot install Flutter UI Guides.");
   }
 
-  const { ViewPlugin } = view;
+  const { StateEffect, RangeSet } = state;
+  const { Decoration, EditorView, ViewPlugin, WidgetType } = view;
+  const setDecorations = StateEffect.define();
+  const decorationField = state.StateField.define({
+    create: () => Decoration.none,
+    update(value: any, transaction: any) {
+      let next = transaction.docChanged ? value.map(transaction.changes) : value;
+      for (const effect of transaction.effects) {
+        if (effect.is(setDecorations)) next = effect.value;
+      }
+      return next;
+    },
+    provide: (field: any) => EditorView.decorations.from(field),
+  });
 
+  class GuideLineWidget extends WidgetType {
+    constructor(readonly text: string, readonly identity: string) { super(); }
 
-  /**
-   * Exact Dart-Code line composition:
-   * - anchor at the leftmost guide column (or column zero when line is shorter)
-   * - mask guide glyphs where source text begins
-   * - expand tabs by the configured tab size
-   */
-  type RenderedGuideLine = { from: number; text: string };
+    eq(other: GuideLineWidget): boolean { return this.identity === other.identity; }
 
-  /** Builds the exact zero-width before-decoration text and anchor from Dart-Code. */
-  function buildGuideLines(doc: any, tabSize: number, guides: WidgetGuide[]): RenderedGuideLine[] {
+    toDOM(): HTMLSpanElement {
+      const element = document.createElement("span");
+      element.className = "cm-dart-flutter-ui-guides";
+      element.textContent = this.text;
+      element.style.cssText = [
+        "display:inline-block",
+        "width:0",
+        "overflow:visible",
+        "white-space:pre",
+        "font-style:normal",
+        "font-weight:normal",
+        "pointer-events:none",
+        "user-select:none",
+        "color:var(--dart-flutter-ui-guides-color,var(--cm-flutter-ui-guides-color,currentColor))",
+        "opacity:.48",
+        "margin:0 1px 0 -1px",
+      ].join(";");
+      return element;
+    }
+
+    /**
+     * CanvasView normally lays out widget text as document cells. Returning
+     * cells:0 is the supported zero-width point-widget path: Scene still
+     * paints the label's GlyphAtlas glyphs at the anchor, but LineModel adds
+     * no columns and the following source text retains its original position.
+     */
+    toCanvas(editor: any): any {
+      let color = "#808080";
+      try {
+        const root = editor?.dom;
+        const scroller = editor?.scrollDOM ?? root;
+        if (root) {
+          const rootStyle = getComputedStyle(root);
+          const scrollerStyle = scroller ? getComputedStyle(scroller) : rootStyle;
+          color = rootStyle.getPropertyValue("--dart-flutter-ui-guides-color").trim() ||
+            scrollerStyle.getPropertyValue("--dart-flutter-ui-guides-color").trim() ||
+            rootStyle.getPropertyValue("--cm-flutter-ui-guides-color").trim() ||
+            scrollerStyle.getPropertyValue("--cm-flutter-ui-guides-color").trim() ||
+            rootStyle.color || color;
+        }
+      } catch { /* Detached views retain the neutral fallback. */ }
+      return {
+        text: this.text,
+        cells: 0,
+        style: { color },
+        key: "dart-flutter-ui-guides:" + color + ":" + this.identity,
+      };
+    }
+
+    ignoreEvent(): boolean { return true; }
+  }
+
+  /** Direct port of Dart-Code's buildDecorations() string composition. */
+  function buildDecorations(doc: any, tabSize: number, guides: WidgetGuide[]): any {
     const guidesByLine = new Map<number, WidgetGuide[]>();
     for (const guide of guides) {
       for (let line = guide.start.line; line <= guide.end.line; line++) {
@@ -129,16 +199,12 @@ export function createTermuxFlutterUiGuidesExtension(options: UiGuidesOptions): 
       }
     }
 
-    const lines: RenderedGuideLine[] = [];
+    const ranges: any[] = [];
     for (const [lineNumber, lineGuides] of guidesByLine) {
-      const lineInfo = doc.line(lineNumber + 1);
-      let firstGuideChar = Infinity;
-      let lastGuideChar = 0;
-      for (const guide of lineGuides) {
-        firstGuideChar = Math.min(firstGuideChar, guide.start.character, guide.end.character);
-        lastGuideChar = Math.max(lastGuideChar, guide.start.character, guide.end.character);
-      }
-      const anchorPoint = Math.max(lineInfo.length < firstGuideChar ? 0 : firstGuideChar, 0);
+      const line = doc.line(lineNumber + 1);
+      const firstGuideChar = Math.min(...lineGuides.map(g => Math.min(g.start.character, g.end.character)));
+      const lastGuideChar = Math.max(...lineGuides.map(g => Math.max(g.start.character, g.end.character)));
+      const anchorPoint = Math.max(line.length < firstGuideChar ? 0 : firstGuideChar, 0);
       const decorationString: string[] = new Array<string>(lastGuideChar).fill(NON_BREAKING_SPACE);
 
       for (const guide of lineGuides) {
@@ -153,135 +219,33 @@ export function createTermuxFlutterUiGuidesExtension(options: UiGuidesOptions): 
         }
       }
 
-      // Match VS Code's DecorationOptions.before composition verbatim.
       const firstCodeChar = firstNonWhitespace(doc, lineNumber);
-      decorationString.fill(NON_BREAKING_SPACE, firstCodeChar, lineInfo.length);
+      decorationString.fill(NON_BREAKING_SPACE, firstCodeChar, line.length);
       decorationString.splice(0, anchorPoint);
 
       const tabAdjusted: string[] = [];
       for (let index = 0; index < decorationString.length; index++) {
         const char = decorationString[index];
         tabAdjusted.push(char);
-        if (lineInfo.text[anchorPoint + index] === "\t") {
+        if (line.text[anchorPoint + index] === "\t") {
           const pad = char === HORIZONTAL_LINE || char === BOTTOM_CORNER || char === MIDDLE_CORNER
             ? HORIZONTAL_LINE : NON_BREAKING_SPACE;
           for (let count = 0; count < tabSize - 1; count++) tabAdjusted.push(pad);
         }
       }
-      lines.push({ from: lineInfo.from + anchorPoint, text: tabAdjusted.join("") });
+
+      const text = tabAdjusted.join("");
+      const identity = lineNumber + ":" + anchorPoint + ":" + text;
+      ranges.push(Decoration.widget({
+        widget: new GuideLineWidget(text, identity),
+        side: -1,
+      }).range(line.from + anchorPoint));
     }
-    return lines;
+    return ranges.length ? RangeSet.of(ranges, true) : Decoration.none;
   }
 
-  /**
-   * CanvasView's inline-widget labels always occupy layout cells. Dart-Code's
-   * before decoration is width: 0. Render it in a clipped, non-interactive
-   * overlay instead, anchored with CanvasView's own coordsAtPos() geometry.
-   * This keeps guide glyphs out of document layout entirely.
-   */
-  class FlutterUiGuidesOverlay {
-    private readonly layer: HTMLDivElement;
-    private readonly host: HTMLElement;
-    private readonly onScroll = () => this.schedule();
-    private readonly resizeObserver: ResizeObserver | undefined;
-    private frame = 0;
-    private lines: RenderedGuideLine[] = [];
-
-    constructor(private readonly editor: any) {
-      this.host = editor.scrollDOM ?? editor.dom;
-      this.layer = document.createElement("div");
-      this.layer.className = "cm-dart-flutter-ui-guides-layer";
-      Object.assign(this.layer.style, {
-        position: "absolute",
-        inset: "0",
-        overflow: "hidden",
-        pointerEvents: "none",
-        userSelect: "none",
-        zIndex: "5",
-      } satisfies Partial<CSSStyleDeclaration>);
-      this.host.appendChild(this.layer);
-      this.host.addEventListener("scroll", this.onScroll, { passive: true });
-      if (typeof ResizeObserver !== "undefined") {
-        this.resizeObserver = new ResizeObserver(this.onScroll);
-        this.resizeObserver.observe(this.host);
-      }
-    }
-
-    setLines(lines: RenderedGuideLine[]): void {
-      this.lines = lines;
-      this.schedule();
-    }
-
-    private schedule(): void {
-      if (this.frame || !this.layer.isConnected) return;
-      this.frame = requestAnimationFrame(() => {
-        this.frame = 0;
-        this.render();
-      });
-    }
-
-    private render(): void {
-      const rect = this.host.getBoundingClientRect();
-      const editorStyle = getComputedStyle(this.editor.dom);
-      const hostStyle = getComputedStyle(this.host);
-      const fontFamily = hostStyle.fontFamily || editorStyle.fontFamily;
-      const fontSize = hostStyle.fontSize || editorStyle.fontSize;
-      const color = hostStyle.getPropertyValue("--dart-flutter-ui-guides-color").trim() ||
-        hostStyle.getPropertyValue("--cm-flutter-ui-guides-color").trim() ||
-        editorStyle.getPropertyValue("--dart-flutter-ui-guides-color").trim() ||
-        editorStyle.color || "currentColor";
-      const lineHeight = Number(this.editor.lineHeight) > 0
-        ? Number(this.editor.lineHeight) : Number.parseFloat(hostStyle.lineHeight) || 20;
-      const fragment = document.createDocumentFragment();
-
-      for (const line of this.lines) {
-        let coords: any;
-        try { coords = this.editor.coordsAtPos(line.from, 1); }
-        catch { continue; }
-        if (!coords || !Number.isFinite(coords.left) || !Number.isFinite(coords.top)) continue;
-        if (coords.bottom < rect.top || coords.top > rect.bottom) continue;
-
-        const element = document.createElement("span");
-        element.textContent = line.text;
-        Object.assign(element.style, {
-          position: "absolute",
-          display: "block",
-          left: (coords.left - rect.left) + "px",
-          top: (coords.top - rect.top) + "px",
-          width: "0",
-          height: (coords.bottom - coords.top || lineHeight) + "px",
-          overflow: "visible",
-          whiteSpace: "pre",
-          fontFamily,
-          fontSize,
-          fontWeight: "normal",
-          fontStyle: "normal",
-          lineHeight: (coords.bottom - coords.top || lineHeight) + "px",
-          letterSpacing: hostStyle.letterSpacing || editorStyle.letterSpacing,
-          color,
-          opacity: ".48",
-          margin: "0 1px 0 -1px",
-          pointerEvents: "none",
-          userSelect: "none",
-        } satisfies Partial<CSSStyleDeclaration>);
-        fragment.appendChild(element);
-      }
-      this.layer.replaceChildren(fragment);
-    }
-
-    destroy(): void {
-      if (this.frame) cancelAnimationFrame(this.frame);
-      this.frame = 0;
-      this.host.removeEventListener("scroll", this.onScroll);
-      this.resizeObserver?.disconnect();
-      this.layer.remove();
-      this.lines = [];
-    }
-  }
-
-  // Dart-Code owns one decorations manager per analyzer, not one global
-  // subscription per editor view. Keep the Acode view instances as render
-  // targets while sharing the analyzer/editor-manager subscriptions.
+  // One analyzer subscription shared by all editor instances, as opposed to
+  // one subscription per ViewPlugin. Each view still owns its document state.
   const instances = new Set<any>();
   const editorManager = (globalThis as any).editorManager;
   const activeEditorEvents = ["switch-file", "file-loaded", "new-file"];
@@ -313,150 +277,126 @@ export function createTermuxFlutterUiGuidesExtension(options: UiGuidesOptions): 
     unsubscribeOutline = undefined;
   };
 
-  const editorExtension = ViewPlugin.fromClass(class {
-    uri: string | null = null;
-    destroyed = false;
-    enabled = false;
-    customTracking = false;
-    tracker?: WidgetGuideTracker;
-    unsubscribeConfiguration: () => void = () => {};
-    renderGeneration = 0;
-    guideLines: RenderedGuideLine[] = [];
-    readonly overlay: FlutterUiGuidesOverlay;
+  const editorExtension = [
+    decorationField,
+    ViewPlugin.fromClass(class {
+      uri: string | null = null;
+      destroyed = false;
+      enabled = false;
+      customTracking = false;
+      tracker?: WidgetGuideTracker;
+      unsubscribeConfiguration: () => void = () => {};
+      renderGeneration = 0;
 
-    constructor(readonly editor: any) {
-      this.overlay = new FlutterUiGuidesOverlay(editor);
-      registerInstance(this);
-      this.refreshUri();
-      this.unsubscribeConfiguration = options.controller.subscribe(configuration => {
-        this.configure(configuration.enabled, configuration.customTracking);
-      });
-    }
-
-    configure(enabled: boolean, customTracking: boolean): void {
-      if (this.enabled === enabled && this.customTracking === customTracking) return;
-      this.enabled = enabled;
-      this.customTracking = customTracking;
-      const generation = ++this.renderGeneration;
-      this.tracker?.clear();
-      this.tracker = enabled && customTracking ? new WidgetGuideTracker() : undefined;
-      if (!enabled) {
-        this.guideLines = [];
-        this.overlay.setLines([]);
-        return;
+      constructor(readonly editor: any) {
+        registerInstance(this);
+        this.refreshUri();
+        this.unsubscribeConfiguration = options.controller.subscribe(configuration => {
+          this.configure(configuration.enabled, configuration.customTracking);
+        });
       }
-      const cached = this.uri ? options.fileTracker.getFlutterOutlineFor(this.uri) : null;
-      if (cached) {
-        const currentUri = this.uri;
-        queueMicrotask(() => {
-          if (!this.destroyed && this.enabled && this.uri === currentUri &&
+
+      private clearDecorations(): void {
+        if (!this.destroyed) this.editor.dispatch({ effects: setDecorations.of(Decoration.none) });
+      }
+
+      configure(enabled: boolean, customTracking: boolean): void {
+        if (this.enabled === enabled && this.customTracking === customTracking) return;
+        this.enabled = enabled;
+        this.customTracking = customTracking;
+        const generation = ++this.renderGeneration;
+        this.tracker?.clear();
+        this.tracker = enabled && customTracking ? new WidgetGuideTracker() : undefined;
+        if (!enabled) {
+          queueMicrotask(() => {
+            if (!this.destroyed && generation === this.renderGeneration) this.clearDecorations();
+          });
+          return;
+        }
+        const cached = this.uri ? options.fileTracker.getFlutterOutlineFor(this.uri) : null;
+        if (cached) queueMicrotask(() => {
+          if (!this.destroyed && this.enabled && this.uri &&
               generation === this.renderGeneration) this.setOutline(cached);
         });
       }
-    }
 
-    refreshUri(): void {
-      const nextUri = options.getDocumentUri(this.editor);
-      if (nextUri === this.uri) return;
-      const generation = ++this.renderGeneration;
-      // A reused EditorView can now represent a different document. Never let
-      // endpoints from the previous document survive when the new URI has no
-      // cached Outline (or while its next Outline is still in flight).
-      this.tracker?.clear();
-      this.uri = nextUri;
-      this.guideLines = [];
-      this.overlay.setLines([]);
-      // The analyzer's file tracker retains the last outline per document.
-      // Reapply it when a view is created or rebound, just like Dart-Code's
-      // buildForTextEditor() on active-editor changes.
-      const cached = this.enabled && nextUri ? options.fileTracker.getFlutterOutlineFor(nextUri) : null;
-      if (cached) {
+      refreshUri(): void {
+        const nextUri = options.getDocumentUri(this.editor);
+        if (nextUri === this.uri) return;
+        const generation = ++this.renderGeneration;
+        this.tracker?.clear();
+        this.uri = nextUri;
         queueMicrotask(() => {
-          // A newer Outline publication, configuration change, document edit,
-          // or subsequent rebind supersedes this cached snapshot. Without the
-          // generation check an older cached Outline can overwrite a newer
-          // publication that arrived before this microtask runs.
-          if (!this.destroyed && this.uri === nextUri &&
+          if (!this.destroyed && generation === this.renderGeneration) this.clearDecorations();
+        });
+        const cached = this.enabled && nextUri ? options.fileTracker.getFlutterOutlineFor(nextUri) : null;
+        if (cached) queueMicrotask(() => {
+          if (!this.destroyed && this.enabled && this.uri === nextUri &&
               generation === this.renderGeneration) this.setOutline(cached);
         });
       }
-    }
 
-    tabSize(): number {
-      try {
-        const facet = state.EditorState?.tabSize;
-        const value = facet && this.editor.state.facet ? this.editor.state.facet(facet) : 2;
-        return Number.isInteger(value) && value > 0 && value <= 32 ? value : 2;
-      } catch { return 2; }
-    }
-
-
-    setOutline(outline: FlutterOutlineNode): void {
-      if (this.destroyed || !this.enabled || !this.uri || options.getDocumentUri(this.editor) !== this.uri) return;
-      const generation = ++this.renderGeneration;
-      this.tracker?.clear();
-      const guides = extractGuides(this.editor.state.doc, outline);
-      if (!guides) {
-        this.guideLines = [];
-        this.overlay.setLines([]);
-        return;
-      }
-      this.tracker?.trackDoc(this.editor.state.doc, guides);
-      const next = buildGuideLines(this.editor.state.doc, this.tabSize(), guides);
-      if (generation !== this.renderGeneration) return;
-      this.guideLines = next;
-      this.overlay.setLines(next);
-    }
-
-    update(update: any): void {
-      this.refreshUri();
-      if (!this.enabled || !update.docChanged) {
-        this.overlay.setLines(this.guideLines);
-        return;
+      tabSize(): number {
+        try {
+          const facet = EditorView.tabSize;
+          const value = facet && this.editor.state.facet ? this.editor.state.facet(facet) : 2;
+          return Number.isInteger(value) && value > 0 && value <= 32 ? value : 2;
+        } catch { return 2; }
       }
 
-      if (!this.customTracking || !this.tracker) {
-        // CodeMirror maps VS Code-style decoration anchors through edits even
-        // when Dart-Code's optional custom endpoint tracker is disabled.
-        this.guideLines = this.guideLines.map(line => ({
-          ...line,
-          from: update.changes.mapPos(line.from, -1),
-        }));
-        this.overlay.setLines(this.guideLines);
-        return;
+      setOutline(outline: FlutterOutlineNode): void {
+        if (this.destroyed || !this.enabled || !this.uri ||
+            options.getDocumentUri(this.editor) !== this.uri) return;
+        const generation = ++this.renderGeneration;
+        this.tracker?.clear();
+        const guides = extractGuides(this.editor.state.doc, outline);
+        if (!guides) {
+          this.clearDecorations();
+          return;
+        }
+        this.tracker?.trackDoc(this.editor.state.doc, guides);
+        const next = buildDecorations(this.editor.state.doc, this.tabSize(), guides);
+        if (generation === this.renderGeneration)
+          this.editor.dispatch({ effects: setDecorations.of(next) });
       }
 
-      const edits: TrackedEdit[] = [];
-      update.changes.iterChanges((fromA: number, toA: number, _fromB: number, _toB: number, inserted: any) => {
-        edits.push({
-          rangeOffset: fromA,
-          rangeLength: toA - fromA,
-          textLength: inserted.length,
+      update(update: any): void {
+        this.refreshUri();
+        if (!this.enabled || !update.docChanged) return;
+
+        if (!this.customTracking || !this.tracker) {
+          // The StateField maps CodeMirror decorations through edits using the
+          // same open range behavior as Dart-Code's default VS Code decoration.
+          return;
+        }
+
+        const edits: TrackedEdit[] = [];
+        update.changes.iterChanges((fromA: number, toA: number, _fromB: number, _toB: number, inserted: any) => {
+          edits.push({
+            rangeOffset: fromA,
+            rangeLength: toA - fromA,
+            textLength: inserted.length,
+          });
         });
-      });
-      const guides = this.tracker.update(update.state.doc, edits);
-      const generation = ++this.renderGeneration;
-      queueMicrotask(() => {
-        if (this.destroyed || !this.tracker || generation !== this.renderGeneration) return;
-        const doc = this.editor.state.doc;
-        const next = buildGuideLines(doc, this.tabSize(), guides);
-        if (generation !== this.renderGeneration) return;
-        this.guideLines = next;
-        this.overlay.setLines(next);
-      });
-    }
+        const guides = this.tracker.update(update.state.doc, edits);
+        const generation = ++this.renderGeneration;
+        queueMicrotask(() => {
+          if (this.destroyed || !this.tracker || generation !== this.renderGeneration) return;
+          const next = buildDecorations(this.editor.state.doc, this.tabSize(), guides);
+          this.editor.dispatch({ effects: setDecorations.of(next) });
+        });
+      }
 
-    destroy(): void {
-      this.destroyed = true;
-      this.renderGeneration++;
-      unregisterInstance(this);
-      this.tracker?.clear();
-      this.unsubscribeConfiguration();
-      this.overlay.destroy();
-      this.guideLines = [];
-      this.uri = null;
-    }
-  });
+      destroy(): void {
+        this.destroyed = true;
+        this.renderGeneration++;
+        unregisterInstance(this);
+        this.tracker?.clear();
+        this.unsubscribeConfiguration();
+        this.uri = null;
+      }
+    }),
+  ];
 
   return { editorExtension };
 }
