@@ -59,7 +59,8 @@ function readInitialDstermSettings(settings: PluginSettingsApi): DstermPluginSet
     allowUnauthenticated: saved.allowUnauthenticated === true,
     allowTokenLoggingRisk: typeof saved.allowTokenLoggingRisk === "boolean" ? saved.allowTokenLoggingRisk : legacyAcknowledgement,
     verboseLsp: saved.verboseLsp === true,
-    flutterIconInline: saved.flutterIconInline === true,\n    flutterUiGuidesCustomTracking: saved.flutterUiGuidesCustomTracking === true,
+    flutterIconInline: saved.flutterIconInline === true,
+    flutterUiGuidesCustomTracking: saved.flutterUiGuidesCustomTracking === true,
     widgetPreviewDtdUrl: typeof saved.widgetPreviewDtdUrl === "string" ? saved.widgetPreviewDtdUrl : "",
     widgetPreviewDevToolsUrl: typeof saved.widgetPreviewDevToolsUrl === "string" ? saved.widgetPreviewDevToolsUrl : "",
     widgetPreviewStartStrategy: saved.widgetPreviewStartStrategy === "startEagerly" ? "startEagerly" : "startLazily",
@@ -228,7 +229,8 @@ function handlePluginSettingChange(key: string, value: unknown): void {
 }
 function createPluginSettings(settings: PluginSettingsApi) {
   pluginSettingsApi = settings;
-  dstermSettings = readInitialDstermSettings(settings);\n  setFlutterUiGuidesCustomTracking(dstermSettings.flutterUiGuidesCustomTracking);
+  dstermSettings = readInitialDstermSettings(settings);
+  setFlutterUiGuidesCustomTracking(dstermSettings.flutterUiGuidesCustomTracking);
   const savedMappings = settings.value?.[plugin.id]?.dartTestFileMappings;
   if (savedMappings && typeof savedMappings === "object" && !Array.isArray(savedMappings)) {
     const valid: Record<string, string | string[]> = {};
