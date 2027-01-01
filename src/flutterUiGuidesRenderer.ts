@@ -138,7 +138,7 @@ export function createTermuxFlutterUiGuidesExtension(options: UiGuidesOptions): 
         "height:100%",
         "overflow:hidden",
         "pointer-events:none",
-        "z-index:0",
+        "z-index:10",
       ].join(";");
       this.strokes = createSvgElement("g") as SVGGElement;
       this.strokes.setAttribute("fill", "none");
