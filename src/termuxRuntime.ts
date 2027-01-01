@@ -1681,7 +1681,8 @@ async function disposeActiveDartClients(lsp: LspApi): Promise<number> {
 }
 
 export async function unregisterTermuxDartServer(lsp: LspApi): Promise<void> {
-  dartOutlineTracker.clear();
+  dartAnalyzerFileTracker.dartOutlines.clear();
+  dartAnalyzerFileTracker.clearFlutterOutline();
   cancelPendingStartupDartLspRestart();
   clearPendingEditorRestarts();
   try {
