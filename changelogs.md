@@ -1,3 +1,9 @@
+## 0.1.250
+- Keep Dart CodeLens Run controls aligned and similarly sized in Acode's DOM and CanvasView renderers; use the matching light/dark CodeLens colors and preserve click-to-run through CanvasView's lazy DOM event forwarding.
+- Make Flutter icon previews behave consistently in CanvasView: preserve the loaded icon font drawing, open the touch tooltip at the forwarded tap coordinates, and allow repeated taps or outside taps to dismiss it.
+- Preserve Flutter UI Guides as an editor-coordinate SVG overlay; CanvasView exposes the same `dom`, `scrollDOM`, and `coordsAtPos()` geometry used by the DOM editor, so the guide paths remain renderer-independent.
+- Close the Acode terminal tab when its DSTerm PTY exits; the tab-removal observer releases the bridge and terminal resources.
+
 ## 0.1.249
 - Close the Acode terminal tab when its DSTerm PTY exits; the existing tab-removal lifecycle releases the bridge and terminal resources.
 - Render Dart CodeLens Run actions through Acode's CanvasView widget contract as well as the DOM renderer, preserving the same inline indentation anchor and outlined label.
