@@ -7,6 +7,7 @@
  * it does not approximate the guides with editor-coordinate SVG paths.
  */
 import { WidgetGuideTracker, type TrackedEdit } from "./flutterUiGuidesTracker";
+import type { DartAnalyzerFileTracker } from "./dartAnalyzerFileTracker";
 
 type LspPosition = { line: number; character: number };
 type FlutterOutlineNode = {
@@ -16,10 +17,9 @@ type FlutterOutlineNode = {
   children?: FlutterOutlineNode[];
 };
 type FlutterOutlineParams = { uri: string; outline: FlutterOutlineNode };
-type UiGuidesOptions = { getDocumentUri: (view: any) => string | null; customTracking?: boolean };
+type UiGuidesOptions = { getDocumentUri: (view: any) => string | null; fileTracker: DartAnalyzerFileTracker; customTracking?: boolean };
 type WidgetGuide = { start: LspPosition; end: LspPosition };
 
-const MAX_CACHED_DOCUMENTS = 64;
 const MAX_OUTLINE_NODES = 20000;
 const MAX_GUIDES = 10000;
 const NON_BREAKING_SPACE = "\u00a0";
@@ -106,9 +106,7 @@ export function createTermuxFlutterUiGuidesExtension(options: UiGuidesOptions): 
     },
     provide: (field: any) => EditorView.decorations.from(field),
   });
-  const outlinesByUri = new Map<string, FlutterOutlineNode>();
   const customTracking = options.customTracking === true;
-  const viewsByUri = new Map<string, Set<any>>();
 
   class GuideLineWidget extends WidgetType {
     constructor(readonly text: string, readonly identity: string) { super(); }
@@ -251,21 +249,6 @@ export function createTermuxFlutterUiGuidesExtension(options: UiGuidesOptions): 
     return ranges.length ? RangeSet.of(ranges, true) : Decoration.none;
   }
 
-  function register(uri: string | null, instance: any): void {
-    if (!uri) return;
-    let instances = viewsByUri.get(uri);
-    if (!instances) viewsByUri.set(uri, instances = new Set());
-    instances.add(instance);
-  }
-
-  function unregister(uri: string | null, instance: any): void {
-    if (!uri) return;
-    const instances = viewsByUri.get(uri);
-    if (!instances) return;
-    instances.delete(instance);
-    if (!instances.size) viewsByUri.delete(uri);
-  }
-
   const editorExtension = [
     guideDecorationField,
     ViewPlugin.fromClass(class {
@@ -297,9 +280,7 @@ export function createTermuxFlutterUiGuidesExtension(options: UiGuidesOptions): 
       // endpoints from the previous document survive when the new URI has no
       // cached Outline (or while its next Outline is still in flight).
       this.tracker?.clear();
-      unregister(this.uri, this);
       this.uri = nextUri;
-      register(this.uri, this);
       queueMicrotask(() => {
         if (this.destroyed || generation !== this.renderGeneration) return;
         this.editor.dispatch({ effects: setDecorations.of(Decoration.none) });
@@ -307,7 +288,7 @@ export function createTermuxFlutterUiGuidesExtension(options: UiGuidesOptions): 
       // The analyzer's file tracker retains the last outline per document.
       // Reapply it when a view is created or rebound, just like Dart-Code's
       // buildForTextEditor() on active-editor changes.
-      const cached = nextUri ? outlinesByUri.get(nextUri) : undefined;
+      const cached = nextUri ? options.fileTracker.getFlutterOutlineFor(nextUri) : null;
       if (cached) {
         queueMicrotask(() => {
           if (!this.destroyed && this.uri === nextUri) this.setOutline(cached);
@@ -324,6 +305,9 @@ export function createTermuxFlutterUiGuidesExtension(options: UiGuidesOptions): 
     }
 
     readonly tracker = customTracking ? new WidgetGuideTracker() : undefined;
+    readonly unsubscribeFlutterOutline = options.fileTracker.onFlutterOutline(change => {
+      if (!this.destroyed && change.uri === this.uri) this.setOutline(change.outline);
+    });
 
     setOutline(outline: FlutterOutlineNode): void {
       if (this.destroyed || !this.uri || options.getDocumentUri(this.editor) !== this.uri) return;
@@ -372,27 +356,11 @@ export function createTermuxFlutterUiGuidesExtension(options: UiGuidesOptions): 
       }
       unregister(this.uri, this);
       this.tracker?.clear();
+      this.unsubscribeFlutterOutline();
       this.uri = null;
     }
     }),
   ];
 
-  return {
-    notificationHandlers: {
-      "dart/textDocument/publishFlutterOutline": (_client: any, params: FlutterOutlineParams): boolean => {
-        if (!params || typeof params.uri !== "string" || !params.outline ||
-            typeof params.outline !== "object") return true;
-        outlinesByUri.delete(params.uri);
-        outlinesByUri.set(params.uri, params.outline);
-        while (outlinesByUri.size > MAX_CACHED_DOCUMENTS) {
-          const oldest = outlinesByUri.keys().next().value;
-          if (oldest === undefined) break;
-          outlinesByUri.delete(oldest);
-        }
-        for (const instance of viewsByUri.get(params.uri) ?? []) instance.setOutline(params.outline);
-        return true;
-      },
-    },
-    editorExtension,
-  };
+  return { editorExtension };
 }
