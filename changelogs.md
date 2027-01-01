@@ -1,3 +1,7 @@
+## 0.1.244
+- Make the Beside preview close action explicitly close the preview view, restore the source editor pane, and close the dedicated pane only when it is still empty. Preserve any file/tab another Acode feature has opened there.
+- Close Acode's sidebar after the Termux terminal has successfully opened, using the actual `#sidebar.hide()` method provided by Acode rather than the `sidebarApps` registry (which has no visibility API).
+
 ## 0.1.243
 - Complete the Acode-side Widget Preview state restoration for sidebar recreation: preserve the last actionable status and expose retry after startup failures without losing the current session state.
 - Launch Flutter Widget Preview with the selected package Flutter SDK's `FLUTTER_ROOT` and the Acode `FLUTTER_HOST` marker, matching Dart-Code's tool-environment setup without impersonating VS Code.
