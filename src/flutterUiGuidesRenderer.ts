@@ -178,11 +178,13 @@ export function createTermuxFlutterUiGuidesExtension(options: UiGuidesOptions): 
         // Match VS Code's renderOptions.before.width = "0": guides are
         // paint-only and must not reserve character cells in CanvasView.
         text: "",
-        // This sizes only the offscreen drawing image. CanvasView keeps the
-        // decoration's layout width at the point's own p.cells (zero for this
-        // before-widget), but uses label.cells as the raster width for custom
-        // draw callbacks. Zero clips the guide string to the 1px minimum image.
+        // CanvasView uses cells twice: as the raster width for draw(), and
+        // as part of the inline layout width (cells + padLeft + padRight).
+        // Keep the raster wide enough for every guide glyph, but cancel that
+        // width in layout. A tiny positive remainder keeps CanvasView's
+        // scene builder from dropping zero-width labels before drawing them.
         cells: this.text.length,
+        padRight: -this.text.length + Number.EPSILON * Math.max(1, this.text.length),
         key: "dart-flutter-ui-guides:" + color + ":" + fontFamily + ":" + fontSize + ":" + this.identity,
         draw: (cx: any, _width: number, height: number) => {
           if (!this.text) return;
