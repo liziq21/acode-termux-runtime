@@ -1,3 +1,7 @@
+## 0.1.259
+- Port Dart-Code's `previewFlutterUiGuides` master switch (default disabled) and keep custom tracking as its independent opt-in setting.
+- Re-register the Dart LSP server definition before restarting after either UI Guides setting changes, ensuring the recreated client receives the updated extension configuration.
+
 ## 0.1.258
 - Clear tracked Widget Guide endpoints and old decorations whenever an EditorView is rebound to a different document, preventing guides from the previous tab leaking into a document that has no cached Flutter Outline.
 
