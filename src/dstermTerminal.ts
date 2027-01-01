@@ -133,18 +133,8 @@ export async function openDstermTerminal(
     throw new Error("当前 Acode 版本没有提供 createLocal Terminal API。");
   }
 
-  // Validate DSTerm and allocate its PTY before Acode creates a visible tab.
+  // Validate DSTerm before Acode creates a visible terminal tab.
   const status = await client.getStatus();
-  const initialCwd = cwd && cwd.startsWith("/") ? cwd : status.home;
-  const pid = await client.createTerminal(80, 24, initialCwd);
-  let ticket: string;
-  try {
-    ticket = await client.createTerminalTicket(pid);
-  } catch (error) {
-    await client.terminateTerminal(pid).catch(() => undefined);
-    throw error;
-  }
-
   let registeredThemeName: string | null = null;
   if (settings.theme === "termux") {
     let termuxTheme = parseTermuxColorsProperties("");
@@ -157,6 +147,17 @@ export async function openDstermTerminal(
     }
     registeredThemeName = registerTermuxTheme(terminalApi, termuxTheme);
   }
+  const initialCwd = cwd && cwd.startsWith("/") ? cwd : status.home;
+  const pid = await client.createTerminal(80, 24, initialCwd);
+  let ticket: string;
+  try {
+    ticket = await client.createTerminalTicket(pid);
+  } catch (error) {
+    await client.terminateTerminal(pid).catch(() => undefined);
+    if (registeredThemeName) terminalApi.themes?.unregister?.(registeredThemeName, "liziq.termux-runtime");
+    throw error;
+  }
+
   const terminalOptions: Record<string, unknown> = {
     name: "Termux",
     rows: 24,
