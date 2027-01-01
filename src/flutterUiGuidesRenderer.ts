@@ -272,8 +272,17 @@ export function createTermuxFlutterUiGuidesExtension(options: UiGuidesOptions): 
     uri: string | null = null;
     destroyed = false;
 
+    readonly manager = (globalThis as any).editorManager;
+    readonly onActiveEditorChanged = (): void => this.refreshUri();
+
     constructor(readonly editor: any) {
       this.refreshUri();
+      // Acode may reuse EditorViews while switching tabs. Unlike a CodeMirror
+      // document transaction, that transition does not guarantee a ViewPlugin
+      // update, so observe the same manager lifecycle as Dart-Code's active
+      // TextEditor listener.
+      this.manager?.on?.("switch-file", this.onActiveEditorChanged);
+      this.manager?.on?.("file-loaded", this.onActiveEditorChanged);
     }
 
     refreshUri(): void {
@@ -339,6 +348,8 @@ export function createTermuxFlutterUiGuidesExtension(options: UiGuidesOptions): 
 
     destroy(): void {
       this.destroyed = true;
+      this.manager?.off?.("switch-file", this.onActiveEditorChanged);
+      this.manager?.off?.("file-loaded", this.onActiveEditorChanged);
       unregister(this.uri, this);
       this.tracker?.clear();
       this.uri = null;
