@@ -536,8 +536,8 @@ function makeExtension(): any {
               outsidePointerListener = null;
             }
           };
-          const showTooltip = (event?: PointerEvent, fromTouch = false) => {
-            if ((!fromTouch && event?.pointerType === "touch") || !document.body) return;
+          const showTooltip = (event?: PointerEvent | MouseEvent, fromTouch = false) => {
+            if ((!fromTouch && event && "pointerType" in event && event.pointerType === "touch") || !document.body) return;
             hideTooltip();
             const panel = document.createElement("div");
             panel.className = "tr-flutter-icon-tooltip";
