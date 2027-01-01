@@ -132,7 +132,7 @@ export function createTermuxFlutterUiGuidesExtension(options: UiGuidesOptions): 
   });
 
   class GuideLineWidget extends WidgetType {
-    constructor(readonly text: string, readonly identity: string) { super(); }
+    constructor(readonly text: string, readonly identity: string, readonly anchorShift: number) { super(); }
 
     eq(other: GuideLineWidget): boolean { return this.identity === other.identity; }
 
@@ -151,7 +151,7 @@ export function createTermuxFlutterUiGuidesExtension(options: UiGuidesOptions): 
         "user-select:none",
         "color:var(--dart-flutter-ui-guides-color,var(--cm-flutter-ui-guides-color,currentColor))",
         "opacity:.48",
-        "margin:0 1px 0 -1px",
+        `margin:0 1px 0 -${this.anchorShift}ch`,
       ].join(";");
       return element;
     }
@@ -180,6 +180,10 @@ export function createTermuxFlutterUiGuidesExtension(options: UiGuidesOptions): 
       return {
         text: this.text,
         cells: 0,
+        // CanvasView clips zero-cell labels at colFrom when p.col equals
+        // the viewport start. Anchor the widget one cell to the right and
+        // draw its label back over the original anchor without layout width.
+        padLeft: -this.anchorShift,
         style: { color },
         key: "dart-flutter-ui-guides:" + color + ":" + this.identity,
       };
@@ -235,11 +239,16 @@ export function createTermuxFlutterUiGuidesExtension(options: UiGuidesOptions): 
       }
 
       const text = tabAdjusted.join("");
+      // CanvasView Scene.label() drops a zero-cell label when p.col <= colFrom.
+      // Shift the widget point one cell right (when the line has room), then
+      // use a negative canvas/DOM pad to paint at the original Dart-Code column.
+      // The widget still reserves exactly zero document cells.
+      const anchorShift = anchorPoint < line.length ? 1 : 0;
       const identity = lineNumber + ":" + anchorPoint + ":" + text;
       ranges.push(Decoration.widget({
-        widget: new GuideLineWidget(text, identity),
+        widget: new GuideLineWidget(text, identity, anchorShift),
         side: -1,
-      }).range(line.from + anchorPoint));
+      }).range(line.from + anchorPoint + anchorShift));
     }
     return ranges.length ? RangeSet.of(ranges, true) : Decoration.none;
   }
