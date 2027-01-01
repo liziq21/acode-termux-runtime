@@ -148,13 +148,13 @@ export async function openDstermTerminal(
     registeredThemeName = registerTermuxTheme(terminalApi, termuxTheme);
   }
   const initialCwd = cwd && cwd.startsWith("/") ? cwd : status.home;
-  let pid: number;
+  let pid: number | null = null;
   let ticket: string;
   try {
     pid = await client.createTerminal(80, 24, initialCwd);
     ticket = await client.createTerminalTicket(pid);
   } catch (error) {
-    if (typeof pid === "number") await client.terminateTerminal(pid).catch(() => undefined);
+    if (pid !== null) await client.terminateTerminal(pid).catch(() => undefined);
     if (registeredThemeName) terminalApi.themes?.unregister?.(registeredThemeName, "liziq.termux-runtime");
     throw error;
   }
@@ -171,7 +171,7 @@ export async function openDstermTerminal(
     ...(settings.fontFamily.trim() ? { fontFamily: settings.fontFamily.trim() } : {}),
   };
   let ui: AcodeTerminalInstance;
-  let restoreSidebar;
+  let restoreSidebar: (() => void) | void;
   try {
     restoreSidebar = beforeCreateUi?.();
     ui = await terminalApi.createLocal(terminalOptions);
