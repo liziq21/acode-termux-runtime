@@ -2,11 +2,12 @@
  * Flutter UI Guides ported from Dart-Code's
  * extensions/dart/src/extension/decorations/flutter_ui_guides_decorations.ts.
  *
- * Each guide is a zero-length CodeMirror widget at its document anchor. Its
- * CanvasView label explicitly has zero cells, so it draws from that anchor
- * without advancing the document's text layout. CanvasView's Scene must draw
- * non-empty zero-cell labels for this path to be visible; the current published
- * CanvasView 0.0.21 does not yet do that (its emitContent skips cells === 0).
+ * DOM CodeMirror uses the original zero-width inline widget. CanvasView cannot
+ * draw an arbitrary zero-cell widget: its DOM-derived label is measured as a
+ * positive-width canvas label, while its native zero-width path only supports
+ * lint-point triangles. CanvasView therefore gets no guide widget decoration;
+ * the same guide strings are painted in a clipped, non-interactive DOM layer
+ * using CanvasView's public position geometry.
  */
 import { WidgetGuideTracker, type TrackedEdit } from "./flutterUiGuidesTracker";
 import type { DartAnalyzerFileTracker } from "./dartAnalyzerFileTracker";
@@ -76,25 +77,6 @@ function firstNonWhitespace(doc: any, lineNumber: number): number {
   const text = doc.line(lineNumber + 1).text;
   const index = text.search(/\S/);
   return index < 0 ? text.length : index;
-}
-
-function canvasGuideColor(view: any): string {
-  const root = view?.dom ?? view?.scrollDOM;
-  const computed = root ? getComputedStyle(root) : null;
-  const source = computed?.getPropertyValue("--dart-flutter-ui-guides-color").trim() ||
-    computed?.getPropertyValue("--cm-flutter-ui-guides-color").trim() ||
-    computed?.color || view?.theme?.spec?.foreground || "#808080";
-  const rgb = /^rgba?\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)(?:\s*[,/]\s*([\d.]+))?\s*\)$/i.exec(source);
-  if (rgb) {
-    const alpha = rgb[4] == null ? 1 : Math.max(0, Math.min(1, Number(rgb[4])));
-    return `rgba(${rgb[1]},${rgb[2]},${rgb[3]},${alpha * 0.48})`;
-  }
-  const hex = /^#([\da-f]{3}|[\da-f]{6})$/i.exec(source);
-  if (hex) {
-    const value = hex[1].length === 3 ? [...hex[1]].map(c => c + c).join("") : hex[1];
-    return `rgba(${parseInt(value.slice(0, 2), 16)},${parseInt(value.slice(2, 4), 16)},${parseInt(value.slice(4, 6), 16)},0.48)`;
-  }
-  return source;
 }
 
 /** Same NEW_INSTANCE -> direct-child extraction as Dart-Code. */
@@ -174,13 +156,6 @@ export function createTermuxFlutterUiGuidesExtension(options: UiGuidesOptions): 
         "margin:0",
       ].join(";");
       return element;
-    }
-
-    // CanvasView reads this label directly into its GPU scene. A zero-cell
-    // label is anchored at this document position but does not advance the
-    // text layout; CanvasView must support drawing zero-cell labels.
-    toCanvas(view: any): { text: string; cells: number; style: { color: string } } {
-      return { text: this.text, cells: 0, style: { color: canvasGuideColor(view) } };
     }
 
     ignoreEvent(): boolean { return true; }
@@ -294,17 +269,167 @@ export function createTermuxFlutterUiGuidesExtension(options: UiGuidesOptions): 
       tracker?: WidgetGuideTracker;
       unsubscribeConfiguration: () => void = () => {};
       renderGeneration = 0;
-
+      readonly isCanvasRenderer: boolean;
+      guideLines: GuideLine[] = [];
+      overlay?: HTMLCanvasElement;
+      overlayFrame = 0;
+      overlayResizeObserver?: ResizeObserver;
+      readonly overlayScrollHandler = () => this.scheduleOverlayRender();
 
       constructor(readonly editor: any) {
+        this.isCanvasRenderer = !!this.editor?.canvas &&
+          this.editor.canvas.nodeType === 1 && this.editor.canvas.tagName === "CANVAS";
         registerInstance(this);
         this.refreshUri();
+        this.initializeOverlay();
         this.unsubscribeConfiguration = options.controller.subscribe(configuration => {
           this.configure(configuration.enabled, configuration.customTracking);
         });
       }
 
+      private initializeOverlay(): void {
+        // Identify CanvasView by its drawing-canvas property. Draw guides
+        // into a transparent 2D canvas using the same font metrics and
+        // baseline as CanvasView's GlyphAtlas renderer.
+        if (!this.isCanvasRenderer || !this.editor?.scrollDOM ||
+            typeof this.editor.coordsAtPos !== "function" ||
+            typeof this.editor.cellWidth !== "number" || typeof this.editor.lineHeight !== "number") return;
+        const layer = document.createElement("canvas");
+        layer.className = "cm-dart-flutter-ui-guides-layer";
+        layer.setAttribute("aria-hidden", "true");
+        layer.style.cssText = "position:absolute;inset:0;width:100%;height:100%;overflow:hidden;pointer-events:none;user-select:none;z-index:4;";
+        this.editor.scrollDOM.appendChild(layer);
+        this.overlay = layer;
+        this.editor.scrollDOM.addEventListener("scroll", this.overlayScrollHandler, { passive: true });
+        window.addEventListener("resize", this.overlayScrollHandler, { passive: true });
+        this.overlayResizeObserver = new ResizeObserver(this.overlayScrollHandler);
+        this.overlayResizeObserver.observe(this.editor.scrollDOM);
+      }
+      private scheduleOverlayRender(): void {
+        if (!this.overlay || this.destroyed || this.overlayFrame) return;
+        this.overlayFrame = requestAnimationFrame(() => {
+          this.overlayFrame = 0;
+          this.renderOverlay();
+        });
+      }
+
+      private renderOverlay(): void {
+        const canvas = this.overlay;
+        if (!canvas || this.destroyed) return;
+        const surface = this.editor.scrollDOM as HTMLElement;
+        // coordsAtPos() is expressed in viewport coordinates. The overlay is
+        // absolutely positioned inside scrollDOM's padding box, which is not
+        // guaranteed to share the parent's border-box origin. Use the overlay's
+        // own rendered box as the coordinate origin rather than scrollDOM's
+        // getBoundingClientRect().
+        const overlayRect = canvas.getBoundingClientRect();
+        // Keep the canvas coordinate space in CSS pixels. clientWidth and
+        // clientHeight are integer-rounded and introduce a small scale error
+        // that accumulates across long guide runs.
+        const width = Math.max(1, overlayRect.width || canvas.clientWidth);
+        const height = Math.max(1, overlayRect.height || canvas.clientHeight);
+        const dpr = Number(this.editor.dpr) || window.devicePixelRatio || 1;
+        const backingWidth = Math.max(1, Math.round(width * dpr));
+        const backingHeight = Math.max(1, Math.round(height * dpr));
+        if (canvas.width !== backingWidth || canvas.height !== backingHeight) {
+          canvas.width = backingWidth;
+          canvas.height = backingHeight;
+        }
+
+        const context = canvas.getContext("2d");
+        if (!context) return;
+        context.setTransform(dpr, 0, 0, dpr, 0, 0);
+        context.clearRect(0, 0, width, height);
+        if (!this.enabled || !this.guideLines.length) return;
+
+        const rootStyle = getComputedStyle(this.editor.dom ?? surface);
+        const surfaceStyle = getComputedStyle(surface);
+        const themeForeground = this.editor.theme?.spec?.foreground;
+        const color = rootStyle.getPropertyValue("--dart-flutter-ui-guides-color").trim() ||
+          surfaceStyle.getPropertyValue("--dart-flutter-ui-guides-color").trim() ||
+          rootStyle.getPropertyValue("--cm-flutter-ui-guides-color").trim() ||
+          surfaceStyle.getPropertyValue("--cm-flutter-ui-guides-color").trim() ||
+          themeForeground || rootStyle.color || "#808080";
+
+        // Use CanvasView's own glyph atlas rather than re-rasterizing text
+        // with this overlay's Canvas2D context. Scene positions atlas glyphs
+        // at cellOrigin + glyph.ox/oy and advances by glyph.cells. A direct
+        // fillText() call has different ink bounds/bearings even with the same
+        // font and baseline, which is the source of the visible guide offset.
+        const metrics = this.editor.metrics;
+        const cellWidth = Number(metrics?.cellWidth ?? this.editor.cellWidth) || 1;
+        const atlas = this.editor.atlas;
+        const atlasSource = atlas?.source;
+        if (!atlas || typeof atlas.glyph !== "function" || !atlasSource) return;
+
+        context.globalAlpha = 0.48;
+        const tintedGlyphs = new Map<string, HTMLCanvasElement>();
+        const tintGlyph = (character: string, glyph: any): HTMLCanvasElement | null => {
+          const cached = tintedGlyphs.get(character);
+          if (cached) return cached;
+          if (!(glyph.w > 0 && glyph.h > 0)) return null;
+
+          const bitmap = document.createElement("canvas");
+          bitmap.width = glyph.w;
+          bitmap.height = glyph.h;
+          const bitmapContext = bitmap.getContext("2d");
+          if (!bitmapContext) return null;
+          bitmapContext.drawImage(
+            atlasSource,
+            glyph.u, glyph.v, glyph.w, glyph.h,
+            0, 0, glyph.w, glyph.h,
+          );
+          bitmapContext.globalCompositeOperation = "source-in";
+          bitmapContext.fillStyle = color;
+          bitmapContext.fillRect(0, 0, glyph.w, glyph.h);
+          tintedGlyphs.set(character, bitmap);
+          return bitmap;
+        };
+
+        for (const guide of this.guideLines) {
+          let coords: any;
+          try { coords = this.editor.coordsAtPos(guide.from, -1); } catch { continue; }
+          if (!coords || coords.bottom < overlayRect.top || coords.top > overlayRect.bottom ||
+              coords.right < overlayRect.left || coords.left > overlayRect.right) continue;
+
+          // coordsAtPos() already includes CanvasView's contentLeft and
+          // virtual scroll offsets. Convert viewport coordinates into this
+          // overlay's CSS-pixel space. Keep Dart-Code's -1px left margin.
+          const x0 = coords.left - overlayRect.left - 1;
+          const y0 = coords.top - overlayRect.top;
+          let x = x0;
+          for (const character of guide.text) {
+            if (character === NON_BREAKING_SPACE) {
+              x += atlas.cellsOf(character) * cellWidth;
+              continue;
+            }
+
+            const glyph = atlas.glyph(0, character);
+            const bitmap = tintGlyph(character, glyph);
+            if (bitmap) {
+              // This is the same placement used by Scene.emitContent():
+              // cell origin plus the atlas bearing, in CSS pixels.
+              context.drawImage(
+                bitmap,
+                x + glyph.ox, y0 + glyph.oy,
+                glyph.w / dpr, glyph.h / dpr,
+              );
+            }
+            x += (Number(glyph?.cells) || atlas.cellsOf(character) || 1) * cellWidth;
+          }
+        }
+        context.globalAlpha = 1;
+      }
+      private clearOverlay(): void {
+        const canvas = this.overlay;
+        if (!canvas) return;
+        const context = canvas.getContext("2d");
+        if (context) context.clearRect(0, 0, canvas.width, canvas.height);
+      }
+
       private clearDecorations(): void {
+        this.guideLines = [];
+        this.clearOverlay();
         if (!this.destroyed) this.editor.dispatch({ effects: setDecorations.of(Decoration.none) });
       }
 
@@ -369,12 +494,23 @@ export function createTermuxFlutterUiGuidesExtension(options: UiGuidesOptions): 
         this.tracker?.trackDoc(this.editor.state.doc, guides);
         const lines = buildGuideLines(this.editor.state.doc, this.tabSize(), guides);
         if (generation !== this.renderGeneration) return;
-        const next = buildDecorations(lines);
+        this.guideLines = lines;
+        const next = this.isCanvasRenderer ? Decoration.none : buildDecorations(lines);
         this.editor.dispatch({ effects: setDecorations.of(next) });
+        this.scheduleOverlayRender();
       }
 
       update(update: any): void {
         this.refreshUri();
+        if (update.docChanged && this.isCanvasRenderer && this.guideLines.length) {
+          // Match CodeMirror's default widget mapping for the non-custom
+          // tracking mode. CanvasView has no guide decorations to map.
+          this.guideLines = this.guideLines.map(line => ({
+            ...line,
+            from: update.changes.mapPos(line.from, -1),
+          }));
+        }
+        this.scheduleOverlayRender();
         if (!this.enabled || !update.docChanged) return;
 
         if (!this.customTracking || !this.tracker) {
@@ -396,8 +532,10 @@ export function createTermuxFlutterUiGuidesExtension(options: UiGuidesOptions): 
         queueMicrotask(() => {
           if (this.destroyed || !this.tracker || generation !== this.renderGeneration) return;
           const lines = buildGuideLines(this.editor.state.doc, this.tabSize(), guides);
-          const next = buildDecorations(lines);
+          this.guideLines = lines;
+          const next = this.isCanvasRenderer ? Decoration.none : buildDecorations(lines);
           this.editor.dispatch({ effects: setDecorations.of(next) });
+          this.scheduleOverlayRender();
         });
       }
 
@@ -407,6 +545,12 @@ export function createTermuxFlutterUiGuidesExtension(options: UiGuidesOptions): 
         unregisterInstance(this);
         this.tracker?.clear();
         this.unsubscribeConfiguration();
+        if (this.overlayFrame) cancelAnimationFrame(this.overlayFrame);
+        this.editor.scrollDOM?.removeEventListener("scroll", this.overlayScrollHandler);
+        window.removeEventListener("resize", this.overlayScrollHandler);
+        this.overlayResizeObserver?.disconnect();
+        this.overlay?.remove();
+        this.overlay = undefined;
         this.uri = null;
       }
     }),
