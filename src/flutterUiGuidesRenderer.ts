@@ -317,9 +317,16 @@ export function createTermuxFlutterUiGuidesExtension(options: UiGuidesOptions): 
         const canvas = this.overlay;
         if (!canvas || this.destroyed) return;
         const surface = this.editor.scrollDOM as HTMLElement;
-        const surfaceRect = surface.getBoundingClientRect();
-        const width = Math.max(1, surface.clientWidth);
-        const height = Math.max(1, surface.clientHeight);
+        // coordsAtPos() is expressed in viewport coordinates. The overlay is
+        // absolutely positioned inside scrollDOM's padding box, which is not
+        // guaranteed to share the parent's border-box origin. Use the overlay's
+        // own rendered box as the coordinate origin rather than scrollDOM's
+        // getBoundingClientRect().
+        const overlayRect = canvas.getBoundingClientRect();
+        const width = Math.max(1, canvas.clientWidth || overlayRect.width);
+        const height = Math.max(1, canvas.clientHeight || overlayRect.height);
+        const scaleX = overlayRect.width > 0 ? width / overlayRect.width : 1;
+        const scaleY = overlayRect.height > 0 ? height / overlayRect.height : 1;
         const dpr = Number(this.editor.dpr) || window.devicePixelRatio || 1;
         const backingWidth = Math.max(1, Math.round(width * dpr));
         const backingHeight = Math.max(1, Math.round(height * dpr));
@@ -369,16 +376,16 @@ export function createTermuxFlutterUiGuidesExtension(options: UiGuidesOptions): 
         for (const guide of this.guideLines) {
           let coords: any;
           try { coords = this.editor.coordsAtPos(guide.from, -1); } catch { continue; }
-          if (!coords || coords.bottom < surfaceRect.top || coords.top > surfaceRect.bottom ||
-              coords.right < surfaceRect.left || coords.left > surfaceRect.right) continue;
+          if (!coords || coords.bottom < overlayRect.top || coords.top > overlayRect.bottom ||
+              coords.right < overlayRect.left || coords.left > overlayRect.right) continue;
 
           // CanvasView virtualizes scrolling: scrollDOM does not move its
-          // children with scrollTop/scrollLeft. coordsAtPos() already returns
-          // viewport coordinates, so only translate into the overlay's
-          // surface-local coordinates. The -1px is Dart-Code's original
-          // before-decoration margin (0 1px 0 -1px).
-          const x0 = coords.left - surfaceRect.left - 1;
-          const y0 = coords.top - surfaceRect.top;
+          // children with scrollTop/scrollLeft. coordsAtPos() already includes
+          // contentLeft and the virtual scroll offsets. Convert viewport
+          // coordinates into this canvas's own CSS-pixel coordinate space.
+          // Keep Dart-Code's original before-decoration margin (0 1px 0 -1px).
+          const x0 = (coords.left - overlayRect.left) * scaleX - 1;
+          const y0 = (coords.top - overlayRect.top) * scaleY;
           let x = x0;
           for (const character of guide.text) {
             // CanvasView's ox/oy are offsets for the *rasterized atlas
