@@ -331,23 +331,16 @@ export function createTermuxFlutterUiGuidesExtension(options: UiGuidesOptions): 
           surfaceStyle.getPropertyValue("--cm-flutter-ui-guides-color").trim() ||
           themeForeground || rootStyle.color || "#808080";
 
-        // CanvasView keeps its FontSpec on the view and exposes cellWidth and
-        // lineHeight in CSS pixels. Match both: ordinary DOM text advances can
-        // otherwise drift from CanvasView's device-pixel-rounded cell grid.
-        const font = this.editor.font;
+        // CanvasView lays out text on a fixed cell grid. Its measured cell
+        // width is the authoritative horizontal unit; measuring "M" and
+        // applying letter-spacing to a whole DOM string is not equivalent
+        // (especially for box-drawing glyphs and fallback fonts).
+        const metrics = this.editor.metrics;
+        const font = metrics?.spec ?? this.editor.font;
         const fontFamily = typeof font?.family === "string" ? font.family : surfaceStyle.fontFamily;
         const fontSize = Number(font?.size) || parseFloat(surfaceStyle.fontSize) || 14;
-        const cellWidth = Number(this.editor.cellWidth) || fontSize * 0.6;
-        const lineHeight = Number(this.editor.lineHeight) || fontSize * 1.4;
-        let letterSpacing = 0;
-        try {
-          const measureCanvas = document.createElement("canvas");
-          const context = measureCanvas.getContext("2d");
-          if (context) {
-            context.font = fontSize + "px " + fontFamily;
-            letterSpacing = cellWidth - context.measureText("M").width;
-          }
-        } catch { /* Keep the font's natural spacing if measurement is unavailable. */ }
+        const cellWidth = Number(metrics?.cellWidth ?? this.editor.cellWidth) || fontSize * 0.6;
+        const lineHeight = Number(metrics?.lineHeight ?? this.editor.lineHeight) || fontSize * 1.4;
 
         const fragment = document.createDocumentFragment();
         for (const guide of this.guideLines) {
@@ -358,10 +351,11 @@ export function createTermuxFlutterUiGuidesExtension(options: UiGuidesOptions): 
 
           const item = document.createElement("span");
           item.className = "cm-dart-flutter-ui-guides";
-          item.textContent = guide.text;
           Object.assign(item.style, {
             position: "absolute",
-            display: "block",
+            display: "flex",
+            flexDirection: "row",
+            flexWrap: "nowrap",
             boxSizing: "border-box",
             whiteSpace: "pre",
             overflow: "visible",
@@ -370,7 +364,7 @@ export function createTermuxFlutterUiGuidesExtension(options: UiGuidesOptions): 
             fontStyle: "normal",
             fontWeight: "normal",
             fontVariantLigatures: "none",
-            letterSpacing: letterSpacing + "px",
+            letterSpacing: "0",
             margin: "0",
             padding: "0",
             opacity: ".48",
@@ -378,10 +372,36 @@ export function createTermuxFlutterUiGuidesExtension(options: UiGuidesOptions): 
             fontFamily,
             fontSize: fontSize + "px",
             lineHeight: lineHeight + "px",
-            left: (coords.left - layerRect.left) + "px",
+            // Dart-Code's zero-width before decoration uses margin-left:-1px.
+            left: (coords.left - layerRect.left - 1) + "px",
             top: (coords.top - layerRect.top) + "px",
           } satisfies Partial<CSSStyleDeclaration>);
-          fragment.appendChild(item);
+
+          // Give every Unicode guide character exactly one CanvasView cell.
+          // This prevents glyph advance differences from accumulating into
+          // horizontal drift or an overlong line. Centering each glyph in its
+          // cell mirrors CanvasView's cell-based glyph placement.
+          for (const character of Array.from(guide.text)) {
+            const cell = document.createElement("span");
+            cell.textContent = character;
+            Object.assign(cell.style, {
+              display: "inline-flex",
+              flex: "0 0 " + cellWidth + "px",
+              width: cellWidth + "px",
+              height: lineHeight + "px",
+              boxSizing: "border-box",
+              justifyContent: "center",
+              alignItems: "center",
+              margin: "0",
+              padding: "0",
+              lineHeight: lineHeight + "px",
+              font: "normal " + fontSize + "px " + fontFamily,
+              letterSpacing: "0",
+              whiteSpace: "pre",
+            } satisfies Partial<CSSStyleDeclaration>);
+            fragment.appendChild(item);
+            item.appendChild(cell);
+          }
         }
         layer.replaceChildren(fragment);
       }
