@@ -261,6 +261,40 @@ export function createTermuxFlutterUiGuidesExtension(options: UiGuidesOptions): 
     return ranges.length ? RangeSet.of(ranges, true) : Decoration.none;
   }
 
+  // Dart-Code owns one decorations manager per analyzer, not one global
+  // subscription per editor view. Keep the Acode view instances as render
+  // targets while sharing the analyzer/editor-manager subscriptions.
+  const instances = new Set<any>();
+  const editorManager = (globalThis as any).editorManager;
+  const activeEditorEvents = ["switch-file", "file-loaded", "new-file"];
+  let unsubscribeOutline: (() => void) | undefined;
+  let subscriptionsActive = false;
+
+  const refreshAllViews = (): void => {
+    for (const instance of instances) instance.refreshUri();
+  };
+  const handleOutline = (change: FlutterOutlineParams): void => {
+    for (const instance of instances) {
+      if (!instance.destroyed && instance.enabled && change.uri === instance.uri)
+        instance.setOutline(change.outline);
+    }
+  };
+  const registerInstance = (instance: any): void => {
+    instances.add(instance);
+    if (subscriptionsActive) return;
+    subscriptionsActive = true;
+    for (const event of activeEditorEvents) editorManager?.on?.(event, refreshAllViews);
+    unsubscribeOutline = options.fileTracker.onFlutterOutline(handleOutline);
+  };
+  const unregisterInstance = (instance: any): void => {
+    instances.delete(instance);
+    if (instances.size || !subscriptionsActive) return;
+    subscriptionsActive = false;
+    for (const event of activeEditorEvents) editorManager?.off?.(event, refreshAllViews);
+    unsubscribeOutline?.();
+    unsubscribeOutline = undefined;
+  };
+
   const editorExtension = [
     guideDecorationField,
     ViewPlugin.fromClass(class {
@@ -269,15 +303,12 @@ export function createTermuxFlutterUiGuidesExtension(options: UiGuidesOptions): 
     enabled = false;
     customTracking = false;
     tracker?: WidgetGuideTracker;
-    unsubscribeFlutterOutline?: () => void;
     unsubscribeConfiguration: () => void = () => {};
     renderGeneration = 0;
-    readonly manager = (globalThis as any).editorManager;
-    readonly onActiveEditorChanged = (): void => this.refreshUri();
 
     constructor(readonly editor: any) {
+      registerInstance(this);
       this.refreshUri();
-      for (const event of ["switch-file", "file-loaded", "new-file"]) this.manager?.on?.(event, this.onActiveEditorChanged);
       this.unsubscribeConfiguration = options.controller.subscribe(configuration => {
         this.configure(configuration.enabled, configuration.customTracking);
       });
@@ -290,14 +321,6 @@ export function createTermuxFlutterUiGuidesExtension(options: UiGuidesOptions): 
       const generation = ++this.renderGeneration;
       this.tracker?.clear();
       this.tracker = enabled && customTracking ? new WidgetGuideTracker() : undefined;
-      if (enabled && !this.unsubscribeFlutterOutline) {
-        this.unsubscribeFlutterOutline = options.fileTracker.onFlutterOutline(change => {
-          if (!this.destroyed && this.enabled && change.uri === this.uri) this.setOutline(change.outline);
-        });
-      } else if (!enabled && this.unsubscribeFlutterOutline) {
-        this.unsubscribeFlutterOutline();
-        this.unsubscribeFlutterOutline = undefined;
-      }
       if (!enabled) {
         queueMicrotask(() => {
           if (!this.destroyed && generation === this.renderGeneration) this.editor.dispatch({ effects: setDecorations.of(Decoration.none) });
@@ -394,12 +417,8 @@ export function createTermuxFlutterUiGuidesExtension(options: UiGuidesOptions): 
     destroy(): void {
       this.destroyed = true;
       this.renderGeneration++;
-      for (const event of ["switch-file", "file-loaded", "new-file"]) {
-        this.manager?.off?.(event, this.onActiveEditorChanged);
-      }
+      unregisterInstance(this);
       this.tracker?.clear();
-      this.unsubscribeFlutterOutline?.();
-      this.unsubscribeFlutterOutline = undefined;
       this.unsubscribeConfiguration();
       this.uri = null;
     }
