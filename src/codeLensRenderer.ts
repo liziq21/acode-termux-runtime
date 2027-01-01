@@ -126,11 +126,17 @@ export function createTermuxCodeLensExtension(options: CodeLensOptions): any {
       // of calling toDOM(). Keep the same compact outlined Run affordance in
       // both renderers; the CodeLens remains anchored after the declaration's
       // leading indentation by the shared decoration position below.
-      let color = "#858585";
+      let color = "#7a8490";
       try {
-        if (view?.dom) color = getComputedStyle(view.dom).getPropertyValue("--cm-lsp-code-lens-color").trim() ||
-          getComputedStyle(view.dom).color || color;
-      } catch { /* Retain the neutral fallback when theme lookup is unavailable. */ }
+        if (view?.dom) {
+          const cssColor = getComputedStyle(view.dom).getPropertyValue("--cm-lsp-code-lens-color").trim();
+          const darkFacet = EditorView.darkTheme;
+          const isDark = darkFacet && view?.state?.facet
+            ? !!view.state.facet(darkFacet)
+            : !!view.dom.classList?.contains("cm-dark");
+          color = cssColor || (isDark ? "#858585" : "#6a737d");
+        }
+      } catch { /* Retain the CodeMirror CodeLens base-theme fallback. */ }
       const actionCount = Math.max(1, this.actions.length);
       // Match the DOM button's 2.5em minimum width at .68em font size,
       // its horizontal padding/border, the .35em flex gap, and the
