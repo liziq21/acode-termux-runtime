@@ -140,9 +140,9 @@ export class WidgetPreviewBesideView {
     const frame = document.createElement("iframe");
     frame.title = "Flutter Widget Preview";
     frame.tabIndex = 0;
-    frame.referrerPolicy = "no-referrer";
-    frame.setAttribute("sandbox", "allow-scripts allow-same-origin allow-forms allow-pointer-lock allow-modals");
-    frame.allow = "clipboard-read; clipboard-write; fullscreen; cross-origin-isolated";
+    // Match Dart-Code: the host WebView provides isolation and the preview iframe is not sandboxed.
+    // Keep only the iframe permissions used by Flutter Widget Preview.
+    frame.allow = "clipboard-read; clipboard-write; cross-origin-isolated";
     frame.style.cssText = "display:block;flex:1 1 auto;min-width:0;min-height:0;width:100%;height:100%;border:0;background:transparent;pointer-events:auto;touch-action:auto;";
     frame.addEventListener("focus", () => {
       if (this.pane === pane) manager.setActivePane(pane);
