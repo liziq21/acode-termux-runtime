@@ -108,7 +108,12 @@ export function createTermuxFlutterUiGuidesExtension(options: UiGuidesOptions): 
       element.className = "cm-dart-flutter-ui-guides";
       element.textContent = this.text;
       element.style.cssText = [
-        "display:inline",
+        // VS Code's DecorationOptions.before uses width: 0. The glyphs are
+        // painted over the source line and must never participate in inline
+        // layout or push code to the right.
+        "display:inline-block",
+        "width:0",
+        "overflow:visible",
         "white-space:pre",
         "font-style:normal",
         "font-weight:normal",
@@ -116,7 +121,7 @@ export function createTermuxFlutterUiGuidesExtension(options: UiGuidesOptions): 
         "user-select:none",
         "color:var(--dart-flutter-ui-guides-color,var(--cm-flutter-ui-guides-color,currentColor))",
         "opacity:.48",
-        "margin:0 1px 0 -1px",
+        "margin:0",
       ].join(";");
       return element;
     }
@@ -125,9 +130,22 @@ export function createTermuxFlutterUiGuidesExtension(options: UiGuidesOptions): 
     // a text/cell representation, preserving the exact Unicode guide glyphs.
     toCanvas(): any {
       return {
-        text: this.text,
-        cells: this.text.length,
+        // Match VS Code's renderOptions.before.width = "0": guides are
+        // paint-only and must not reserve character cells in CanvasView.
+        text: "",
+        cells: 0,
         key: "dart-flutter-ui-guides:" + this.identity,
+        draw: (cx: any, _width: number, height: number) => {
+          if (!this.text) return;
+          cx.save();
+          cx.font = "normal " + height + "px monospace";
+          cx.textAlign = "left";
+          cx.textBaseline = "middle";
+          cx.fillStyle = "#808080";
+          cx.globalAlpha = 0.48;
+          cx.fillText(this.text, 0, height / 2);
+          cx.restore();
+        },
       };
     }
 
