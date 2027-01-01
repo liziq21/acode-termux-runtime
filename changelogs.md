@@ -1,3 +1,7 @@
+## 0.1.249
+- Close the Acode terminal tab when its DSTerm PTY exits; the existing tab-removal lifecycle releases the bridge and terminal resources.
+- Render Dart CodeLens Run actions through Acode's CanvasView widget contract as well as the DOM renderer, preserving the same inline indentation anchor and outlined label.
+
 ## 0.1.248
 - Fix TypeScript definite-assignment failure in DSTerm terminal UI setup by initializing the optional sidebar restoration callback before the guarded Acode UI creation call.
 
