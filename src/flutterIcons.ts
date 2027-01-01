@@ -527,10 +527,12 @@ function makeExtension(): any {
           // Keep the proven inline-flex glyph in the editor, but show a visual
           // preview on hover. Build the tooltip with DOM APIs (never source HTML).
           let tooltip: HTMLElement | null = null;
+          let tooltipAnchor: { x: number; y: number } | null = null;
           let outsidePointerListener: ((event: PointerEvent) => void) | null = null;
           const hideTooltip = () => {
             tooltip?.remove();
             tooltip = null;
+            tooltipAnchor = null;
             if (outsidePointerListener) {
               document.removeEventListener("pointerdown", outsidePointerListener);
               outsidePointerListener = null;
@@ -573,6 +575,7 @@ function makeExtension(): any {
             const rect = canvasView && event
               ? { left: event.clientX, right: event.clientX, top: event.clientY, bottom: event.clientY }
               : span.getBoundingClientRect();
+            tooltipAnchor = canvasView && event ? { x: event.clientX, y: event.clientY } : null;
             const bounds = panel.getBoundingClientRect();
             const margin = 8;
             let left = rect.left + (rect.width - bounds.width) / 2;
@@ -585,6 +588,9 @@ function makeExtension(): any {
             // tap and dismiss it on the next tap outside the icon.
             if (fromTouch) {
               outsidePointerListener = (outsideEvent: PointerEvent) => {
+                if (canvasView && tooltipAnchor &&
+                    Math.abs(outsideEvent.clientX - tooltipAnchor.x) <= 20 &&
+                    Math.abs(outsideEvent.clientY - tooltipAnchor.y) <= 20) return;
                 if (outsideEvent.target !== span) hideTooltip();
               };
               document.addEventListener("pointerdown", outsidePointerListener);
