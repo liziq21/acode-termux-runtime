@@ -354,7 +354,6 @@ export function createTermuxFlutterUiGuidesExtension(options: UiGuidesOptions): 
       for (const event of ["switch-file", "file-loaded", "new-file"]) {
         this.manager?.off?.(event, this.onActiveEditorChanged);
       }
-      unregister(this.uri, this);
       this.tracker?.clear();
       this.unsubscribeFlutterOutline();
       this.uri = null;
