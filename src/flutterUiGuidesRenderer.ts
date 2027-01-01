@@ -3,8 +3,9 @@
  * extensions/dart/src/extension/decorations/flutter_ui_guides_decorations.ts.
  *
  * Dart Analysis Server owns the Flutter Outline tree. This module ports
- * Dart-Code's guide extraction and per-line zero-width "before" decorations;
- * it does not approximate the guides with editor-coordinate SVG paths.
+ * Dart-Code's guide extraction and zero-width before-decoration semantics.
+ * CanvasView draws the decoration in a clipped overlay anchored by coordsAtPos,
+ * so the guide text never participates in document layout.
  */
 import { WidgetGuideTracker, type TrackedEdit } from "./flutterUiGuidesTracker";
 import type { DartAnalyzerFileTracker } from "./dartAnalyzerFileTracker";
@@ -40,8 +41,6 @@ type FlutterOutlineParams = { uri: string; outline: FlutterOutlineNode };
 type UiGuidesOptions = { getDocumentUri: (view: any) => string | null; fileTracker: DartAnalyzerFileTracker; controller: FlutterUiGuidesController };
 type WidgetGuide = { start: LspPosition; end: LspPosition };
 
-const MAX_OUTLINE_NODES = 20000;
-const MAX_GUIDES = 10000;
 const NON_BREAKING_SPACE = "\u00a0";
 const VERTICAL_LINE = "│";
 const HORIZONTAL_LINE = "─";
@@ -74,10 +73,8 @@ function extractGuides(doc: any, outline: FlutterOutlineNode): WidgetGuide[] | n
 
   const guides: WidgetGuide[] = [];
   const stack: FlutterOutlineNode[] = [outline];
-  let visited = 0;
   while (stack.length) {
     const node = stack.pop()!;
-    if (++visited > MAX_OUTLINE_NODES) return null;
     const children = Array.isArray(node.children) ? node.children : [];
     if (node.kind === "NEW_INSTANCE" && node.codeRange?.start) {
       const parentLine = node.codeRange.start.line;
@@ -91,7 +88,6 @@ function extractGuides(doc: any, outline: FlutterOutlineNode): WidgetGuide[] | n
             start,
             end: { line: childLine, character: firstNonWhitespace(doc, childLine) },
           });
-          if (guides.length > MAX_GUIDES) return null;
         }
       }
     }
@@ -118,13 +114,12 @@ export function createTermuxFlutterUiGuidesExtension(options: UiGuidesOptions): 
    * Exact Dart-Code line composition:
    * - anchor at the leftmost guide column (or column zero when line is shorter)
    * - mask guide glyphs where source text begins
-   * - expand tabs to the editor's configured tab width
-   * - emit a zero-width before-widget decoration
+   * - expand tabs by the configured tab size
    */
   type RenderedGuideLine = { from: number; text: string };
 
   /** Builds the exact zero-width before-decoration text and anchor from Dart-Code. */
-  function buildDecorations(doc: any, tabSize: number, guides: WidgetGuide[]): RenderedGuideLine[] {
+  function buildGuideLines(doc: any, tabSize: number, guides: WidgetGuide[]): RenderedGuideLine[] {
     const guidesByLine = new Map<number, WidgetGuide[]>();
     for (const guide of guides) {
       for (let line = guide.start.line; line <= guide.end.line; line++) {
@@ -134,7 +129,7 @@ export function createTermuxFlutterUiGuidesExtension(options: UiGuidesOptions): 
       }
     }
 
-    const decorations: RenderedGuideLine[] = [];
+    const lines: RenderedGuideLine[] = [];
     for (const [lineNumber, lineGuides] of guidesByLine) {
       const lineInfo = doc.line(lineNumber + 1);
       let firstGuideChar = Infinity;
@@ -173,9 +168,9 @@ export function createTermuxFlutterUiGuidesExtension(options: UiGuidesOptions): 
           for (let count = 0; count < tabSize - 1; count++) tabAdjusted.push(pad);
         }
       }
-      decorations.push({ from: lineInfo.from + anchorPoint, text: tabAdjusted.join("") });
+      lines.push({ from: lineInfo.from + anchorPoint, text: tabAdjusted.join("") });
     }
-    return decorations;
+    return lines;
   }
 
   /**
@@ -407,7 +402,7 @@ export function createTermuxFlutterUiGuidesExtension(options: UiGuidesOptions): 
         return;
       }
       this.tracker?.trackDoc(this.editor.state.doc, guides);
-      const next = buildDecorations(this.editor.state.doc, this.tabSize(), guides);
+      const next = buildGuideLines(this.editor.state.doc, this.tabSize(), guides);
       if (generation !== this.renderGeneration) return;
       this.guideLines = next;
       this.overlay.setLines(next);
@@ -444,7 +439,7 @@ export function createTermuxFlutterUiGuidesExtension(options: UiGuidesOptions): 
       queueMicrotask(() => {
         if (this.destroyed || !this.tracker || generation !== this.renderGeneration) return;
         const doc = this.editor.state.doc;
-        const next = buildDecorations(doc, this.tabSize(), guides);
+        const next = buildGuideLines(doc, this.tabSize(), guides);
         if (generation !== this.renderGeneration) return;
         this.guideLines = next;
         this.overlay.setLines(next);
