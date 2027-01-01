@@ -332,9 +332,15 @@ class AcodePlugin {
         void openDstermTerminal(logs, cwd, terminalSettings, undefined, () => {
           // Acode's docked/tablet sidebar requires hide(true); hide() alone
           // intentionally does nothing in that mode.
-          const sidebar = document.getElementById("sidebar") as (HTMLElement & { hide?: (hideIfTab?: boolean) => void }) | null;
-          if (typeof sidebar?.hide === "function") sidebar.hide(true);
-          else logs.warn("ui", "Acode sidebar hide method is unavailable");
+          const sidebar = document.getElementById("sidebar") as (HTMLElement & {
+            hide?: (hideIfTab?: boolean) => void;
+            show?: () => void;
+          }) | null;
+          if (typeof sidebar?.hide === "function") {
+            sidebar.hide(true);
+            return () => sidebar.show?.();
+          }
+          logs.warn("ui", "Acode sidebar hide method is unavailable");
         }).catch(error => {
           logs.error("terminal", "could not open Termux terminal", error);
           toast("无法打开 Termux 终端：" + (error instanceof Error ? error.message : String(error)), 7000);
