@@ -115,7 +115,7 @@ export async function openDstermTerminal(
   cwd?: string,
   settings: DstermTerminalSettings = DEFAULT_TERMINAL_SETTINGS,
   initialCommand?: string,
-  beforeCreateUi?: () => void,
+  beforeCreateUi?: () => (() => void) | void,
 ): Promise<void> {
   // Validate before allocating an Acode terminal or registering a theme. An
   // invalid command must not leave UI resources behind.
@@ -148,12 +148,13 @@ export async function openDstermTerminal(
     registeredThemeName = registerTermuxTheme(terminalApi, termuxTheme);
   }
   const initialCwd = cwd && cwd.startsWith("/") ? cwd : status.home;
-  const pid = await client.createTerminal(80, 24, initialCwd);
+  let pid: number;
   let ticket: string;
   try {
+    pid = await client.createTerminal(80, 24, initialCwd);
     ticket = await client.createTerminalTicket(pid);
   } catch (error) {
-    await client.terminateTerminal(pid).catch(() => undefined);
+    if (typeof pid === "number") await client.terminateTerminal(pid).catch(() => undefined);
     if (registeredThemeName) terminalApi.themes?.unregister?.(registeredThemeName, "liziq.termux-runtime");
     throw error;
   }
@@ -170,10 +171,12 @@ export async function openDstermTerminal(
     ...(settings.fontFamily.trim() ? { fontFamily: settings.fontFamily.trim() } : {}),
   };
   let ui: AcodeTerminalInstance;
+  let restoreSidebar;
   try {
-    beforeCreateUi?.();
+    restoreSidebar = beforeCreateUi?.();
     ui = await terminalApi.createLocal(terminalOptions);
   } catch (error) {
+    restoreSidebar?.();
     if (registeredThemeName) terminalApi.themes?.unregister?.(registeredThemeName, "liziq.termux-runtime");
     await client.terminateTerminal(pid).catch(cleanupError => {
       logger.warn("terminal", "could not clean up PTY after Acode terminal creation failed", cleanupError);
@@ -193,6 +196,7 @@ export async function openDstermTerminal(
   const xterm = ui.component?.terminal;
   if (!xterm || typeof xterm.onData !== "function" || typeof xterm.onResize !== "function" || typeof xterm.write !== "function") {
     releaseUnattachedTerminal();
+    restoreSidebar?.();
     void client.terminateTerminal(pid).catch(() => undefined);
     throw new Error("Acode TerminalComponent 未公开可用的 xterm 实例；为避免连接错误的 Alpine 后端，已停止创建会话。");
   }
