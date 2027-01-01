@@ -163,6 +163,7 @@ export function createTermuxFlutterUiGuidesExtension(options: UiGuidesOptions): 
       let color = "#808080";
       let fontFamily = "monospace";
       let fontSize = 14;
+      const devicePixelRatio = Number.isFinite(view?.dpr) && view.dpr > 0 ? view.dpr : 1;
       try {
         if (view?.dom) {
           const rootStyle = getComputedStyle(view.dom);
@@ -173,7 +174,15 @@ export function createTermuxFlutterUiGuidesExtension(options: UiGuidesOptions): 
           fontFamily = contentStyle.fontFamily || fontFamily;
           fontSize = Number.parseFloat(contentStyle.fontSize) || fontSize;
         }
+        // CanvasView rasterizes widget images at device-pixel dimensions and
+        // passes those physical dimensions to draw(). CSS font sizes must be
+        // converted to the same coordinate space or glyphs render undersized
+        // (and their metrics no longer match the editor's cell grid) on DPR>1.
+        if (Number.isFinite(view?.fontSizePx) && view.fontSizePx > 0) {
+          fontSize = view.fontSizePx;
+        }
       } catch { /* Keep a visible fallback for detached CanvasViews. */ }
+      fontSize *= devicePixelRatio;
       return {
         // Match VS Code's renderOptions.before.width = "0": guides are
         // paint-only and must not reserve character cells in CanvasView.
@@ -188,11 +197,8 @@ export function createTermuxFlutterUiGuidesExtension(options: UiGuidesOptions): 
         key: "dart-flutter-ui-guides:" + color + ":" + fontFamily + ":" + fontSize + ":" + this.identity,
         draw: (cx: any, width: number, height: number) => {
           if (!this.text) return;
-          // CanvasView lays the image out in fixed character cells. Drawing
-          // the whole string with fillText() lets font fallback/box-glyph
-          // metrics accumulate horizontal drift relative to those cells.
-          // Center each guide glyph in its own cell so its origin is derived
-          // from the same grid as the editor's text columns.
+          // CanvasView passes device-pixel dimensions to this callback.
+          // Center each glyph in its corresponding device-pixel cell.
           const cellWidth = width / this.text.length;
           if (!(cellWidth > 0) || !Number.isFinite(cellWidth)) return;
           cx.save();
