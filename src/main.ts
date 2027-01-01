@@ -3,7 +3,7 @@ import { createDebugConsole } from "./debugConsole";
 import { startProjectInspector } from "./projectInspector";
 import { startFlutterIcons, setFlutterIconsInlineEnabled } from "./flutterIcons";
 import { registerDartFormatter } from "./dartFormatter";
-import { connectTermuxDartLspToDtd, getTermuxPathForUri, isActiveDartEditorDocument, monitorTermuxDartLspDtd, registerTermuxDartServer, restartTermuxDartLsp, restartTermuxDartLspWhenReady, setFlutterUiGuidesCustomTracking, setRuntimeUi, unregisterTermuxDartServer } from "./termuxRuntime";
+import { connectTermuxDartLspToDtd, getTermuxPathForUri, isActiveDartEditorDocument, monitorTermuxDartLspDtd, registerTermuxDartServer, restartTermuxDartLsp, restartTermuxDartLspWhenReady, setFlutterUiGuidesEnabled, setFlutterUiGuidesCustomTracking, setRuntimeUi, unregisterTermuxDartServer } from "./termuxRuntime";
 import { getDstermStoredToken, hasDstermSecretStorage, initializeDstermSecretStorage, setDstermRuntimeOptions } from "./dstermClient";
 import { openDstermTerminal, stopAllDstermTerminals } from "./dstermTerminal";
 import { registerCodeActionsCommand } from "./codeActionsShortcut";
@@ -24,7 +24,7 @@ const PLUGIN_CLEANUP_PROMISE_KEY = "__acodeTermuxRuntimeCleanupPromise";
 type PluginSettingsApi = { value?: Record<string, any>; update(values: any, showToast: boolean, save: boolean): Promise<void> };
 type DstermPluginSettings = {
   baseUrl: string; allowUnauthenticated: boolean; allowTokenLoggingRisk: boolean;
-  verboseLsp: boolean; flutterIconInline: boolean; flutterUiGuidesCustomTracking: boolean;
+  verboseLsp: boolean; flutterIconInline: boolean; flutterUiGuidesEnabled: boolean; flutterUiGuidesCustomTracking: boolean;
   widgetPreviewDtdUrl: string; widgetPreviewDevToolsUrl: string;
   widgetPreviewStartStrategy: "startLazily" | "startEagerly";
   widgetPreviewLocation: "sidebar" | "beside";
@@ -41,7 +41,7 @@ let dartTestFileMappings: Record<string, string | string[]> = {
 };
 let dstermSettings: DstermPluginSettings = {
   baseUrl: DEFAULT_DSTERM_URL, allowUnauthenticated: false, allowTokenLoggingRisk: false,
-  verboseLsp: false, flutterIconInline: false, flutterUiGuidesCustomTracking: false,
+  verboseLsp: false, flutterIconInline: false, flutterUiGuidesEnabled: false, flutterUiGuidesCustomTracking: false,
   widgetPreviewDtdUrl: "", widgetPreviewDevToolsUrl: "", widgetPreviewStartStrategy: "startLazily", widgetPreviewLocation: "sidebar",
   terminalTheme: "termux", terminalFontSize: 14, terminalFontFamily: "",
   terminalCursorStyle: "block", terminalCursorBlink: true, terminalScrollback: 5000,
@@ -60,6 +60,7 @@ function readInitialDstermSettings(settings: PluginSettingsApi): DstermPluginSet
     allowTokenLoggingRisk: typeof saved.allowTokenLoggingRisk === "boolean" ? saved.allowTokenLoggingRisk : legacyAcknowledgement,
     verboseLsp: saved.verboseLsp === true,
     flutterIconInline: saved.flutterIconInline === true,
+    flutterUiGuidesEnabled: saved.flutterUiGuidesEnabled === true,
     flutterUiGuidesCustomTracking: saved.flutterUiGuidesCustomTracking === true,
     widgetPreviewDtdUrl: typeof saved.widgetPreviewDtdUrl === "string" ? saved.widgetPreviewDtdUrl : "",
     widgetPreviewDevToolsUrl: typeof saved.widgetPreviewDevToolsUrl === "string" ? saved.widgetPreviewDevToolsUrl : "",
@@ -101,10 +102,10 @@ function restartActiveDartLspAfterSettingsChange(): void {
   });
 }
 function handlePluginSettingChange(key: string, value: unknown): void {
-  if (key === "flutterUiGuidesCustomTracking") {
+  if (key === "flutterUiGuidesEnabled") {\n    dstermSettings.flutterUiGuidesEnabled = value === true;\n    persistDstermSettings();\n    setFlutterUiGuidesEnabled(dstermSettings.flutterUiGuidesEnabled);\n    restartActiveDartLspAfterSettingsChange();\n    return;\n  }\n  if (key === "flutterUiGuidesCustomTracking") {
     dstermSettings.flutterUiGuidesCustomTracking = value === true;
     persistDstermSettings();
-    setFlutterUiGuidesCustomTracking(dstermSettings.flutterUiGuidesCustomTracking);
+    setFlutterUiGuidesEnabled(dstermSettings.flutterUiGuidesEnabled);\n  setFlutterUiGuidesCustomTracking(dstermSettings.flutterUiGuidesCustomTracking);
     restartActiveDartLspAfterSettingsChange();
     return;
   }
@@ -252,7 +253,7 @@ function createPluginSettings(settings: PluginSettingsApi) {
       { key: "allowTokenLoggingRisk", text: "确认 DSTerm 服务端已脱敏请求 Header", info: "只有确认服务端不会记录 X-Dsterm-Loopback 的值后，才允许发送长期 Token。", checkbox: dstermSettings.allowTokenLoggingRisk, value: dstermSettings.allowTokenLoggingRisk, category: "安全" },
       { key: "allowUnauthenticated", text: "允许无 Token 的本机访问（不安全）", info: "仅在 DSTerm 未启用 Token 时使用；明确接受本机跨应用访问风险。", checkbox: dstermSettings.allowUnauthenticated, value: dstermSettings.allowUnauthenticated, category: "安全" },
       { key: "flutterIconInline", text: "Dart / Flutter 图标内联预览", info: "在 Icons.* 和 Symbols.* 引用后显示实际 Material 图标；使用项目 Flutter SDK 与 material_symbols_icons 字体。", checkbox: dstermSettings.flutterIconInline, value: dstermSettings.flutterIconInline, category: "Dart / Flutter" },
-      { key: "flutterUiGuidesCustomTracking", text: "Flutter UI Guides · 实时位置跟踪", info: "编辑时立即跟踪 Widget 辅助线端点，减少等待下一次 Flutter Outline 的延迟；与 Dart-Code 的 previewFlutterUiGuidesCustomTracking 对应。修改后重启当前 Dart Analysis Server 生效。", checkbox: dstermSettings.flutterUiGuidesCustomTracking, value: dstermSettings.flutterUiGuidesCustomTracking, category: "Dart / Flutter" },
+      { key: "flutterUiGuidesEnabled", text: "Flutter UI Guides", info: "启用 Flutter Widget 树辅助线；对应 Dart-Code 的 dart.previewFlutterUiGuides，默认关闭。修改后重启当前 Dart Analysis Server 生效。", checkbox: dstermSettings.flutterUiGuidesEnabled, value: dstermSettings.flutterUiGuidesEnabled, category: "Dart / Flutter" },\n      { key: "flutterUiGuidesCustomTracking", text: "Flutter UI Guides · 实时位置跟踪", info: "编辑时立即跟踪 Widget 辅助线端点，减少等待下一次 Flutter Outline 的延迟；与 Dart-Code 的 previewFlutterUiGuidesCustomTracking 对应。修改后重启当前 Dart Analysis Server 生效。", checkbox: dstermSettings.flutterUiGuidesCustomTracking, value: dstermSettings.flutterUiGuidesCustomTracking, category: "Dart / Flutter" },
       { key: "widgetPreviewStartStrategy", text: "Widget Preview · 启动策略", info: "延迟启动仅在打开预览入口时启动；提前启动会在插件加载时尝试启动当前活动 Dart 文件所属 Flutter 项目的预览。", select: [["startLazily", "按需启动（推荐）"], ["startEagerly", "插件加载时提前启动"]] as const, value: dstermSettings.widgetPreviewStartStrategy, category: "Dart / Flutter" },
       { key: "widgetPreviewLocation", text: "Widget Preview · 显示位置", info: "Beside 使用 Acode 原生编辑器分屏显示预览；手机窄屏自动采用上下分屏。修改后下次打开预览时生效。", select: [["sidebar", "侧边栏"], ["beside", "编辑器旁（Beside）"]] as const, value: dstermSettings.widgetPreviewLocation, category: "Dart / Flutter" },
       { key: "widgetPreviewDtdUrl", text: "Widget Preview · DTD 地址", info: "可选。传递给 Flutter Widget Preview 的 --dtd-url；仅接受本机 ws:// 或 wss:// loopback URI（保留路径和 authCode）。留空时插件通过 DSTerm 启动 DTD，并由 Acode Dart LSP Client 执行 dart/connectToDtd；随后将 URI 传给 Flutter CLI。", prompt: "DTD WebSocket URI（留空自动启动）", promptType: "url", value: dstermSettings.widgetPreviewDtdUrl, category: "Dart / Flutter" },
