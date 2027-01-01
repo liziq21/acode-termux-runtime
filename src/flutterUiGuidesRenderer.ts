@@ -312,7 +312,13 @@ export function createTermuxFlutterUiGuidesExtension(options: UiGuidesOptions): 
         return;
       }
       const cached = this.uri ? options.fileTracker.getFlutterOutlineFor(this.uri) : null;
-      if (cached) this.setOutline(cached);
+      if (cached) {
+        const currentUri = this.uri;
+        queueMicrotask(() => {
+          if (!this.destroyed && this.enabled && this.uri === currentUri &&
+              generation === this.renderGeneration) this.setOutline(cached);
+        });
+      }
     }
 
     refreshUri(): void {
