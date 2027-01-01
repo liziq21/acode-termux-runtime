@@ -2,11 +2,11 @@
  * Flutter UI Guides ported from Dart-Code's
  * extensions/dart/src/extension/decorations/flutter_ui_guides_decorations.ts.
  *
- * Dart-Code's zero-width TextEditorDecorationType.before is represented by a
- * zero-width CodeMirror point widget. CanvasView must support drawing non-empty
- * zero-cell text labels for native rendering. On builds without that host
- * capability, the DOM renderer remains the fallback. Neither path may reserve
- * document columns or alter source text.
+ * Dart-Code's zero-width TextEditorDecorationType.before is represented by
+ * zero-width CodeMirror point widgets. DOM CodeMirror renders those widgets
+ * inline; CanvasView omits zero-cell widgets from its scene, so this module
+ * mirrors them in a clipped overlay positioned with CanvasView's geometry API.
+ * Neither path reserves document columns or alters source text.
  */
 import { WidgetGuideTracker, type TrackedEdit } from "./flutterUiGuidesTracker";
 import type { DartAnalyzerFileTracker } from "./dartAnalyzerFileTracker";
