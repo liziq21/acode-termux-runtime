@@ -4,7 +4,7 @@ import { getActiveWidgetPreviewProject } from "./projectInspector";
 import { waitForActiveDartLspReady } from "./dartAnalysisReadiness";
 import { disposeSharedWidgetPreviewDtd, ensureSharedWidgetPreviewDtd } from "./widgetPreviewDtd";
 import { WidgetPreviewBesideView } from "./widgetPreviewBeside";
-import { observePreviewTheme, readPreviewTheme, sendPreviewTheme, themedPreviewUrl } from "./widgetPreviewTheme";
+import { observePreviewTheme, readPreviewTheme, sendPreviewTheme, themedPreviewUrl, type PreviewThemeLocation } from "./widgetPreviewTheme";
 
 type Logger = {
   info(scope: string, ...values: unknown[]): void;
@@ -182,7 +182,7 @@ export class FlutterWidgetPreview {
         }
         this.besideView.close();
         if (this.previewUrl && this.frame) {
-          this.frame.src = themedPreviewUrl(this.previewUrl);
+          this.frame.src = themedPreviewUrl(this.previewUrl, this.previewThemeLocation());
           this.frame.hidden = false;
           this.setStatus("预览服务已启动：" + this.previewUrl);
           this.setBusy(true);
@@ -202,7 +202,7 @@ export class FlutterWidgetPreview {
     this.logger.info("widget-preview", "verified sidebar icon in Acode DOM", { id: SIDEBAR_ID });
     // Follow Acode's applied theme, including its System theme watcher. Do not
     // infer the app theme from CSS classes or OS preference alone.
-    this.stopThemeTracking = observePreviewTheme(theme => {
+    this.stopThemeTracking = observePreviewTheme(this.previewThemeLocation(), theme => {
       if (!this.previewUrl) return;
       this.besideView.updateTheme(theme);
       if (this.frame) sendPreviewTheme(this.frame, theme);
@@ -232,6 +232,10 @@ export class FlutterWidgetPreview {
         if (!this.disposed) void this.start();
       });
     }
+  }
+
+  private previewThemeLocation(): PreviewThemeLocation {
+    return this.integrationOptions().location === "beside" ? "editor" : "sideBar";
   }
 
   private show(): boolean {
@@ -265,7 +269,7 @@ export class FlutterWidgetPreview {
     }
     if (!url || this.disposed) return false;
     try {
-      await this.besideView.show(themedPreviewUrl(url));
+      await this.besideView.show(themedPreviewUrl(url, this.previewThemeLocation()));
       return true;
     } catch (error) {
       this.logger.warn("widget-preview", "could not open the native Beside preview pane", error);
@@ -324,7 +328,7 @@ export class FlutterWidgetPreview {
       frame.addEventListener(eventName, event => event.stopPropagation(), { passive: true });
     }
     frame.addEventListener("load", () => {
-      if (this.previewUrl) sendPreviewTheme(frame, readPreviewTheme());
+      if (this.previewUrl) sendPreviewTheme(frame, readPreviewTheme(this.previewThemeLocation()));
     });
     toolbar.append(start, stop);
     root.append(toolbar, status, outputDetails, frame);
@@ -339,7 +343,7 @@ export class FlutterWidgetPreview {
         frame.hidden = true;
         status.textContent = "预览服务已启动；请在编辑器旁查看预览。";
       } else {
-        frame.src = themedPreviewUrl(this.previewUrl);
+        frame.src = themedPreviewUrl(this.previewUrl, this.previewThemeLocation());
         frame.hidden = false;
         status.textContent = "预览服务已启动：" + this.previewUrl;
       }
@@ -770,11 +774,11 @@ export class FlutterWidgetPreview {
         this.frame.src = "about:blank";
         this.frame.hidden = true;
       } else {
-        this.frame.src = themedPreviewUrl(url);
+        this.frame.src = themedPreviewUrl(url, this.previewThemeLocation());
         this.frame.hidden = false;
       }
     }
-    this.besideView.update(themedPreviewUrl(url));
+    this.besideView.update(themedPreviewUrl(url, this.previewThemeLocation()));
     if (this.startButton) this.startButton.disabled = false;
     if (this.stopButton) this.stopButton.disabled = false;
     this.setStatus("预览服务已启动：" + url);
