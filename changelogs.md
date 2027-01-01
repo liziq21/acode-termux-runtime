@@ -1,3 +1,7 @@
+## 0.1.253
+- Replace the non-Dart-Code SVG Flutter UI Guides approximation with Dart-Code's per-line zero-width before decorations. Port its NEW_INSTANCE/direct-child extraction, Unicode tree composition, source-text masking, tab expansion, and document-snapshot validation; provide a CanvasView text-cell representation as well as DOM rendering.
+- Read the active CodeMirror document tab-size facet when expanding guide columns.
+
 ## 0.1.252
 - Place Dart CodeLens Run controls exactly at the indentation boundary instead of before the final indentation character, and reduce the trailing gap to a quarter-em in both DOM and CanvasView.
 - Raise the Flutter UI Guides SVG overlay above the editor text/canvas stacking layer so its paths are not hidden behind the renderer.
