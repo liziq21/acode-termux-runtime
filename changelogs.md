@@ -1,3 +1,6 @@
+- Move Flutter Outline ownership into a shared Dart Analyzer file tracker with `onFlutterOutline()` and `getFlutterOutlineFor()`, removing the renderer-local Outline cache and notification handler.
+- Route Flutter Outline publications through the shared LSP notification layer, matching Dart-Code's Analyzer/FileTracker separation.
+
 ## 0.1.262
 - Refresh the registered Dart LSP server definition when UI Guides settings change even if no Dart editor is active, so the next client connection receives the new extension configuration.
 
