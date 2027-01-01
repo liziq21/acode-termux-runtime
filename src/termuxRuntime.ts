@@ -4,7 +4,7 @@ import { getUriForPathFromRoot } from "./projectDiscovery";
 import { resolveFlutterSdkRootFromPackageConfig } from "./flutterSdkPaths";
 import { readWorkspacePackageConfig } from "./packageConfig";
 import { createTermuxInlayHintsExtension } from "./inlayHintsRenderer";
-import { DartOutlineTracker } from "./dartOutlineTracker";
+import { dartAnalyzerFileTracker } from "./dartAnalyzerFileTracker";
 import { createTermuxCodeLensExtension } from "./codeLensRenderer";
 import { parseDartLaunchTemplates, parseDartTestLaunchTemplates } from "./dartLaunchConfig";
 import { openDstermTerminal } from "./dstermTerminal";
@@ -1160,11 +1160,9 @@ export function createTermuxRuntime(lsp: LspApi): Acode.LspRuntimeProvider {
   };
 }
 
-const dartOutlineTracker = new DartOutlineTracker<any>();
-
 function publishDartOutline(params: any): void {
   if (typeof params?.uri !== "string" || !params?.outline) return;
-  dartOutlineTracker.publish(params.uri, params.outline);
+  dartAnalyzerFileTracker.dartOutlines.publish(params.uri, params.outline);
 }
 
 export function registerTermuxDartServer(lsp: LspApi): void {
@@ -1243,10 +1241,10 @@ export function registerTermuxDartServer(lsp: LspApi): void {
     waitForAnalysisComplete: (client, uri, source) =>
       waitForDartAnalysisComplete(client, source, getTermuxPathForUri(uri)),
     getLaunchTemplates,
-    getOutline: uri => dartOutlineTracker.get(uri),
-    waitForOutline: (uri, options) => dartOutlineTracker.waitForOutline(uri, options),
-    invalidateOutline: uri => dartOutlineTracker.invalidate(uri),
-    subscribeOutline: listener => dartOutlineTracker.subscribe(change => listener(change.uri)),
+    getOutline: uri => dartAnalyzerFileTracker.dartOutlines.get(uri),
+    waitForOutline: (uri, options) => dartAnalyzerFileTracker.dartOutlines.waitForOutline(uri, options),
+    invalidateOutline: uri => dartAnalyzerFileTracker.dartOutlines.invalidate(uri),
+    subscribeOutline: listener => dartAnalyzerFileTracker.dartOutlines.subscribe(change => listener(change.uri)),
     onCommandStart: title => notify(`正在启动：${title}`, 2500),
     onCommandError: error => notify(
       error instanceof Error ? `CodeLens 执行失败：${error.message}` : "CodeLens 执行失败，请检查 Acode 控制台。",
@@ -1399,6 +1397,7 @@ export function registerTermuxDartServer(lsp: LspApi): void {
     ? createTermuxFlutterUiGuidesExtension({
         getDocumentUri,
         customTracking: flutterUiGuidesCustomTracking,
+        fileTracker: dartAnalyzerFileTracker,
       })
     : undefined;
   lsp.upsert(lsp.defineServer({
@@ -1458,6 +1457,11 @@ export function registerTermuxDartServer(lsp: LspApi): void {
               handleDartOpenUri(params, lsp, findTermuxSafRoot(params?.uri)),
             "dart/textDocument/publishOutline": (_client: any, params: any): void =>
               publishDartOutline(params),
+            "dart/textDocument/publishFlutterOutline": (_client: any, params: any): void => {
+              if (typeof params?.uri === "string" && params?.outline && typeof params.outline === "object") {
+                dartAnalyzerFileTracker.publishFlutterOutline(params.uri, params.outline);
+              }
+            },
           },
         } as any,
       ],
