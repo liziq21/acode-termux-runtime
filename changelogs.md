@@ -1,3 +1,7 @@
+## 0.1.252
+- Place Dart CodeLens Run controls exactly at the indentation boundary instead of before the final indentation character, and reduce the trailing gap to a quarter-em in both DOM and CanvasView.
+- Raise the Flutter UI Guides SVG overlay above the editor text/canvas stacking layer so its paths are not hidden behind the renderer.
+
 ## 0.1.251
 - Fix CodeLens Canvas sizing by converting the DOM button's CSS-pixel dimensions into CanvasView character cells using the editor's measured font and cell width; use the same font family, font size, height, border and spacing as the DOM control.
 - Remove completed DSTerm terminal tabs through the Acode EditorFile.remove() lifecycle. terminal.close(id) only disposes the component and intentionally leaves its tab in place; the file removal now triggers Acode's normal close handler, disposal, and tab-list removal.
