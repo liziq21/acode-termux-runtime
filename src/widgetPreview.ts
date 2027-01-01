@@ -323,9 +323,9 @@ export class FlutterWidgetPreview {
     frame.title = "Flutter Widget Preview";
     frame.tabIndex = 0;
     frame.style.cssText = "display:block;border:0;flex:1 1 auto;min-height:180px;width:100%;background:var(--background-color,transparent);pointer-events:auto;touch-action:auto;";
-    frame.referrerPolicy = "no-referrer";
-    frame.setAttribute("sandbox", "allow-scripts allow-same-origin allow-forms allow-pointer-lock allow-modals");
-    frame.allow = "clipboard-read; clipboard-write; fullscreen; cross-origin-isolated";
+    // Match Dart-Code: the host WebView provides isolation and the preview iframe is not sandboxed.
+    // Keep only the iframe permissions used by Flutter Widget Preview.
+    frame.allow = "clipboard-read; clipboard-write; cross-origin-isolated";
     frame.hidden = true;
     // Keep pointer and wheel gestures inside the preview instead of allowing
     // the surrounding Acode sidebar to interpret them as panel gestures.
