@@ -1,3 +1,6 @@
+## 0.1.266
+- Keep Flutter UI Guides visually overlaid without reserving inline cells in CanvasView; retain the full offscreen raster width while cancelling its layout contribution.
+
 ## 0.1.265
 - Prevent a deferred cached Flutter Outline from overwriting a newer Outline publication after an editor rebind; cached renders now obey the same generation ordering as other deferred guide updates.
 
