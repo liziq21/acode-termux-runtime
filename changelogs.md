@@ -1,3 +1,7 @@
+## 0.1.255
+- Keep Flutter UI Guide zero-width decorations mapped through editor transactions, matching Dart-Code's optional WidgetGuideTracker behavior instead of dropping/rebuilding guides from stale outline offsets after every edit.
+- Restore Dart-Code's exact before-decoration horizontal margin.
+
 ## 0.1.254
 - Match Dart-Code's zero-width Flutter UI Guide decoration semantics: DOM guides render with zero layout width and CanvasView guides reserve zero character cells, preventing guide strings from shifting source text.
 
