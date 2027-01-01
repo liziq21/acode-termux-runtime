@@ -158,6 +158,8 @@ export async function openDstermTerminal(
     if (registeredThemeName) terminalApi.themes?.unregister?.(registeredThemeName, "liziq.termux-runtime");
     throw error;
   }
+  if (pid === null) throw new Error("DSTerm did not return a terminal process ID.");
+  const terminalPid = pid;
 
   const terminalOptions: Record<string, unknown> = {
     name: "Termux",
@@ -178,7 +180,7 @@ export async function openDstermTerminal(
   } catch (error) {
     if (typeof restoreSidebar === "function") restoreSidebar();
     if (registeredThemeName) terminalApi.themes?.unregister?.(registeredThemeName, "liziq.termux-runtime");
-    await client.terminateTerminal(pid).catch(cleanupError => {
+    await client.terminateTerminal(terminalPid).catch(cleanupError => {
       logger.warn("terminal", "could not clean up PTY after Acode terminal creation failed", cleanupError);
     });
     throw error;
@@ -196,8 +198,8 @@ export async function openDstermTerminal(
   const xterm = ui.component?.terminal;
   if (!xterm || typeof xterm.onData !== "function" || typeof xterm.onResize !== "function" || typeof xterm.write !== "function") {
     releaseUnattachedTerminal();
-    restoreSidebar?.();
-    void client.terminateTerminal(pid).catch(() => undefined);
+    if (typeof restoreSidebar === "function") restoreSidebar();
+    void client.terminateTerminal(terminalPid).catch(() => undefined);
     throw new Error("Acode TerminalComponent 未公开可用的 xterm 实例；为避免连接错误的 Alpine 后端，已停止创建会话。");
   }
 
@@ -247,7 +249,7 @@ export async function openDstermTerminal(
     if (resizeTimer) clearTimeout(resizeTimer);
     resizeTimer = setTimeout(() => {
       resizeTimer = null;
-      void client.resizeTerminal(pid!, size.cols, size.rows).catch(error => {
+      void client.resizeTerminal(terminalPid, size.cols, size.rows).catch(error => {
         if (!disposed) logger.warn("terminal", "PTY resize failed", error);
       });
     }, 120);
@@ -264,7 +266,7 @@ export async function openDstermTerminal(
       resizeSubscription.dispose();
       try { socket?.close(1000, "plugin-unloaded"); } catch { /* already closed */ }
       if (pid !== null && !processExited) {
-        try { await client.terminateTerminal(pid); }
+        try { await client.terminateTerminal(terminalPid); }
         catch (error) { logger.warn("terminal", "PTY termination during cleanup failed", error); }
       }
     },
@@ -272,13 +274,13 @@ export async function openDstermTerminal(
   activeBridges.add(bridge);
 
   try {
-    socket = new WebSocket(toWebSocketUrl(client.baseUrl, pid, ticket));
+    socket = new WebSocket(toWebSocketUrl(client.baseUrl, terminalPid, ticket));
     socket.binaryType = "arraybuffer";
     socket.addEventListener("open", () => {
       if (disposed || !socket) return;
       if (!initialCommandPending) flushPendingInput();
       xterm.focus?.();
-      logger.info("terminal", "connected to Termux PTY", { pid });
+      logger.info("terminal", "connected to Termux PTY", { pid: terminalPid });
     }, { once: true });
     socket.addEventListener("message", event => {
       if (disposed) return;
@@ -339,7 +341,7 @@ export async function openDstermTerminal(
         void bridge.stop().finally(() => activeBridges.delete(bridge));
       }
     }
-    logger.info("terminal", "created Termux PTY", { pid, cwd: initialCwd ?? "(DSTerm default)" });
+    logger.info("terminal", "created Termux PTY", { pid: terminalPid, cwd: initialCwd ?? "(DSTerm default)" });
   } catch (error) {
     await bridge.stop();
     activeBridges.delete(bridge);
